@@ -44,8 +44,8 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--only") {
       const value = argv[++i];
-      if (!value) throw new UsageError("--only needs a comma list of ids");
-      opts.only = idList(value);
+      opts.only = value ? idList(value) : [];
+      if (opts.only.length === 0) throw new UsageError("--only needs a comma list of ids");
     } else if (arg.startsWith("--only=")) {
       opts.only = idList(arg.slice(7));
       if (opts.only.length === 0) throw new UsageError("--only needs a comma list of ids");

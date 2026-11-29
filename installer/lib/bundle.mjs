@@ -18,18 +18,20 @@ export const stableDir = ({ home, env }) =>
 
 // Filter for cpSync from `root`: judge the path below root, because root itself
 // sits under node_modules when the installer runs from an npm install.
-export const withoutNodeModules = (root) => (src) =>
-  !relative(root, src).split(sep).includes("node_modules");
+export const withoutNodeModules = (root, exclude = []) => (src) => {
+  const parts = relative(root, src).split(sep);
+  return !parts.includes("node_modules") && !exclude.includes(parts[0]);
+};
 
 // Copy to a sibling, then swap, so a rerun converges and a crash leaves the
 // previous copy whole.
-export function stagePlugin(source, dest) {
+export function stagePlugin(source, dest, { exclude = [] } = {}) {
   mkdirSync(dirname(dest), { recursive: true });
   const fresh = `${dest}.new-${process.pid}`;
   const old = `${dest}.old-${process.pid}`;
   rmSync(fresh, { recursive: true, force: true });
   try {
-    cpSync(source, fresh, { recursive: true, filter: withoutNodeModules(source) });
+    cpSync(source, fresh, { recursive: true, filter: withoutNodeModules(source, exclude) });
     if (existsSync(dest)) renameSync(dest, old);
     renameSync(fresh, dest);
   } catch (error) {

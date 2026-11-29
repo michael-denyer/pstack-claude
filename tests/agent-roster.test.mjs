@@ -12,9 +12,6 @@ const agents = readdirSync(join(pluginRoot, "agents"))
   .filter((file) => file.endsWith(".md"))
   .map((file) => basename(file, ".md"));
 
-// Claude Code, Pi, and Copilot dispatch by `pstack:<name>`. Antigravity and
-// Codex omit the plugin's agent definitions and map each role (`pstack:<name>`
-// on Antigravity, `<name>` on Codex) to built-in subagents.
 const rosters = [
   ["skills/poteto-mode/references/pi-tools.md", (name) => new RegExp(`\`pstack:${name}\``)],
   ["skills/poteto-mode/references/copilot-tools.md", (name) => new RegExp(`\`pstack:${name}\``)],

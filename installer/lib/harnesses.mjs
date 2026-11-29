@@ -6,9 +6,6 @@ const SKILLS_LABEL =
 
 const run = (...argv) => ({ kind: "run", argv });
 
-// One row per harness, copied from the README install recipes. `steps` is a
-// list of tagged steps: run (spawn the CLI), copy (a tree), link-skills (one
-// symlink per skill) or manual (in-session instructions, nothing to run).
 export const HARNESSES = [
   {
     id: "claude",
@@ -118,7 +115,13 @@ export const HARNESSES = [
     name: "Antigravity (agy)",
     bin: "agy",
     needsBundle: true,
-    steps: ({ pluginDir }) => [run("agy", "plugin", "install", pluginDir)],
+    steps: ({ pluginDir }) => {
+      const agyDir = `${pluginDir}-agy`;
+      return [
+        { kind: "stage", from: pluginDir, to: agyDir, exclude: ["agents"] },
+        run("agy", "plugin", "install", agyDir),
+      ];
+    },
   },
   {
     id: "skills",

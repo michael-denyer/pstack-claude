@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readdirSync, renameSync } from "node:fs";
+import { existsSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
 import { cancelOrphan, T3Child, t3Session } from "../../plugins/pstack/pi/t3-child.ts";
@@ -137,10 +137,13 @@ describe("T3Child", () => {
   test("a worktree launch asks T3 Code for its own checkout and reports the thread's checkout after each run", async () => {
     const branches = ["t3/first", "t3/renamed"];
     const { session, calls } = fakeT3({ ...completing(), t3_thread_read: () => reply({ thread: { worktreePath: "/t3/worktrees/repo/one", branch: branches.shift() } }) });
-    const first = await new T3Child(session, { title: "probe", worktree: true, graceMs: 1000, onStart: () => {} }, "do it").exited;
-    expect(first).toEqual({ exitCode: 0, settled: true, finalText: "the answer", errorMessage: "", stderr: "", checkout: { path: "/t3/worktrees/repo/one", branch: "t3/first" } });
-    const again = await new T3Child(session, { title: "probe", threadId: "thread-1", worktree: true, graceMs: 1000, onStart: () => {} }, "more").exited;
-    expect(again.checkout).toEqual({ path: "/t3/worktrees/repo/one", branch: "t3/renamed" });
+    const checkouts = [];
+    const onWorktree = (checkout) => checkouts.push(checkout);
+    const first = await new T3Child(session, { title: "probe", onWorktree, graceMs: 1000, onStart: () => {} }, "do it").exited;
+    expect(first).toEqual({ exitCode: 0, settled: true, finalText: "the answer", errorMessage: "", stderr: "" });
+    expect(checkouts).toEqual([{ path: "/t3/worktrees/repo/one", branch: "t3/first" }]);
+    await new T3Child(session, { title: "probe", threadId: "thread-1", onWorktree, graceMs: 1000, onStart: () => {} }, "more").exited;
+    expect(checkouts[1]).toEqual({ path: "/t3/worktrees/repo/one", branch: "t3/renamed" });
     expect(calls.find((c) => c.name === "delegate_task").args).toMatchObject({ task: "do it", mode: "async", isolation: "worktree" });
     expect(calls.filter((c) => c.name === "t3_thread_read").map((c) => c.args)).toEqual([
       { threadId: "thread-1", limit: 1, maxCharsPerItem: 1 },
@@ -150,9 +153,12 @@ describe("T3Child", () => {
 
   test("a worktree run whose thread cannot be read, or has no checkout, keeps its result without one", async () => {
     for (const t3_thread_read of [() => failure("Thread not found."), () => reply({ thread: { worktreePath: null, branch: null } })]) {
-      const { session } = fakeT3({ ...completing(), t3_thread_read });
-      const exit = await new T3Child(session, { title: "probe", worktree: true, graceMs: 1000, onStart: () => {} }, "do it").exited;
+      const { session, calls } = fakeT3({ ...completing(), t3_thread_read });
+      const checkouts = [];
+      const exit = await new T3Child(session, { title: "probe", onWorktree: (checkout) => checkouts.push(checkout), graceMs: 1000, onStart: () => {} }, "do it").exited;
       expect(exit).toEqual({ exitCode: 0, settled: true, finalText: "the answer", errorMessage: "", stderr: "" });
+      expect(checkouts).toEqual([]);
+      expect(calls.map((c) => c.name)).toContain("t3_thread_read");
       server.stop(true);
     }
   });
@@ -416,20 +422,21 @@ describe("the pi agent host: t3 sheet line", () => {
     expect(pi.entries.at(-1).data).toMatchObject({ status: "completed", finalText: "the answer" });
   });
 
-  test("a read-only agent runs as a local process without the edit and write tools, because T3 Code cannot remove a thread's tools", async () => {
+  test("a read-only agent runs as a T3 Code child thread whose first message says it is read-only", async () => {
     const { calls } = fakeT3(completing());
     const { w, pi, ctx } = setup(t3Sheet);
-    await pi.call("agent", { description: "ro", prompt: "x", readonly: true }, ctx);
-    expect(w.invocations().map((inv) => [flag(inv, "--mode"), flag(inv, "--exclude-tools")])).toEqual([["rpc", "edit,write"]]);
-    expect(calls).toEqual([]);
+    await pi.call("agent", { description: "ro", prompt: "look", readonly: true }, ctx);
+    expect(w.invocations()).toEqual([]);
+    expect(pi.entries[0].data.agent.host).toBe("t3");
+    expect(calls.find((c) => c.name === "delegate_task").args.task).toBe("You are read-only: do not create, change, or delete any file.\n\nlook");
   });
 
-  test("an agent at the depth limit runs as a local process without the agent tool", async () => {
+  test("an agent at the depth limit runs as a T3 Code child thread too", async () => {
     const { calls } = fakeT3(completing());
     const { w, pi, ctx } = setup({ ...t3Sheet, settings: { depth: 2 } });
     await pi.call("agent", { description: "deep", prompt: "x" }, ctx);
-    expect(w.invocations().map((inv) => [flag(inv, "--mode"), flag(inv, "--exclude-tools")])).toEqual([["rpc", "agent"]]);
-    expect(calls).toEqual([]);
+    expect(w.invocations()).toEqual([]);
+    expect(calls.filter((c) => c.name === "delegate_task")).toHaveLength(1);
   });
 
   test("send_message to a finished T3 agent resumes it in its thread with the message alone", async () => {
@@ -572,19 +579,22 @@ describe("the pi agent host: t3 sheet line", () => {
 
   test("a worktree agent runs as a T3 Code child thread in the checkout T3 Code makes, and pstack makes no worktree", async () => {
     const checkout = { worktreePath: "/t3/worktrees/repo/w", branch: "t3/w" };
-    const { calls } = fakeT3({ ...completing(), t3_thread_read: () => reply({ thread: checkout }) });
+    const { session, calls } = fakeT3({ ...completing(), t3_thread_read: () => reply({ thread: checkout }) });
     const { w, pi, ctx } = setup(t3Sheet);
     const git = gitRepo(w.cwd);
     const result = await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
     expect(w.invocations()).toEqual([]);
+    expect(process.env.T3_MCP_URL).toBe(session.endpoint);
     expect(calls.find((c) => c.name === "delegate_task").args.isolation).toBe("worktree");
     expect(resultText(result)).toContain("worktree: /t3/worktrees/repo/w (branch t3/w; T3 Code's cleanup settings decide when it is removed)");
     const ended = pi.entries.at(-1).data;
-    expect(ended.agent).toMatchObject({ host: "t3", cwd: w.cwd, t3Worktree: { path: checkout.worktreePath, branch: checkout.branch } });
+    expect(ended.agent).toMatchObject({ host: "t3", cwd: checkout.worktreePath, hostWorktree: { path: checkout.worktreePath, branch: checkout.branch } });
     expect(ended.agent.worktree).toBeUndefined();
-    expect(pi.entries[0].data.agent.t3Worktree).toEqual({});
+    expect(pi.entries[0].data.agent.hostWorktree).toEqual({});
+    expect(pi.entries.some((e) => e.data.status === "running" && e.data.agent.hostWorktree.path === checkout.worktreePath)).toBe(true);
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
-    expect((await listAgents(pi, ctx))[0].worktree).toBe(checkout.worktreePath);
+    expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
+    expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: checkout.worktreePath, branch: checkout.branch });
   });
 
   test("a worktree agent's resume goes to its thread, which keeps its checkout", async () => {
@@ -596,21 +606,22 @@ describe("the pi agent host: t3 sheet line", () => {
     await waitFor(() => pi.entries.at(-1).data.status === "completed" && calls.filter((c) => c.name === "t3_thread_read").length === 2);
     expect(calls.filter((c) => c.name === "delegate_task")).toHaveLength(1);
     expect(calls.find((c) => c.name === "t3_thread_send").args).toEqual({ threadId: "thread-1", message: "more", mode: "auto" });
-    expect(pi.entries.at(-1).data.agent.t3Worktree).toEqual({ path: "/t3/worktrees/repo/w", branch: "t3/w-renamed" });
+    await waitFor(() => pi.entries.at(-1).data.agent.hostWorktree.branch === "t3/w-renamed");
+    expect(pi.entries.at(-1).data.agent.hostWorktree).toEqual({ path: "/t3/worktrees/repo/w", branch: "t3/w-renamed" });
     expect((await listAgents(pi, ctx))[0].worktree).toBe("/t3/worktrees/repo/w");
   });
 
-  test("a read-only worktree agent runs as a local process in a worktree pstack makes, without the T3 Code session, so its own agents stay there", async () => {
-    const { session, calls } = fakeT3(completing());
+  test("a read-only worktree agent is a T3 Code child thread in its own checkout", async () => {
+    const { calls } = fakeT3({ ...completing(), t3_thread_read: () => reply({ thread: { worktreePath: "/t3/worktrees/repo/w", branch: "t3/w" } }) });
     const { w, pi, ctx } = setup(t3Sheet);
     gitRepo(w.cwd);
     await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree", readonly: true }, ctx);
-    const [inv] = w.invocations();
-    expect({ mode: flag(inv, "--mode"), t3Url: inv.t3Url }).toEqual({ mode: "rpc", t3Url: null });
-    expect(process.env.T3_MCP_URL).toBe(session.endpoint);
-    expect(pi.entries[0].data.agent).toMatchObject({ host: "rpc", worktree: expect.any(Object) });
-    expect(pi.entries[0].data.agent.t3Worktree).toBeUndefined();
-    expect(calls).toEqual([]);
+    expect(w.invocations()).toEqual([]);
+    const { task, isolation } = calls.find((c) => c.name === "delegate_task").args;
+    expect(isolation).toBe("worktree");
+    expect(task).toStartWith("You are read-only");
+    expect(pi.entries.at(-1).data.agent).toMatchObject({ host: "t3", hostWorktree: { path: "/t3/worktrees/repo/w" } });
+    expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
   });
 
   test("without the line, or outside T3 Code, an agent runs as a local process", async () => {
@@ -837,12 +848,13 @@ describe.skipIf(!LIVE)("T3Child on a live T3 Code server", () => {
   test(
     "a worktree launch runs in a checkout T3 Code makes for its thread, and the run reports that checkout",
     async () => {
-      const child = new T3Child(LIVE_SESSION, { title: `pstack t3 live ${Date.now()}`, model: MODEL, thinking: "low", worktree: true, graceMs: 5000, onStart: () => {} }, "Run `pwd` with bash and reply with its output only.");
+      let checkout;
+      const child = new T3Child(LIVE_SESSION, { title: `pstack t3 live ${Date.now()}`, model: MODEL, thinking: "low", onWorktree: (made) => (checkout = made), graceMs: 5000, onStart: () => {} }, "Run `pwd` with bash and reply with its output only.");
       const exit = await child.exited;
       expect(exit.settled).toBe(true);
-      expect(exit.checkout?.path).toEqual(expect.any(String));
-      expect(exit.checkout.path).not.toBe(process.cwd());
-      expect(exit.finalText).toContain(exit.checkout.path);
+      expect(checkout?.path).toEqual(expect.any(String));
+      expect(checkout.path).not.toBe(process.cwd());
+      expect(exit.finalText).toContain(checkout.path);
     },
     5 * MINUTE,
   );

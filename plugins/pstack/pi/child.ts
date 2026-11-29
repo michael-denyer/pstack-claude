@@ -41,8 +41,12 @@ export interface ChildExit {
   errorMessage: string;
   stderr: string;
   interruption?: string;
-  // The checkout T3 Code made for a worktree agent, as its thread reports it after the run.
-  checkout?: { path: string; branch?: string };
+}
+
+export interface HostCheckout {
+  id?: string;
+  path: string;
+  branch?: string;
 }
 
 // What a running child is doing, last event wins. It lives only in this

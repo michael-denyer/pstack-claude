@@ -402,34 +402,16 @@ describe("pi agent host: orca", () => {
     expect(orcaCalls(w)).toEqual([]);
   });
 
-  test("t3 wins over orca, for a worktree agent too, and a read-only worktree agent, which t3 does not take, gets an Orca tab running in its worktree", async () => {
-    const { w, pi, ctx } = setup({ sheet: "pi agent host: t3\npi agent host: orca\n", settings: tabPi });
-    gitRepo(w.cwd);
-    const env = { ...inOrca(w), T3_MCP_URL: "http://127.0.0.1:1/mcp", T3_MCP_BEARER_TOKEN: "tok" };
-    for (const params of [{}, { isolation: "worktree" }]) {
-      await withEnv(env, () => pi.call("agent", { description: "t3", prompt: "x", ...params }, ctx).catch(() => undefined));
-      const { host, agent } = pi.entries.findLast((e) => e.data.status === "running").data;
-      expect({ host, worktree: agent.worktree }).toEqual({ host: "t3", worktree: undefined });
-    }
-    expect(orcaCalls(w)).toEqual([]);
-    await withEnv(env, () => pi.call("agent", { description: "own tree", prompt: "x", isolation: "worktree", readonly: true }, ctx));
-    const { agent } = pi.entries.at(-1).data;
-    expect(agent.host).toBe("orca");
-    expect(agent.cwd).toBe(agent.worktree.path);
-    expect(agent.cwd).not.toBe(w.cwd);
-    expect(readEntries(join(w.agentDir, "pi.jsonl"))[0].cwd).toBe(agent.cwd);
-    expect(orcaCalls(w)[0]).toContain("--worktree=id:repo::/path");
-  });
-
-  test("a read-only agent and one at the depth limit, which t3 does not take, get an Orca tab without the tools they lose", async () => {
-    const t3InOrca = (w) => ({ ...inOrca(w), T3_MCP_URL: "http://127.0.0.1:1/mcp", T3_MCP_BEARER_TOKEN: "tok" });
+  test("t3 wins over orca, for a read-only agent, a worktree agent, and one at the depth limit too", async () => {
     const both = "pi agent host: t3\npi agent host: orca\n";
-    for (const [settings, params, excluded] of [[tabPi, { readonly: true }, "edit,write"], [{ ...tabPi, depth: 2 }, {}, "agent"]]) {
-      const { w, pi, ctx } = setup({ sheet: both, settings });
-      await withEnv(t3InOrca(w), () => pi.call("agent", { description: "local", prompt: "x", ...params }, ctx));
-      expect(pi.entries[0].data.agent.host).toBe("orca");
-      const [child] = readEntries(join(w.agentDir, "pi.jsonl"));
-      expect(child.argv[child.argv.indexOf("--exclude-tools") + 1]).toBe(excluded);
+    for (const [depth, params] of [[0, {}], [0, { readonly: true }], [0, { isolation: "worktree", readonly: true }], [2, {}]]) {
+      const { w, pi, ctx } = setup({ sheet: both, settings: { ...tabPi, depth } });
+      gitRepo(w.cwd);
+      await withEnv({ ...inOrca(w), T3_MCP_URL: "http://127.0.0.1:1/mcp", T3_MCP_BEARER_TOKEN: "tok" }, () => pi.call("agent", { description: "t3", prompt: "x", ...params }, ctx).catch(() => undefined));
+      expect(pi.entries[0].data.agent).toMatchObject({ host: "t3", cwd: w.cwd });
+      expect(pi.entries[0].data.agent.worktree).toBeUndefined();
+      expect(orcaCalls(w)).toEqual([]);
+      expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
     }
   });
 

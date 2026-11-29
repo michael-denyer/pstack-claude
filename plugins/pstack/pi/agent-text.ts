@@ -25,9 +25,9 @@ function header({ agent, ...record }: EndedRecord, transcript: string | undefine
     const state = record.worktreeKept === false ? "no changes; removed" : `branch ${agent.worktree.branch}`;
     lines.push(`worktree: ${agent.worktree.path} (${state})`);
   }
-  if (agent.t3Worktree?.path) {
-    const branch = agent.t3Worktree.branch ? `branch ${agent.t3Worktree.branch}; ` : "";
-    lines.push(`worktree: ${agent.t3Worktree.path} (${branch}T3 Code's cleanup settings decide when it is removed)`);
+  if (agent.hostWorktree?.path) {
+    const branch = agent.hostWorktree.branch ? `branch ${agent.hostWorktree.branch}; ` : "";
+    lines.push(`worktree: ${agent.hostWorktree.path} (${branch}T3 Code's cleanup settings decide when it is removed)`);
   }
   if (transcript) lines.push(`transcript: ${transcript}`);
   return lines.join("\n");
@@ -58,7 +58,8 @@ export function listing(records: AgentRecord[], { transcriptOf, activityOf }: Lo
     pid: r.pid,
     startedAt: agent.startedAt,
     endedAt: r.status === "running" ? undefined : r.endedAt,
-    worktree: agent.worktree?.path ?? agent.t3Worktree?.path,
+    worktree: agent.worktree?.path ?? agent.hostWorktree?.path,
+    branch: agent.hostWorktree?.branch,
     sessionFile: transcriptOf(agent),
     activity: r.status === "running" ? activityOf(agent) : undefined,
   }));

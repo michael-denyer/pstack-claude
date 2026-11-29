@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit, type Fate } from "./child.ts";
+import { alive, type ChildExit, type Fate, type HostCheckout } from "./child.ts";
 
 const PROTOCOL = "2025-06-18";
 const WAIT_MS = 30_000;
@@ -38,8 +38,6 @@ export interface T3Session {
   token: string;
 }
 
-export const T3_ENV_REMOVED = { T3_MCP_URL: undefined, T3_MCP_BEARER_TOKEN: undefined };
-
 export function t3Session(): T3Session | undefined {
   const endpoint = process.env.T3_MCP_URL;
   const token = process.env.T3_MCP_BEARER_TOKEN;
@@ -57,7 +55,7 @@ export interface T3Launch {
   thinking?: string;
   threadId?: string;
   requestId?: string;
-  worktree?: boolean;
+  onWorktree?: (checkout: HostCheckout) => void;
   graceMs: number;
   onStart: (task: T3Task) => void;
 }
@@ -68,10 +66,11 @@ interface T3Request {
 }
 
 // A T3 Code thread takes no launch flags, so its first message carries the agent file's body.
-export function t3Brief(agent: { subagentType: string; systemPromptFile?: string }, prompt: string): string {
+export function t3Brief(agent: { subagentType: string; systemPromptFile?: string; readonly?: boolean }, prompt: string): string {
   const body = agent.systemPromptFile ? readFileSync(agent.systemPromptFile, "utf8").trim() : "";
   const parts = [
     body && `<agent name="${agent.subagentType}">\n${body}\n</agent>`,
+    agent.readonly && "You are read-only: do not create, change, or delete any file.",
     prompt,
   ];
   return parts.filter(Boolean).join("\n\n");
@@ -137,13 +136,14 @@ export class T3Child {
 
   private async drive(launch: T3Launch, prompt: string): Promise<ChildExit> {
     const exit = await this.run(launch, prompt);
-    if (!launch.worktree || this.threadId === undefined) return exit;
+    if (!launch.onWorktree || this.threadId === undefined) return exit;
     const checkout = await this.checkout(this.threadId, launch.graceMs);
-    return checkout ? { ...exit, checkout } : exit;
+    if (checkout) launch.onWorktree(checkout);
+    return exit;
   }
 
   // T3 Code may rename the branch after the first turn, so the thread is read after each run.
-  private async checkout(threadId: string, graceMs: number): Promise<ChildExit["checkout"]> {
+  private async checkout(threadId: string, graceMs: number): Promise<HostCheckout | undefined> {
     try {
       const { thread } = await this.mcp.call(threadRead, "t3_thread_read", { threadId, limit: 1, maxCharsPerItem: 1 }, AbortSignal.timeout(graceMs));
       return thread.worktreePath === null ? undefined : { path: thread.worktreePath, ...(thread.branch !== null && { branch: thread.branch }) };
@@ -193,7 +193,7 @@ export class T3Child {
     }
     const thinking = launch.thinking && (await this.takesThinking(launch.model, launch.thinking)) ? { options: { thinking: launch.thinking } } : {};
     const target = { ...(launch.model && { model: launch.model }), ...thinking };
-    const isolation = launch.worktree ? { isolation: "worktree" } : {};
+    const isolation = launch.onWorktree ? { isolation: "worktree" } : {};
     const task = await this.mcp.call(delegated, "delegate_task", { task: prompt, title: launch.title, target, mode: "async", ...isolation, clientRequestId: launch.requestId });
     this.threadId = task.childThreadId;
     this.taskId = task.taskId;

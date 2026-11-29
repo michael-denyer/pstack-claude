@@ -8,10 +8,10 @@ import { Value } from "typebox/value";
 
 import { AGENTS_ENTRY, noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } from "./agent-text.ts";
 import type { AgentParams } from "./agent-tools.ts";
-import { type Activity, type AgentChild, alive, type ChildExit, type Fate, PiChild, terminateGroup } from "./child.ts";
+import { type Activity, type AgentChild, alive, type ChildExit, type Fate, type HostCheckout, PiChild, terminateGroup } from "./child.ts";
 import { HcChild, pidOfTerminal } from "./hc-child.ts";
 import { OrcaChild, orcaSession } from "./orca-child.ts";
-import { t3Brief, T3_ENV_REMOVED, T3Child, t3Host, t3Session, type T3Task } from "./t3-child.ts";
+import { t3Brief, T3Child, t3Host, t3Session, type T3Task } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
 import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, projectRoot, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
 import { ensureWorktree, planWorktree, settleWorktree, type Worktree, worktreeSchema } from "./worktree.ts";
@@ -48,8 +48,8 @@ const identitySchema = Type.Object({
   worktree: Type.Optional(worktreeSchema),
   host: Type.Optional(hostSchema),
   t3ThreadId: Type.Optional(Type.String()),
-  // Set when a T3 agent asked T3 Code for its own checkout; empty until a run reports it.
-  t3Worktree: Type.Optional(Type.Object({ path: Type.Optional(Type.String()), branch: Type.Optional(Type.String()) })),
+  // Set when the host makes the agent's checkout; empty until the host reports it.
+  hostWorktree: Type.Optional(Type.Object({ id: Type.Optional(Type.String()), path: Type.Optional(Type.String()), branch: Type.Optional(Type.String()) })),
   startedAt: Type.String(),
 });
 const runningSchema = Type.Object({
@@ -280,15 +280,13 @@ export class AgentRunner {
     const sessionDir = join(state, "agents");
     mkdirSync(sessionDir, { recursive: true });
     const systemPromptFile = def.body ? join(state, "prompts", `${id}.md`) : undefined;
-    // T3 Code cannot remove a thread's tools, so a read-only agent and one at the depth limit stay local,
-    // where --exclude-tools enforces them. A T3 agent's worktree is the checkout T3 Code makes for its thread.
-    const t3 = sheet?.t3Host && t3Session() && !params.readonly && this.settings.depth + 1 < MAX_SPAWN_DEPTH;
-    const isolated = params.isolation === "worktree";
-    const worktree = isolated && !t3 ? planWorktree(ctx.cwd, id) : undefined;
-    const host: Host = t3 ? "t3"
+    const host: Host = sheet?.t3Host && t3Session() ? "t3"
       : sheet?.hcHost && process.env.HC_TERMINAL_ID ? "hc"
       : sheet?.orcaHost && orcaSession(ctx.cwd) ? "orca"
       : "rpc";
+    const isolated = params.isolation === "worktree";
+    const hostIsolates = isolated && host === "t3";
+    const worktree = isolated && !hostIsolates ? planWorktree(ctx.cwd, id) : undefined;
     const identity: AgentIdentity = {
       id,
       description: params.description,
@@ -302,7 +300,7 @@ export class AgentRunner {
       cwd: worktree?.path ?? ctx.cwd,
       worktree,
       host,
-      t3Worktree: t3 && isolated ? {} : undefined,
+      hostWorktree: hostIsolates ? {} : undefined,
       startedAt: now(),
     };
     this.attachSession(ctx);
@@ -340,9 +338,13 @@ export class AgentRunner {
     const { command, args } = this.settings.pi;
     const base = [...args, "--extension", join(this.settings.pluginRoot, "pi", "index.ts"), "--skill", join(this.settings.pluginRoot, "skills")];
     const flags = childArgs(identity, this.settings.depth);
-    // T3 Code runs a task in its thread's folder, so an agent in a worktree pstack made must not hand its own agents to T3 Code.
-    const env = { [PARENT_SESSION_ENV]: this.ownSessionId, ...(identity.worktree && T3_ENV_REMOVED) };
+    const env = { [PARENT_SESSION_ENV]: this.ownSessionId };
     const host = identity.host ?? "rpc";
+    const onWorktree = (checkout: HostCheckout) => {
+      identity.hostWorktree = { ...identity.hostWorktree, ...checkout };
+      identity.cwd = checkout.path;
+      this.track(identity.id, {});
+    };
     if (host === "t3") {
       const t3 = t3Session();
       if (!t3) throw new Error(`Agent ${identity.id} runs in T3 Code; message it from a Pi session inside T3 Code.`);
@@ -351,7 +353,7 @@ export class AgentRunner {
         this.track(identity.id, { t3TaskId: taskId });
       };
       const requestId = identity.t3ThreadId ? undefined : randomUUID();
-      const launch = { title: identity.description, model: identity.model, thinking: identity.thinking, threadId: identity.t3ThreadId, requestId, worktree: identity.t3Worktree !== undefined, graceMs: this.settings.killGraceMs, onStart };
+      const launch = { title: identity.description, model: identity.model, thinking: identity.thinking, threadId: identity.t3ThreadId, requestId, onWorktree: identity.hostWorktree && onWorktree, graceMs: this.settings.killGraceMs, onStart };
       return { child: new T3Child(t3, launch, identity.t3ThreadId ? prompt : t3Brief(identity, prompt)), host, t3RequestId: requestId };
     }
     // An interactive pi asks whether to trust the project before it reports any status; the parent already decided.
@@ -425,7 +427,6 @@ export class AgentRunner {
   private finish(identity: AgentIdentity, run: Run, exit: ChildExit): EndedRecord {
     const { status, finalText } = outcomeOf(exit, run.ending !== undefined);
     const worktree = identity.worktree && settle(identity.worktree);
-    if (identity.t3Worktree && exit.checkout) identity.t3Worktree = exit.checkout;
     const record: EndedRecord = {
       agent: identity,
       status,

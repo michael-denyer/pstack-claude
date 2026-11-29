@@ -326,6 +326,12 @@ test("without ORCA_WORKTREE_ID the workspace is ORCA_WORKSPACE_ID, which Orca se
   expect(orcaSession({ ...env, ORCA_WORKTREE_ID: "r::/p" }, "linux")).toEqual({ cli: "/data/cli/bin/orca", workspace: "r::/p" });
 });
 
+test("a structured worker, which Orca gives no workspace id, opens tabs in the worktree at the parent's cwd", () => {
+  const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
+  expect(orcaSession(env, "linux", "/work/tree")).toEqual({ cli: "/data/cli/bin/orca", worktree: "path:/work/tree" });
+  expect(orcaSession(env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: `path:${process.cwd()}` });
+});
+
 test("the env file leaves out the variables sh holds read-only, so sourcing it never stops the launch", () => {
   const file = join(scratchDir(), "env");
   writeFileSync(file, envScript({ UID: "1", EUID: "1", PPID: "1", SHELLOPTS: "x", BASHOPTS: "x", PSTACK_A: "a" }, "ORCA_"));

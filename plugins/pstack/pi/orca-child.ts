@@ -30,16 +30,17 @@ const userMessage = (entry: unknown): boolean => Value.Check(messageEntry, entry
 
 export interface OrcaSession {
   cli: string;
-  workspace: string;
+  worktree: string;
 }
 
 // Orca's macOS app sets no ORCA_CLI_COMMAND, and on Linux a bare orca is the screen reader.
-export function orcaSession(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): OrcaSession | undefined {
+// A structured worker's tab sets no workspace id, and its cwd is the worktree Orca registered.
+export function orcaSession(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, cwd = process.cwd()): OrcaSession | undefined {
   if (platform === "win32") return undefined;
   const handle = env.ORCA_TERMINAL_HANDLE;
   const cli = env.ORCA_CLI_COMMAND || (platform === "darwin" ? "orca" : undefined);
-  const workspace = env.ORCA_WORKTREE_ID || env.ORCA_WORKSPACE_ID;
-  return handle && cli && workspace ? { cli, workspace } : undefined;
+  const id = env.ORCA_WORKTREE_ID || env.ORCA_WORKSPACE_ID;
+  return handle && cli ? { cli, worktree: id ? `id:${id}` : `path:${cwd}` } : undefined;
 }
 
 export function settledRun(entries: unknown[], steers: number): Pick<ChildExit, "interruption"> | undefined {
@@ -93,7 +94,7 @@ export class OrcaChild {
     const launch = `. ${quote(files.env)} && rm -- ${quote(files.env)} && p=$(cat ${quote(files.prompt)}; printf x) && p=\${p%x} && rm -- ${quote(files.prompt)} && cd ${quote(opts.cwd)} && exec ${[command, ...args].map(quote).join(" ")} -- "$p" 2>>${quote(files.err)}\n`;
     writeFileSync(files.script, launch, { mode: 0o600 });
     const from = sizeOf(opts.transcript());
-    const created = this.orca(createResult, ["terminal", "create", `--worktree=id:${opts.session.workspace}`, `--title=${opts.title}`, `--command=exec sh ${quote(files.script)}`]);
+    const created = this.orca(createResult, ["terminal", "create", `--worktree=${opts.session.worktree}`, `--title=${opts.title}`, `--command=exec sh ${quote(files.script)}`]);
     this.exited = this.drive(created, from, opts);
   }
 

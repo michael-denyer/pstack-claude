@@ -492,7 +492,7 @@ describe("pi agent host: orca", () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
     const failed = await withEnv({ ...inOrca(w), LC_ALL: "C" }, () => pi.call("agent", { description: "no git", prompt: "x", isolation: "worktree" }, ctx));
     expect(failed.details.status).toBe("failed");
-    expect(resultText(failed)).toContain("not a git repository");
+    expect(resultText(failed)).toContain("git rev-parse HEAD, for the commit of the Orca workspace, failed: fatal: not a git repository");
     expect(orcaCalls(w)).toEqual([]);
     expect(w.invocations()).toEqual([]);
   });

@@ -142,7 +142,10 @@ export class OrcaChild {
 
   // No --repo: Orca takes the repo from the workspace the CLI's directory is in.
   private async createWorkspace({ name, onWorktree }: NonNullable<OrcaOptions["create"]>, { session, cwd }: OrcaOptions): Promise<{ worktree: string; cwd: string }> {
-    const head = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: CALL_TIMEOUT_MS })).stdout.trim();
+    const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: CALL_TIMEOUT_MS }).catch((e: { stderr?: string; message: string }) => {
+      throw new Error(`git rev-parse HEAD, for the commit of the Orca workspace, failed: ${e.stderr?.trim() || e.message}`);
+    });
+    const head = stdout.trim();
     const args = ["worktree", "create", `--name=${name}`, `--parent-worktree=${session.worktree}`, `--base-branch=${head}`];
     const { id, path, branch } = (await this.orca(worktreeResult, args, { cwd, timeout: CREATE_TIMEOUT_MS })).result.worktree;
     onWorktree({ id, path, branch: branch.replace(/^refs\/heads\//, "") });

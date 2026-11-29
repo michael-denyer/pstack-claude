@@ -61,7 +61,7 @@ export function listing(records: AgentRecord[], { transcriptOf, activityOf }: Lo
     startedAt: agent.startedAt,
     endedAt: r.status === "running" ? undefined : r.endedAt,
     worktree: agent.worktree?.path ?? agent.hostWorktree?.path,
-    branch: agent.hostWorktree?.branch,
+    branch: agent.worktree?.branch ?? agent.hostWorktree?.branch,
     sessionFile: transcriptOf(agent),
     activity: r.status === "running" ? activityOf(agent) : undefined,
   }));

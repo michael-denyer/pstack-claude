@@ -326,12 +326,12 @@ test("without ORCA_WORKTREE_ID the worktree is ORCA_WORKSPACE_ID", () => {
   expect(orcaSession("/p", { ...env, ORCA_WORKTREE_ID: "r::/p" }, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/p" });
 });
 
-test("a structured worker, which Orca gives no workspace id, opens tabs in the worktree at the parent's cwd", () => {
+test("a structured worker, which Orca gives no workspace id, opens tabs in the worktree at the directory it is given", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
   expect(orcaSession("/work/tree", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "path:/work/tree" });
 });
 
-test("a Pi in Orca's chat panel, which has ORCA_STRUCTURED_SESSION and no terminal handle, opens tabs in the worktree at its cwd", () => {
+test("a Pi in Orca's chat panel, which has ORCA_STRUCTURED_SESSION and no terminal handle, opens tabs in the worktree at the directory it is given", () => {
   const env = { ORCA_STRUCTURED_SESSION: "1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
   expect(orcaSession("/work/tree", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "path:/work/tree" });
   expect(orcaSession("/work/tree", { ...env, ORCA_STRUCTURED_SESSION: "" }, "linux")).toBeUndefined();

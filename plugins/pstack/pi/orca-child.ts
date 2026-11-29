@@ -34,12 +34,12 @@ export interface OrcaSession {
 }
 
 // Orca's macOS app sets no ORCA_CLI_COMMAND, and on Linux a bare orca is the screen reader.
-export function orcaSession(cwd: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): OrcaSession | undefined {
+export function orcaSession(root: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): OrcaSession | undefined {
   if (platform === "win32") return undefined;
   const inOrca = env.ORCA_TERMINAL_HANDLE || env.ORCA_STRUCTURED_SESSION;
   const cli = env.ORCA_CLI_COMMAND || (platform === "darwin" ? "orca" : undefined);
   const id = env.ORCA_WORKTREE_ID || env.ORCA_WORKSPACE_ID;
-  return inOrca && cli ? { cli, worktree: id ? `id:${id}` : `path:${cwd}` } : undefined;
+  return inOrca && cli ? { cli, worktree: id ? `id:${id}` : `path:${root}` } : undefined;
 }
 
 export function settledRun(entries: unknown[], steers: number): Pick<ChildExit, "interruption"> | undefined {

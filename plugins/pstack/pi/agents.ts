@@ -13,7 +13,7 @@ import { HcChild, pidOfTerminal } from "./hc-child.ts";
 import { OrcaChild, orcaSession } from "./orca-child.ts";
 import { t3Brief, T3_ENV_REMOVED, T3Child, t3Host, t3Session, type T3Task } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
-import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
+import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, projectRoot, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
 import { ensureWorktree, planWorktree, settleWorktree, type Worktree, worktreeSchema } from "./worktree.ts";
 
 const STATUS_KEY = "pstack-agents";
@@ -365,7 +365,7 @@ export class AgentRunner {
       }, prompt);
       return { child, host };
     }
-    const orca = host === "orca" ? orcaSession(identity.worktree?.repo ?? identity.cwd) : undefined;
+    const orca = host === "orca" ? orcaSession(identity.worktree?.repo ?? projectRoot(identity.cwd)) : undefined;
     if (orca) {
       const child = new OrcaChild(command, interactiveArgs, {
         session: orca,

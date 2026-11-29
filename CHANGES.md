@@ -2,6 +2,8 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+On Pi with `pi agent host: t3`, a steer that T3 Code does not answer now gives up after ten times the kill grace, 50 seconds by default. The run then goes on, and `send_message` resumes the agent with the message once the run ends. Before, both `send_message` and the run waited for that answer until `stop_agent`, and the open request could keep a `pi -p` process alive after its output. When T3 Code puts a message in the thread after pstack has stopped following the agent's run, `send_message` now says that, instead of saying that no run reads the reply, because T3 Code's run can still be going. Follows [#566](https://github.com/michael-denyer/pstack-claude/pull/566).
+
 On Pi with `pi agent host: orca`, an agent's tab is now titled with its description and its id, as in `review the diff (a1b2c3d4e5f6a7b8)`, so you can tell which agent a tab belongs to. A message that `send_message` sends while `stop_agent` is ending the agent is no longer counted as taken, since pi is stopped before it reads it. `send_message` now reports that the message was not delivered. Follows [#571](https://github.com/michael-denyer/pstack-claude/pull/571).
 
 ## 0.9.160 - Pi agents in Orca tabs, T3 steers taken once, OMP reads skills through skill:// URLs

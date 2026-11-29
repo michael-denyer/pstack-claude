@@ -205,6 +205,18 @@ describe("OrcaChild", () => {
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "done" });
   });
 
+  test("a steer during end is not taken, even one Orca accepts after end, since pi is stopped before it reads it", async () => {
+    const run = launch("start", { script: { hang: true, slow: { "terminal send": 1000 } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    const inFlight = run.child.steer("first");
+    await waitFor(() => run.calls("send").length === 1);
+    run.child.end(GRACE);
+    expect(await run.child.steer("second")).toEqual({ response: undefined, taken: false });
+    expect(await inFlight).toEqual({ response: undefined, taken: false });
+    expect(run.calls("send")).toHaveLength(1);
+    expect((await run.child.exited).settled).toBe(false);
+  });
+
   test("end during a run kills pi and the command it runs, and closes the tab", async () => {
     const run = launch("long task", { script: { hang: true } });
     await waitFor(() => run.pi().length === 2);

@@ -372,7 +372,7 @@ export class AgentRunner {
     if (orca) {
       const child = new OrcaChild(command, interactiveArgs, {
         session: orca,
-        title: identity.description,
+        title: `${identity.description} (${identity.id})`,
         cwd: identity.cwd,
         env: { ...env, PI_CODING_AGENT_DIR: this.settings.agentDir },
         files: join(identity.sessionDir, identity.id),

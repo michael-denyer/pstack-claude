@@ -1,5 +1,6 @@
 // What the agent tool registers and the child command a call produces.
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -326,6 +327,13 @@ describe("pi agent host: orca", () => {
   const outsideOrca = (w) => ({ ...inOrca(w), ORCA_TERMINAL_HANDLE: undefined, ORCA_STRUCTURED_SESSION: undefined });
   const orcaCalls = (w) => (existsSync(join(w.agentDir, "calls.jsonl")) ? readEntries(join(w.agentDir, "calls.jsonl")) : []);
   const modes = (w) => w.invocations().map((inv) => flag(inv, "--mode"));
+  const callsOf = (w, command) => orcaCalls(w).filter((argv) => argv.slice(0, 2).join(" ") === command);
+  const worktreeFlags = (w) => callsOf(w, "terminal create").map((argv) => argv.find((a) => a.startsWith("--worktree=")));
+  const created = (w) => (existsSync(join(w.agentDir, "worktrees.jsonl")) ? readEntries(join(w.agentDir, "worktrees.jsonl")) : []);
+  const tabs = (w) => (existsSync(join(w.agentDir, "pi.jsonl")) ? readEntries(join(w.agentDir, "pi.jsonl")) : []);
+  const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
+  const script = (w, value) => writeFileSync(join(w.agentDir, "script.json"), JSON.stringify(value));
+  const workspaceOf = (w, id) => join(w.agentDir, "workspaces", `agent-${id}`);
 
   test("an agent runs as an interactive pi in an Orca terminal, and its record names the host and the pid", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
@@ -356,14 +364,14 @@ describe("pi agent host: orca", () => {
     expect(orcaCalls(w).filter((argv) => argv[1] === "create")).toHaveLength(2);
   });
 
-  test("without a workspace id, as in a structured worker, the tab opens in the worktree at the session's cwd, a worktree agent's too", async () => {
+  test("without a workspace id, as in a structured worker, the tab opens in the worktree at the session's cwd, and a worktree agent's workspace is its child", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
     gitRepo(w.cwd);
     const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
     await withEnv(env, () => pi.call("agent", { description: "worker", prompt: "x" }, ctx));
     await withEnv(env, () => pi.call("agent", { description: "own tree", prompt: "x", isolation: "worktree" }, ctx));
-    expect(pi.entries.at(-1).data.agent.cwd).not.toBe(w.cwd);
-    expect(orcaCalls(w).filter((argv) => argv[1] === "create").map((argv) => argv.find((a) => a.startsWith("--worktree=")))).toEqual([`--worktree=path:${w.cwd}`, `--worktree=path:${w.cwd}`]);
+    expect(created(w)[0].argv).toContain(`--parent-worktree=path:${w.cwd}`);
+    expect(worktreeFlags(w)).toEqual([`--worktree=path:${w.cwd}`, `--worktree=id:repo-1::${pi.entries.at(-1).data.agent.cwd}`]);
   });
 
   test("without a workspace id, a session started in a subdirectory opens the tab in the worktree at the repo's top level", async () => {
@@ -373,7 +381,7 @@ describe("pi agent host: orca", () => {
     mkdirSync(sub);
     const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
     await withEnv(env, () => pi.call("agent", { description: "sub", prompt: "x" }, fakeCtx({ cwd: sub })));
-    expect(orcaCalls(w).filter((argv) => argv[1] === "create").map((argv) => argv.find((a) => a.startsWith("--worktree=")))).toEqual([`--worktree=path:${w.cwd}`]);
+    expect(worktreeFlags(w)).toEqual([`--worktree=path:${w.cwd}`]);
   });
 
   test("in Orca's chat panel, which sets no terminal handle and no workspace id, the tab opens in the worktree at the session's cwd", async () => {
@@ -414,6 +422,96 @@ describe("pi agent host: orca", () => {
       expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
     }
   });
+
+  test("a worktree agent gets a workspace Orca makes from the parent's commit, a child of the session's workspace, and runs in a tab there", async () => {
+    const { w, pi } = setup({ sheet, settings: tabPi });
+    const run = gitRepo(w.cwd);
+    const sub = join(w.cwd, "sub");
+    mkdirSync(sub);
+    const ctx = fakeCtx({ cwd: sub });
+    const head = run("rev-parse", "HEAD");
+    const result = await withEnv(inOrca(w), () => pi.call("agent", { description: "own tree", prompt: "x", isolation: "worktree" }, ctx));
+    const { agent } = pi.entries.at(-1).data;
+    const path = workspaceOf(w, agent.id);
+    expect(created(w)).toEqual([{ argv: ["worktree", "create", `--name=agent-${agent.id}`, "--parent-worktree=id:repo::/path", `--base-branch=${head}`, "--json"], cwd: sub }]);
+    expect(worktreeFlags(w)).toEqual([`--worktree=id:repo-1::${path}`]);
+    expect(tabs(w)[0].cwd).toBe(path);
+    expect(git(path, "rev-parse", "HEAD")).toBe(head);
+    expect(agent).toMatchObject({ host: "orca", cwd: path, hostWorktree: { id: `repo-1::${path}`, path, branch: `agent-${agent.id}` } });
+    expect(agent.worktree).toBeUndefined();
+    expect(pi.entries.some((e) => e.data.status === "running" && e.data.agent.hostWorktree.path === path)).toBe(true);
+    expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
+    expect(existsSync(path)).toBe(true);
+    expect(resultText(result)).toContain(`worktree: ${path} (branch agent-${agent.id}; Orca keeps it until you remove the workspace, e.g. with the Orca CLI's worktree rm)`);
+    expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: path, branch: `agent-${agent.id}` });
+  });
+
+  test("a finished worktree agent resumes in its workspace, with no second one, in a tab inside Orca and as an RPC child outside", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    gitRepo(w.cwd);
+    await withEnv(inOrca(w), () => pi.call("agent", { description: "own tree", prompt: "x", isolation: "worktree" }, ctx));
+    const { id } = pi.entries[0].data.agent;
+    const path = workspaceOf(w, id);
+    await withEnv(inOrca(w), async () => {
+      await pi.call("send_message", { to: id, message: "more" }, ctx);
+      await waitFor(() => tabs(w).length === 2 && pi.entries.at(-1).data.status === "completed");
+    });
+    expect(created(w)).toHaveLength(1);
+    expect(worktreeFlags(w)).toEqual([`--worktree=id:repo-1::${path}`, `--worktree=id:repo-1::${path}`]);
+    expect(tabs(w)[1].cwd).toBe(path);
+
+    const outside = await restore(w, pi.entries);
+    await withEnv(outsideOrca(w), () => outside.call("send_message", { to: id, message: "again" }, ctx));
+    await w.until("invocation", 1);
+    expect(w.invocations()[0].cwd).toBe(path);
+  }, 15_000);
+
+  test("a worktree agent whose workspace Orca cannot make fails with Orca's error, runs nowhere else, and asks again when messaged inside Orca", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    gitRepo(w.cwd);
+    script(w, { fail: { "worktree create": "repo_not_found" } });
+    const failed = await withEnv(inOrca(w), () => pi.call("agent", { description: "own tree", prompt: "x", isolation: "worktree" }, ctx));
+    expect(failed.details.status).toBe("failed");
+    expect(resultText(failed)).toContain("repo_not_found");
+    expect(callsOf(w, "terminal create")).toEqual([]);
+    expect(w.invocations()).toEqual([]);
+    expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
+    const { id } = pi.entries[0].data.agent;
+    await expect(withEnv(outsideOrca(w), () => pi.call("send_message", { to: id, message: "more" }, ctx))).rejects.toThrow("has no Orca workspace yet");
+    expect(w.invocations()).toEqual([]);
+    script(w, {});
+    await withEnv(inOrca(w), async () => {
+      await pi.call("send_message", { to: id, message: "again" }, ctx);
+      await waitFor(() => pi.entries.at(-1).data.status === "completed");
+    });
+    expect(created(w)).toHaveLength(1);
+    expect(tabs(w)[0].cwd).toBe(workspaceOf(w, id));
+  }, 15_000);
+
+  test("a worktree agent in a directory that is no git repository fails with git's error, and Orca is not asked for a workspace", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    const failed = await withEnv({ ...inOrca(w), LC_ALL: "C" }, () => pi.call("agent", { description: "no git", prompt: "x", isolation: "worktree" }, ctx));
+    expect(failed.details.status).toBe("failed");
+    expect(resultText(failed)).toContain("not a git repository");
+    expect(orcaCalls(w)).toEqual([]);
+    expect(w.invocations()).toEqual([]);
+  });
+
+  test("stop_agent while Orca is making the workspace ends the agent stopped, opens no tab, and keeps the workspace for a resume", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    gitRepo(w.cwd);
+    script(w, { delay: { "worktree create": 1000 } });
+    await withEnv(inOrca(w), async () => {
+      await pi.call("agent", { description: "slow", prompt: "x", isolation: "worktree", run_in_background: true }, ctx);
+      await waitFor(() => callsOf(w, "worktree create").length === 1);
+      await pi.call("stop_agent", { id: "slow" }, ctx);
+    });
+    const ended = pi.entries.at(-1).data;
+    expect(ended.status).toBe("stopped");
+    expect(ended.agent.hostWorktree.path).toBe(workspaceOf(w, ended.agent.id));
+    expect(callsOf(w, "terminal create")).toEqual([]);
+    expect(tabs(w)).toEqual([]);
+  }, 15_000);
 
   for (const host of ["hc", "orca"]) test(`an ${host} agent refuses a prompt that is empty once trimmed, at its launch and at a resume, before any terminal opens`, async () => {
     const { w, pi, ctx } = setup({ sheet: `pi agent host: ${host}\n` });

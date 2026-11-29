@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `terminal create` runs its --command as Orca does: in a session of its own, with the terminal's environment and not the caller's.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -26,7 +26,14 @@ if (script.garbage?.[command]) {
   process.exit(0);
 }
 
-if (command === "terminal create") {
+if (command === "worktree create") {
+  appendFileSync(join(dir, "worktrees.jsonl"), `${JSON.stringify({ argv, cwd: process.cwd() })}\n`);
+  const name = value("name");
+  const path = join(dir, "workspaces", name);
+  const added = spawnSync("git", ["worktree", "add", "-q", "-b", name, path, value("base-branch")], { encoding: "utf8" });
+  if (added.status !== 0) fail(added.stderr);
+  answer({ worktree: { id: `repo-1::${path}`, path, head: value("base-branch"), branch: `refs/heads/${name}`, parentWorktreeId: "repo-1::/work/tree" } });
+} else if (command === "terminal create") {
   const terminal = spawn("sh", ["-c", value("command")], { detached: true, stdio: "ignore", env: { PATH: process.env.PATH, ORCA_PANE_KEY: "child-pane" } });
   terminal.unref();
   answer({ terminal: { handle: "term_child", processId: terminal.pid } });

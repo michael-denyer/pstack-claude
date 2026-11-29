@@ -285,7 +285,7 @@ export class AgentRunner {
       : sheet?.orcaHost && orcaSession(ctx.cwd) ? "orca"
       : "rpc";
     const isolated = params.isolation === "worktree";
-    const hostIsolates = isolated && host === "t3";
+    const hostIsolates = isolated && (host === "t3" || host === "orca");
     const worktree = isolated && !hostIsolates ? planWorktree(ctx.cwd, id) : undefined;
     const identity: AgentIdentity = {
       id,
@@ -371,9 +371,11 @@ export class AgentRunner {
       return { child, host };
     }
     const orca = host === "orca" ? orcaSession(identity.worktree?.repo ?? projectRoot(identity.cwd)) : undefined;
+    const workspace = identity.hostWorktree?.id;
     if (orca) {
       const child = new OrcaChild(command, interactiveArgs, {
-        session: orca,
+        session: workspace ? { ...orca, worktree: `id:${workspace}` } : orca,
+        create: identity.hostWorktree && !workspace ? { name: `agent-${identity.id}`, onWorktree } : undefined,
         title: `${identity.description} (${identity.id})`,
         cwd: identity.cwd,
         env: { ...env, PI_CODING_AGENT_DIR: this.settings.agentDir },
@@ -384,6 +386,8 @@ export class AgentRunner {
       }, prompt);
       return { child, host: "orca" };
     }
+    // Its cwd is still the parent's checkout until Orca makes the workspace, so no other host may run it.
+    if (host === "orca" && identity.hostWorktree && !workspace) throw new Error(`Agent ${identity.id} has no Orca workspace yet; message it from a Pi session inside Orca.`);
     const child = new PiChild(command, [...base, "--mode", "rpc", ...flags], { cwd: identity.cwd, env, exitGraceMs: this.settings.exitGraceMs, onActivity: () => this.showStatus() }, prompt);
     return { child, host: "rpc" };
   }

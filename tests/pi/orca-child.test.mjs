@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
 import { envScript } from "../../plugins/pstack/pi/hc-child.ts";
 import { OrcaChild, orcaSession, SETTLE_POLL_MS, settledRun } from "../../plugins/pstack/pi/orca-child.ts";
-import { alive, readEntries, waitFor, withEnv } from "./harness.mjs";
+import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
 
 const FAKE_ORCA = fileURLToPath(new URL("./fake-orca.mjs", import.meta.url));
 const FAKE_PI = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
@@ -37,12 +37,13 @@ const kill = (pid) => {
 };
 const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
 
-function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work" } = {}) {
+function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", create, repo = false } = {}) {
   const root = scratchDir();
   const cwd = join(root, cwdName);
   const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
   mkdirSync(cwd);
   mkdirSync(identity.sessionDir);
+  if (repo) gitRepo(cwd);
   writeFileSync(join(root, "script.json"), JSON.stringify({ pollMs: SETTLE_POLL_MS, ...script }));
   process.env.FAKE_ORCA_DIR = root;
   const started = [];
@@ -58,6 +59,7 @@ function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, c
       graceMs: GRACE,
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
+      create,
     },
     prompt,
   );
@@ -160,6 +162,16 @@ describe("OrcaChild", () => {
     expect(await run.child.steer("more")).toEqual({ response: undefined, taken: false });
     expect(run.calls("send")).toEqual([]);
   });
+
+  test("a worktree create that Orca never answers fails the run once the call gives up after 60 s, and no tab opens", async () => {
+    const checkouts = [];
+    const run = launch("x", { repo: true, script: { delay: { "worktree create": 120_000 } }, create: { name: "agent-a1", onWorktree: (checkout) => checkouts.push(checkout) } });
+    const exit = await Promise.race([run.child.exited, Bun.sleep(65_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: false, errorMessage: "orca worktree create did not answer within 60 s" });
+    expect(checkouts).toEqual([]);
+    expect(run.calls("create").map((argv) => argv[0])).toEqual(["worktree"]);
+    expect(run.leftovers()).toEqual([]);
+  }, 70_000);
 
   test("end while terminal create hangs returns once the call gives up after 10 s, and no tab runs pi", async () => {
     const run = launch("x", { script: { delay: { "terminal create": 60_000 } } });

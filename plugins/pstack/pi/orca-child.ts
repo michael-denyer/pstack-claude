@@ -6,15 +6,17 @@ import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { AGENTS_ENTRY, NOTICE_TYPE } from "./agent-text.ts";
-import { alive, type ChildExit, signalGroup, terminateGroup } from "./child.ts";
+import { alive, type ChildExit, type HostCheckout, signalGroup, terminateGroup } from "./child.ts";
 import { envScript, jsonLines, replyOf, sizeOf } from "./hc-child.ts";
 
-const execOrca = promisify(execFile);
+const execFileAsync = promisify(execFile);
 export const SETTLE_POLL_MS = 500;
 const CLOSE_POLL_MS = 200;
 const CALL_TIMEOUT_MS = 10_000;
+const CREATE_TIMEOUT_MS = 60_000;
 
 const createResult = Type.Object({ result: Type.Object({ terminal: Type.Object({ handle: Type.String(), processId: Type.Number() }) }) });
+const worktreeResult = Type.Object({ result: Type.Object({ worktree: Type.Object({ id: Type.String(), path: Type.String(), branch: Type.String() }) }) });
 const sendResult = Type.Object({ result: Type.Object({ send: Type.Object({ accepted: Type.Boolean() }) }) });
 const readResult = Type.Object({ result: Type.Object({ terminal: Type.Object({ tail: Type.Array(Type.String()) }) }) });
 const failedResult = Type.Object({ error: Type.Object({ message: Type.String() }) });
@@ -65,6 +67,7 @@ export interface OrcaOptions {
   graceMs: number;
   transcript: () => string | undefined;
   onStart: (pid: number) => void;
+  create?: { name: string; onWorktree: (checkout: HostCheckout) => void };
 }
 
 export class OrcaChild {
@@ -90,10 +93,8 @@ export class OrcaChild {
     writeFileSync(files.env, envScript({ ...process.env, ...opts.env }, "ORCA_"), { mode: 0o600 });
     // Pi reads an argument that starts with @ as a file, even after --, and one that starts with / as a command.
     writeFileSync(files.prompt, /^[@/]/.test(prompt) ? ` ${prompt}` : prompt, { mode: 0o600 });
-    const launch = `. ${quote(files.env)} && rm -- ${quote(files.env)} && p=$(cat ${quote(files.prompt)}; printf x) && p=\${p%x} && rm -- ${quote(files.prompt)} && cd ${quote(opts.cwd)} && exec ${[command, ...args].map(quote).join(" ")} -- "$p" 2>>${quote(files.err)}\n`;
-    writeFileSync(files.script, launch, { mode: 0o600 });
     const from = sizeOf(opts.transcript());
-    const created = this.orca(createResult, ["terminal", "create", `--worktree=${opts.session.worktree}`, `--title=${opts.title}`, `--command=exec sh ${quote(files.script)}`]);
+    const created = this.open([command, ...args], opts);
     this.exited = this.drive(created, from, opts);
   }
 
@@ -129,6 +130,24 @@ export class OrcaChild {
   signal(signal: NodeJS.Signals): void {
     if (this.terminalPid !== undefined) signalGroup(this.terminalPid, signal);
     else this.removeFiles();
+  }
+
+  private async open(argv: string[], opts: OrcaOptions): Promise<Static<typeof createResult>> {
+    const { worktree, cwd } = opts.create ? await this.createWorkspace(opts.create, opts) : { worktree: opts.session.worktree, cwd: opts.cwd };
+    const { env, prompt, script, err } = this.files;
+    const launch = `. ${quote(env)} && rm -- ${quote(env)} && p=$(cat ${quote(prompt)}; printf x) && p=\${p%x} && rm -- ${quote(prompt)} && cd ${quote(cwd)} && exec ${argv.map(quote).join(" ")} -- "$p" 2>>${quote(err)}\n`;
+    writeFileSync(script, launch, { mode: 0o600 });
+    return this.orca(createResult, ["terminal", "create", `--worktree=${worktree}`, `--title=${opts.title}`, `--command=exec sh ${quote(script)}`]);
+  }
+
+  // No --repo: Orca takes the repo from the workspace the CLI's directory is in.
+  private async createWorkspace({ name, onWorktree }: NonNullable<OrcaOptions["create"]>, { session, cwd }: OrcaOptions): Promise<{ worktree: string; cwd: string }> {
+    const head = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: CALL_TIMEOUT_MS })).stdout.trim();
+    const args = ["worktree", "create", `--name=${name}`, `--parent-worktree=${session.worktree}`, `--base-branch=${head}`];
+    const { id, path, branch } = (await this.orca(worktreeResult, args, { cwd, timeout: CREATE_TIMEOUT_MS })).result.worktree;
+    onWorktree({ id, path, branch: branch.replace(/^refs\/heads\//, "") });
+    if (this.ending) throw new Error("stopped before its tab opened");
+    return { worktree: `id:${id}`, cwd: path };
   }
 
   private async drive(created: Promise<Static<typeof createResult>>, from: number, opts: OrcaOptions): Promise<ChildExit> {
@@ -194,9 +213,9 @@ export class OrcaChild {
     );
   }
 
-  private async orca<T extends TSchema>(schema: T, args: string[]): Promise<Static<T>> {
-    const { stdout } = await execOrca(this.cli, [...args, "--json"], { timeout: CALL_TIMEOUT_MS }).catch((e: { killed?: boolean }) => {
-      throw e.killed ? new Error(`orca ${args[0]} ${args[1]} did not answer within ${CALL_TIMEOUT_MS / 1000} s`) : e;
+  private async orca<T extends TSchema>(schema: T, args: string[], { cwd, timeout = CALL_TIMEOUT_MS }: { cwd?: string; timeout?: number } = {}): Promise<Static<T>> {
+    const { stdout } = await execFileAsync(this.cli, [...args, "--json"], { cwd, timeout }).catch((e: { killed?: boolean }) => {
+      throw e.killed ? new Error(`orca ${args[0]} ${args[1]} did not answer within ${timeout / 1000} s`) : e;
     });
     let answer: unknown;
     try {

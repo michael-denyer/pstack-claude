@@ -27,7 +27,9 @@ function header({ agent, ...record }: EndedRecord, transcript: string | undefine
   }
   if (agent.hostWorktree?.path) {
     const branch = agent.hostWorktree.branch ? `branch ${agent.hostWorktree.branch}; ` : "";
-    lines.push(`worktree: ${agent.hostWorktree.path} (${branch}T3 Code's cleanup settings decide when it is removed)`);
+    // Not "orca worktree ...": on Linux a bare orca is the screen reader.
+    const removal = agent.host === "t3" ? "T3 Code's cleanup settings decide when it is removed" : "Orca keeps it until you remove the workspace, e.g. with the Orca CLI's worktree rm";
+    lines.push(`worktree: ${agent.hostWorktree.path} (${branch}${removal})`);
   }
   if (transcript) lines.push(`transcript: ${transcript}`);
   return lines.join("\n");

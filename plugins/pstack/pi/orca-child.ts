@@ -34,13 +34,12 @@ export interface OrcaSession {
 }
 
 // Orca's macOS app sets no ORCA_CLI_COMMAND, and on Linux a bare orca is the screen reader.
-// A structured worker's tab sets no workspace id, and its cwd is the worktree Orca registered.
 export function orcaSession(cwd: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): OrcaSession | undefined {
   if (platform === "win32") return undefined;
-  const handle = env.ORCA_TERMINAL_HANDLE;
+  const inOrca = env.ORCA_TERMINAL_HANDLE || env.ORCA_STRUCTURED_SESSION;
   const cli = env.ORCA_CLI_COMMAND || (platform === "darwin" ? "orca" : undefined);
   const id = env.ORCA_WORKTREE_ID || env.ORCA_WORKSPACE_ID;
-  return handle && cli ? { cli, worktree: id ? `id:${id}` : `path:${cwd}` } : undefined;
+  return inOrca && cli ? { cli, worktree: id ? `id:${id}` : `path:${cwd}` } : undefined;
 }
 
 export function settledRun(entries: unknown[], steers: number): Pick<ChildExit, "interruption"> | undefined {

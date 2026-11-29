@@ -27,7 +27,7 @@ function header({ agent, ...record }: EndedRecord, transcript: string | undefine
   }
   if (agent.t3Worktree?.path) {
     const branch = agent.t3Worktree.branch ? `branch ${agent.t3Worktree.branch}; ` : "";
-    lines.push(`worktree: ${agent.t3Worktree.path} (${branch}T3 Code's worktree cleanup removes it)`);
+    lines.push(`worktree: ${agent.t3Worktree.path} (${branch}T3 Code's cleanup settings decide when it is removed)`);
   }
   if (transcript) lines.push(`transcript: ${transcript}`);
   return lines.join("\n");

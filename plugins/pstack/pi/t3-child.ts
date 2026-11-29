@@ -21,6 +21,7 @@ const delegated = Type.Object({ taskId: Type.String(), childThreadId: Type.Strin
 const sent = Type.Object({ taskId: Type.Optional(Type.Union([Type.String(), Type.Null()])), runId: Type.String(), delivery: Type.String() });
 const waited = Type.Object({ timedOut: Type.Boolean() });
 const taskResult = Type.Object({ status: Type.String(), summary: Type.Union([Type.String(), Type.Null()]) });
+const threadRead = Type.Object({ thread: Type.Object({ worktreePath: Type.Union([Type.String(), Type.Null()]), branch: Type.Union([Type.String(), Type.Null()]) }) });
 const capabilities = Type.Object({
   inheritedProviderInstanceId: Type.String(),
   inheritedModel: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -56,6 +57,7 @@ export interface T3Launch {
   thinking?: string;
   threadId?: string;
   requestId?: string;
+  worktree?: boolean;
   graceMs: number;
   onStart: (task: T3Task) => void;
 }
@@ -132,6 +134,23 @@ export class T3Child {
   signal(): void {}
 
   private async drive(launch: T3Launch, prompt: string): Promise<ChildExit> {
+    const exit = await this.run(launch, prompt);
+    if (!launch.worktree || this.threadId === undefined) return exit;
+    const checkout = await this.checkout(this.threadId, launch.graceMs);
+    return checkout ? { ...exit, checkout } : exit;
+  }
+
+  // T3 Code may rename the branch after the first turn, so the thread is read after each run.
+  private async checkout(threadId: string, graceMs: number): Promise<ChildExit["checkout"]> {
+    try {
+      const { thread } = await this.mcp.call(threadRead, "t3_thread_read", { threadId, limit: 1, maxCharsPerItem: 1 }, AbortSignal.timeout(graceMs));
+      return thread.worktreePath === null ? undefined : { path: thread.worktreePath, ...(thread.branch !== null && { branch: thread.branch }) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async run(launch: T3Launch, prompt: string): Promise<ChildExit> {
     try {
       const threadId = await this.start(launch, prompt);
       if (this.ending) await this.cancel();
@@ -172,7 +191,8 @@ export class T3Child {
     }
     const thinking = launch.thinking && (await this.takesThinking(launch.model, launch.thinking)) ? { options: { thinking: launch.thinking } } : {};
     const target = { ...(launch.model && { model: launch.model }), ...thinking };
-    const task = await this.mcp.call(delegated, "delegate_task", { task: prompt, title: launch.title, target, mode: "async", clientRequestId: launch.requestId });
+    const isolation = launch.worktree ? { isolation: "worktree" } : {};
+    const task = await this.mcp.call(delegated, "delegate_task", { task: prompt, title: launch.title, target, mode: "async", ...isolation, clientRequestId: launch.requestId });
     this.threadId = task.childThreadId;
     this.taskId = task.taskId;
     this.runId = task.childRunId ?? undefined;

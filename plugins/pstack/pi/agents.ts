@@ -285,7 +285,7 @@ export class AgentRunner {
     const t3 = sheet?.t3Host && t3Session() && !worktree && !params.readonly && this.settings.depth + 1 < MAX_SPAWN_DEPTH;
     const host: Host = t3 ? "t3"
       : sheet?.hcHost && process.env.HC_TERMINAL_ID ? "hc"
-      : sheet?.orcaHost && orcaSession() ? "orca"
+      : sheet?.orcaHost && orcaSession(ctx.cwd) ? "orca"
       : "rpc";
     const identity: AgentIdentity = {
       id,
@@ -365,7 +365,7 @@ export class AgentRunner {
       }, prompt);
       return { child, host };
     }
-    const orca = host === "orca" ? orcaSession() : undefined;
+    const orca = host === "orca" ? orcaSession(identity.worktree?.repo ?? identity.cwd) : undefined;
     if (orca) {
       const child = new OrcaChild(command, interactiveArgs, {
         session: orca,

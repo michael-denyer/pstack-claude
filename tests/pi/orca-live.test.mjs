@@ -65,7 +65,7 @@ suite("the orca host on a live Orca runtime", () => {
       return Boolean(file) && readEntries(file).some((e) => e.type === "message" && e.message.role === "assistant" && e.message.content.some((c) => c.type === "toolCall"));
     }, 2 * MINUTE);
 
-  function launch(prompt, { args = [], env = {}, identity } = {}) {
+  function launch(prompt, { args = [], env = {}, identity, worktree = session.worktree } = {}) {
     identity ??= { id: `a${randomUUID().slice(0, 8)}`, sessionDir: join(root, "agents"), sessionId: randomUUID() };
     mkdirSync(identity.sessionDir, { recursive: true });
     const started = {};
@@ -73,7 +73,7 @@ suite("the orca host on a live Orca runtime", () => {
       "pi",
       ["--session-id", identity.sessionId, "--session-dir", identity.sessionDir, "--model", MODEL, "--thinking", "low", "--approve", ...args],
       {
-        session,
+        session: { ...session, worktree },
         title: `pstack live ${identity.id}`,
         cwd: work,
         env: { PI_CODING_AGENT_DIR: agentDir, ...env },
@@ -122,7 +122,8 @@ suite("the orca host on a live Orca runtime", () => {
     const cli = join(data, "cli", "bin", "orca");
     if (!readFileSync(cli, "utf8").includes(`ORCA_USER_DATA_PATH='${data}'`)) throw new Error(`refusing to run ${cli}: it does not pin ${data}`);
     orca("repo", "add", `--path=${work}`);
-    session = { cli, worktree: `path:${work}` };
+    const workspace = orca("worktree", "list").worktrees.find((w) => w.path === work).id;
+    session = { cli, worktree: `id:${workspace}` };
     console.log(`isolated orca runtime on 127.0.0.1:${port}, data ${data}`);
   }, 2 * MINUTE);
 
@@ -160,6 +161,19 @@ suite("the orca host on a live Orca runtime", () => {
       expect(existsSync(join(work, "b.txt"))).toBe(false);
       for (const ext of [".env", ".prompt", ".sh"]) expect(existsSync(join(identity.sessionDir, `${identity.id}${ext}`))).toBe(false);
       expect(alive(started.pid)).toBe(false);
+      expect(await until(() => terminals().length === 0, 10_000)).toBe(true);
+    },
+    5 * MINUTE,
+  );
+
+  test(
+    "a run in a tab opened by the workspace's path settles, and the tab is listed in that workspace",
+    async () => {
+      const { child } = launch("Reply with the word done, and nothing else.", { worktree: `path:${work}` });
+      expect(await until(() => terminals().length === 1, MINUTE)).toBe(true);
+      const exit = await child.exited;
+      expect(exit.settled).toBe(true);
+      expect(exit.finalText.toLowerCase()).toContain("done");
       expect(await until(() => terminals().length === 0, 10_000)).toBe(true);
     },
     5 * MINUTE,

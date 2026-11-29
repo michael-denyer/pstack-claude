@@ -303,33 +303,32 @@ test("the settle rule: every user message is in and the last message is an assis
 
 test("an Orca session needs the terminal handle and the CLI wrapper", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca", ORCA_WORKTREE_ID: "r::/p" };
-  expect(orcaSession(env, "linux", "/p")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/p" });
-  for (const name of ["ORCA_TERMINAL_HANDLE", "ORCA_CLI_COMMAND"]) expect(orcaSession({ ...env, [name]: undefined }, "linux", "/p")).toBeUndefined();
+  expect(orcaSession("/p", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/p" });
+  for (const name of ["ORCA_TERMINAL_HANDLE", "ORCA_CLI_COMMAND"]) expect(orcaSession("/p", { ...env, [name]: undefined }, "linux")).toBeUndefined();
 });
 
 test("without ORCA_CLI_COMMAND only macOS falls back to orca on PATH, as Orca's macOS app sets none", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_WORKTREE_ID: "r::/p" };
-  expect(orcaSession(env, "darwin", "/p")).toEqual({ cli: "orca", worktree: "id:r::/p" });
-  expect(orcaSession(env, "linux", "/p")).toBeUndefined();
-  expect(orcaSession(env, "win32", "/p")).toBeUndefined();
+  expect(orcaSession("/p", env, "darwin")).toEqual({ cli: "orca", worktree: "id:r::/p" });
+  expect(orcaSession("/p", env, "linux")).toBeUndefined();
+  expect(orcaSession("/p", env, "win32")).toBeUndefined();
 });
 
 test("Windows has no Orca session even with ORCA_CLI_COMMAND set, since the tab's launch script needs sh", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "C:\\Orca\\bin\\orca.cmd", ORCA_WORKTREE_ID: "r::/p" };
-  expect(orcaSession(env, "win32", "/p")).toBeUndefined();
-  expect(orcaSession(env, "linux", "/p")).toEqual({ cli: "C:\\Orca\\bin\\orca.cmd", worktree: "id:r::/p" });
+  expect(orcaSession("/p", env, "win32")).toBeUndefined();
+  expect(orcaSession("/p", env, "linux")).toEqual({ cli: "C:\\Orca\\bin\\orca.cmd", worktree: "id:r::/p" });
 });
 
 test("without ORCA_WORKTREE_ID the worktree is ORCA_WORKSPACE_ID", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca", ORCA_WORKSPACE_ID: "r::/w" };
-  expect(orcaSession(env, "linux", "/p")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/w" });
-  expect(orcaSession({ ...env, ORCA_WORKTREE_ID: "r::/p" }, "linux", "/p")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/p" });
+  expect(orcaSession("/p", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/w" });
+  expect(orcaSession("/p", { ...env, ORCA_WORKTREE_ID: "r::/p" }, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/p" });
 });
 
 test("a structured worker, which Orca gives no workspace id, opens tabs in the worktree at the parent's cwd", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
-  expect(orcaSession(env, "linux", "/work/tree")).toEqual({ cli: "/data/cli/bin/orca", worktree: "path:/work/tree" });
-  expect(orcaSession(env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: `path:${process.cwd()}` });
+  expect(orcaSession("/work/tree", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "path:/work/tree" });
 });
 
 test("the env file leaves out the variables sh holds read-only, so sourcing it never stops the launch", () => {

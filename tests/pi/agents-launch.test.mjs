@@ -356,6 +356,13 @@ describe("pi agent host: orca", () => {
     expect(orcaCalls(w).filter((argv) => argv[1] === "create")).toHaveLength(2);
   });
 
+  test("without a workspace id, as in a structured worker, the tab opens in the worktree at the session's cwd", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    await withEnv(env, () => pi.call("agent", { description: "worker", prompt: "x" }, ctx));
+    expect(orcaCalls(w)[0]).toContain(`--worktree=path:${w.cwd}`);
+  });
+
   test("outside an Orca terminal, the orca line leaves the child on rpc", async () => {
     const { w, pi, ctx } = setup({ sheet });
     await withEnv(outsideOrca(w), () => pi.call("agent", { description: "o", prompt: "x" }, ctx));

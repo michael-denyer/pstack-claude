@@ -323,7 +323,7 @@ describe("pi agent host: orca", () => {
   const sheet = "pi agent host: orca\n";
   const tabPi = { pi: { command: interactivePi, args: [] } };
   const inOrca = (w) => ({ ORCA_TERMINAL_HANDLE: "term_parent", ORCA_CLI_COMMAND: fakeOrca, ORCA_WORKTREE_ID: "repo::/path", FAKE_ORCA_DIR: w.agentDir, HC_TERMINAL_ID: undefined });
-  const outsideOrca = (w) => ({ ...inOrca(w), ORCA_TERMINAL_HANDLE: undefined });
+  const outsideOrca = (w) => ({ ...inOrca(w), ORCA_TERMINAL_HANDLE: undefined, ORCA_STRUCTURED_SESSION: undefined });
   const orcaCalls = (w) => (existsSync(join(w.agentDir, "calls.jsonl")) ? readEntries(join(w.agentDir, "calls.jsonl")) : []);
   const modes = (w) => w.invocations().map((inv) => flag(inv, "--mode"));
 
@@ -354,6 +354,35 @@ describe("pi agent host: orca", () => {
     });
     expect(w.invocations()).toEqual([]);
     expect(orcaCalls(w).filter((argv) => argv[1] === "create")).toHaveLength(2);
+  });
+
+  test("without a workspace id, as in a structured worker, the tab opens in the worktree at the session's cwd, a worktree agent's too", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    gitRepo(w.cwd);
+    const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    await withEnv(env, () => pi.call("agent", { description: "worker", prompt: "x" }, ctx));
+    await withEnv(env, () => pi.call("agent", { description: "own tree", prompt: "x", isolation: "worktree" }, ctx));
+    expect(pi.entries.at(-1).data.agent.cwd).not.toBe(w.cwd);
+    expect(orcaCalls(w).filter((argv) => argv[1] === "create").map((argv) => argv.find((a) => a.startsWith("--worktree=")))).toEqual([`--worktree=path:${w.cwd}`, `--worktree=path:${w.cwd}`]);
+  });
+
+  test("without a workspace id, a session started in a subdirectory opens the tab in the worktree at the repo's top level", async () => {
+    const { w, pi } = setup({ sheet, settings: tabPi });
+    gitRepo(w.cwd);
+    const sub = join(w.cwd, "sub");
+    mkdirSync(sub);
+    const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    await withEnv(env, () => pi.call("agent", { description: "sub", prompt: "x" }, fakeCtx({ cwd: sub })));
+    expect(orcaCalls(w).filter((argv) => argv[1] === "create").map((argv) => argv.find((a) => a.startsWith("--worktree=")))).toEqual([`--worktree=path:${w.cwd}`]);
+  });
+
+  test("in Orca's chat panel, which sets no terminal handle and no workspace id, the tab opens in the worktree at the session's cwd", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    const env = { ...outsideOrca(w), ORCA_STRUCTURED_SESSION: "1", ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    const result = await withEnv(env, () => pi.call("agent", { description: "chat", prompt: "hello" }, ctx));
+    expect(resultText(result)).toContain("reply to hello");
+    expect(w.invocations()).toEqual([]);
+    expect(orcaCalls(w).filter((argv) => argv[1] === "create").map((argv) => argv.find((a) => a.startsWith("--worktree=")))).toEqual([`--worktree=path:${w.cwd}`]);
   });
 
   test("outside an Orca terminal, the orca line leaves the child on rpc", async () => {

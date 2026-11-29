@@ -301,7 +301,7 @@ test("the settle rule: every user message is in and the last message is an assis
   expect(settledRun([message("user"), failed, { type: "context_edit", id: "c1", targetId: "e1", replacement: null }], 0)).toBeUndefined();
 });
 
-test("an Orca session needs the terminal handle and the CLI wrapper", () => {
+test("an Orca session needs the terminal handle, or ORCA_STRUCTURED_SESSION, and the CLI wrapper", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca", ORCA_WORKTREE_ID: "r::/p" };
   expect(orcaSession("/p", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "id:r::/p" });
   for (const name of ["ORCA_TERMINAL_HANDLE", "ORCA_CLI_COMMAND"]) expect(orcaSession("/p", { ...env, [name]: undefined }, "linux")).toBeUndefined();
@@ -329,6 +329,12 @@ test("without ORCA_WORKTREE_ID the worktree is ORCA_WORKSPACE_ID", () => {
 test("a structured worker, which Orca gives no workspace id, opens tabs in the worktree at the parent's cwd", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
   expect(orcaSession("/work/tree", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "path:/work/tree" });
+});
+
+test("a Pi in Orca's chat panel, which has ORCA_STRUCTURED_SESSION and no terminal handle, opens tabs in the worktree at its cwd", () => {
+  const env = { ORCA_STRUCTURED_SESSION: "1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
+  expect(orcaSession("/work/tree", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: "path:/work/tree" });
+  expect(orcaSession("/work/tree", { ...env, ORCA_STRUCTURED_SESSION: "" }, "linux")).toBeUndefined();
 });
 
 test("the env file leaves out the variables sh holds read-only, so sourcing it never stops the launch", () => {

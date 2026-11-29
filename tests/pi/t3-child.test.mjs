@@ -168,7 +168,7 @@ describe("T3Child", () => {
       task_cancel: () => (finish(), reply({ taskId: "task-1", status: "cancel_requested" })),
       task_status: () => reply({ status: "interrupted", summary: "Child task ended with status interrupted." }),
     });
-    const child = new T3Child(session, { title: "probe", onStart: () => {} }, "work");
+    const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: () => {} }, "work");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     expect(await child.steer("first")).toEqual({ response: { success: true }, taken: true });
     expect(await child.steer("second")).toEqual({ response: undefined, taken: false });
@@ -191,7 +191,7 @@ describe("T3Child", () => {
       t3_thread_wait: async ({ runId }) => (runId === "run-1" && (await run), reply({ timedOut: runId === "run-2" && !cancelled.has("task-2") })),
       task_status: ({ taskId }) => reply({ status: cancelled.has(taskId) ? "interrupted" : "running", summary: null }),
     });
-    const child = new T3Child(session, { title: "probe", onStart: () => {} }, "work");
+    const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: () => {} }, "work");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     const steering = child.steer("more");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_send"));
@@ -211,7 +211,7 @@ describe("T3Child", () => {
       t3_thread_wait: async () => (await waitFor(() => calls.some((c) => c.name === "t3_thread_send")), reply({ timedOut: false })),
       task_status: () => reply({ status: "completed", summary: "the answer" }),
     });
-    const child = new T3Child(session, { title: "probe", onStart: () => {} }, "work");
+    const child = new T3Child(session, { title: "probe", graceMs: 100, onStart: () => {} }, "work");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     const steering = child.steer("more");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_send"));
@@ -220,6 +220,24 @@ describe("T3Child", () => {
     await child.exited;
     expect(await steering).toEqual({ response: undefined, taken: false });
     expect(Date.now() - at).toBeLessThan(2000);
+  });
+
+  test("a steer that T3 Code never answers gives up after ten grace periods, and the run goes on to its own reply", async () => {
+    let releaseRun;
+    const run = new Promise((resolve) => (releaseRun = resolve));
+    const { session, calls } = fakeT3({
+      delegate_task: () => reply(delegated),
+      t3_thread_send: () => new Promise(() => {}),
+      t3_thread_wait: async () => (await run, reply({ timedOut: false })),
+      task_status: () => reply({ status: "completed", summary: "the answer" }),
+    });
+    const child = new T3Child(session, { title: "probe", graceMs: 100, onStart: () => {} }, "work");
+    await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
+    const at = Date.now();
+    expect(await child.steer("more")).toEqual({ response: undefined, taken: false });
+    expect(Date.now() - at).toBeGreaterThanOrEqual(990);
+    releaseRun();
+    expect(await child.exited).toMatchObject({ settled: true, finalText: "the answer" });
   });
 
   test("two queued steers go to T3 Code one at a time, and the run ends with the last queued turn's reply", async () => {
@@ -242,7 +260,7 @@ describe("T3Child", () => {
       },
       task_status: () => reply(lastRunDone ? { status: "completed", summary: "reply to /b" } : { status: "running", summary: null }),
     });
-    const child = new T3Child(session, { title: "probe", onStart: () => {} }, "work");
+    const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: () => {} }, "work");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     await Promise.all([child.steer("/a first"), child.steer("/b second")]);
     expect(await child.exited).toMatchObject({ settled: true, finalText: "reply to /b" });
@@ -264,7 +282,7 @@ describe("T3Child", () => {
       task_status: ({ taskId }) => reply({ status: "completed", summary: taskId }),
     });
     const started = [];
-    const child = new T3Child(session, { title: "probe", onStart: (task) => started.push(task.taskId) }, "work");
+    const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: (task) => started.push(task.taskId) }, "work");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     await Promise.all([child.steer("first"), child.steer("second")]);
     releaseRun();
@@ -546,7 +564,7 @@ describe("the pi agent host: t3 sheet line", () => {
     const sending = pi.call("send_message", { to: "long", message: "more" }, ctx).catch((e) => e);
     await waitFor(() => pi.entries.at(-1).data.status === "failed");
     release();
-    expect((await sending).message).toContain("did not take the message: T3 Code put it in the agent's thread after its run had ended, so no run reads the reply.");
+    expect((await sending).message).toContain("did not take the message: T3 Code put it in the agent's thread after pstack stopped following the agent's run, so pstack does not read the reply.");
     await waitFor(() => calls.some((c) => c.name === "task_cancel"));
     expect(calls.filter((c) => c.name === "task_cancel").map((c) => c.args.taskId)).toEqual(["task-2"]);
     expect(calls.filter((c) => c.name === "t3_thread_send").length).toBe(1);
@@ -797,7 +815,7 @@ const MINUTE = 60_000;
 describe.skipIf(!LIVE)("T3Child on a live T3 Code server", () => {
   const launch = (prompt, threadId) => {
     const task = { threadId };
-    const child = new T3Child(LIVE_SESSION, { title: `pstack t3 live ${Date.now()}`, model: MODEL, thinking: "low", threadId, onStart: (started) => Object.assign(task, started) }, prompt);
+    const child = new T3Child(LIVE_SESSION, { title: `pstack t3 live ${Date.now()}`, model: MODEL, thinking: "low", threadId, graceMs: 5000, onStart: (started) => Object.assign(task, started) }, prompt);
     return { child, task };
   };
 

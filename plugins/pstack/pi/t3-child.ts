@@ -8,7 +8,7 @@ import { alive, type ChildExit, type Fate } from "./child.ts";
 const PROTOCOL = "2025-06-18";
 const WAIT_MS = 30_000;
 const LOST_LAUNCH = "pstack: the Pi session that started this agent ended before T3 Code answered its launch, so the task is cancelled.";
-const LATE_STEER = "T3 Code put it in the agent's thread after its run had ended, so no run reads the reply.";
+const LATE_STEER = "T3 Code put it in the agent's thread after pstack stopped following the agent's run, so pstack does not read the reply.";
 // T3 Code's terminal task statuses (OrchestratorMcpTerminalDelegatedTaskStatus).
 const ENDED = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
@@ -83,6 +83,7 @@ export class T3Child {
   readonly exited: Promise<ChildExit>;
   private readonly mcp: T3Mcp;
   private readonly onStart: (task: T3Task) => void;
+  private readonly graceMs: number;
   private threadId?: string;
   private taskId?: string;
   private runId?: string;
@@ -96,6 +97,7 @@ export class T3Child {
   constructor(session: T3Session, launch: T3Launch, prompt: string) {
     this.mcp = new T3Mcp(session);
     this.onStart = launch.onStart;
+    this.graceMs = launch.graceMs;
     this.exited = this.drive(launch, prompt);
   }
 
@@ -104,8 +106,8 @@ export class T3Child {
     if (this.done || threadId === undefined) return { response: undefined, taken: false };
     const send = this.steers.then(async () => {
       this.stopWaiting.signal.throwIfAborted();
-      // A stop never aborts a sent steer, so an answer that names a task the steer started still arrives, and that task is cancelled.
-      const { taskId, runId, delivery } = await this.mcp.call(sent, "t3_thread_send", { threadId, message, mode: "steer" });
+      // A stop never aborts a sent steer, so an answer that names a task the steer started still arrives, and that task is cancelled. Only ten grace periods of silence end it.
+      const { taskId, runId, delivery } = await this.mcp.call(sent, "t3_thread_send", { threadId, message, mode: "steer" }, AbortSignal.timeout(10 * this.graceMs));
       if (delivery === "steered") return;
       this.runId = runId;
       if (!taskId) return;

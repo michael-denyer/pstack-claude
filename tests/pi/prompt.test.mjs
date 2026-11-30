@@ -7,6 +7,8 @@ import { sheetCases } from "../session-hook-sheets.mjs";
 import { pluginRoot, useWorld } from "./harness.mjs";
 
 const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
+// Every pstack:<name> in the mandate is a skill, which Pi lists by its bare name.
+const piMandate = mandate.replaceAll("pstack:", "");
 const piTools = join(pluginRoot, "skills/poteto-mode/references/pi-tools.md");
 const always = {
   "pstack-parallel-calls":
@@ -25,14 +27,14 @@ async function sectionsAfterStart(pi, ctx) {
 describe("before_agent_start", () => {
   test("injects the mandate when there is no sheet", async () => {
     const { pi, ctx } = setup();
-    expect(await sectionsAfterStart(pi, ctx)).toEqual({ ...always, "pstack-session-start": mandate });
+    expect(await sectionsAfterStart(pi, ctx)).toEqual({ ...always, "pstack-session-start": piMandate });
   });
 
   test("injects the mandate and the full sheet on every agent start", async () => {
     const sheet = "arena runners: opus, fable, sonnet\nsession hook: on\n";
     const { pi, ctx } = setup({ sheet });
     for (let i = 0; i < 2; i++) {
-      expect(await sectionsAfterStart(pi, ctx)).toEqual({ ...always, "pstack-session-start": mandate, "pstack-models": sheet });
+      expect(await sectionsAfterStart(pi, ctx)).toEqual({ ...always, "pstack-session-start": piMandate, "pstack-models": sheet });
     }
   });
 
@@ -46,7 +48,7 @@ describe("before_agent_start", () => {
     test(`${off ? "drops" : "keeps"} the mandate when the sheet has ${name}`, async () => {
       const { pi, ctx } = setup({ sheet });
       const sections = await sectionsAfterStart(pi, ctx);
-      expect(sections["pstack-session-start"]).toBe(off ? undefined : mandate);
+      expect(sections["pstack-session-start"]).toBe(off ? undefined : piMandate);
     });
   }
 

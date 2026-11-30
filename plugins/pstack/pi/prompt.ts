@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -21,6 +21,12 @@ function piToolsNote(pluginRoot: string): string {
 const PARALLEL_CALLS =
   "If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values.";
 
+// Pi lists skills by their bare names, so the shared mandate's pstack:<name> skills
+// lose the prefix. A pstack:<name> that is no skill, such as an agent type, keeps it.
+function piMandate(pluginRoot: string, text: string): string {
+  return text.replace(/pstack:([a-z0-9-]+)/g, (token, name: string) => (existsSync(join(pluginRoot, "skills", name, "SKILL.md")) ? name : token));
+}
+
 // Claude Code runs the session hook and loads the sheet through a CLAUDE.md
 // include; Pi has neither, so both ride as system prompt sections, set again
 // on every agent start so compaction cannot drop them.
@@ -33,7 +39,7 @@ export function registerPromptSections(pi: ExtensionAPI, settings: Settings): vo
     const sections = event.systemPromptOptions.sections;
     sections[PARALLEL_SECTION] = PARALLEL_CALLS;
     sections[TOOLS_SECTION] = piToolsNote(settings.pluginRoot);
-    if (settings.depth === 0 && !sheet?.hookOff) sections[MANDATE_SECTION] = readFileSync(mandateFile, "utf8");
+    if (settings.depth === 0 && !sheet?.hookOff) sections[MANDATE_SECTION] = piMandate(settings.pluginRoot, readFileSync(mandateFile, "utf8"));
     if (sheet) sections[SHEET_SECTION] = sheet.text;
   });
 }

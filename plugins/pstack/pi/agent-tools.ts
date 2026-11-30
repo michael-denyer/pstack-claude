@@ -33,7 +33,7 @@ const agentParams = (types: Map<string, AgentDefinition>) => Type.Object(
     ),
     run_in_background: Type.Optional(Type.Boolean({ description: "Return at once; a completion notice arrives when the agent exits." })),
     isolation: Type.Optional(Type.Unsafe<"worktree">({ type: "string", enum: ["worktree"], description: "Run the agent in its own git worktree." })),
-    readonly: Type.Optional(Type.Boolean({ description: "Run the agent without the edit and write tools." })),
+    readonly: Type.Optional(Type.Boolean({ description: "Run the agent without the edit and write tools. A T3 Code agent keeps them and is told in its first message that it is read-only." })),
   },
   { additionalProperties: false },
 );

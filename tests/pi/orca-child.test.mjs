@@ -173,6 +173,20 @@ describe("OrcaChild", () => {
     expect(run.leftovers()).toEqual([]);
   }, 70_000);
 
+  test("end while git reads the parent's HEAD makes no workspace and opens no tab", async () => {
+    const bin = scratchDir();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\n[ "$1" = rev-parse ] && sleep 2\nexec ${Bun.which("git")} "$@"\n`, { mode: 0o755 });
+    const checkouts = [];
+    const run = await withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => launch("x", { repo: true, create: { name: "agent-a1", onWorktree: (checkout) => checkouts.push(checkout) } }));
+    run.child.end(GRACE);
+    const exit = await run.child.exited;
+    expect(exit).toMatchObject({ settled: false, errorMessage: "stopped before its tab opened" });
+    expect(run.calls("create")).toEqual([]);
+    expect(checkouts).toEqual([]);
+    expect(run.started).toEqual([]);
+    expect(run.leftovers()).toEqual([]);
+  }, 15_000);
+
   test("end while terminal create hangs returns once the call gives up after 10 s, and no tab runs pi", async () => {
     const run = launch("x", { script: { delay: { "terminal create": 60_000 } } });
     await waitFor(() => run.calls("create").length === 1);

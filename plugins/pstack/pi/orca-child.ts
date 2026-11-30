@@ -155,6 +155,7 @@ export class OrcaChild {
     const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: CALL_TIMEOUT_MS }).catch((e: { stderr?: string; message: string }) => {
       throw new Error(`git rev-parse HEAD, for the commit of the Orca workspace, failed: ${e.stderr?.trim() || e.message}`);
     });
+    if (this.ending) throw new Error("stopped before its tab opened");
     const head = stdout.trim();
     const args = ["worktree", "create", `--name=${name}`, `--parent-worktree=${selector(session.worktree)}`, `--base-branch=${head}`];
     const { id, path, branch } = (await this.orca(worktreeResult, args, { cwd, timeout: CREATE_TIMEOUT_MS })).result.worktree;

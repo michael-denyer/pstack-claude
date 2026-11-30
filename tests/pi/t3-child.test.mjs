@@ -204,9 +204,33 @@ describe("T3Child", () => {
     child.end(5000);
     await waitFor(() => calls.some((c) => c.name === "task_cancel"));
     releaseSend();
-    expect((await steering).taken).toBe(true);
+    expect(await steering).toEqual({ response: undefined, taken: false });
     expect(await child.exited).toMatchObject({ settled: false, errorMessage: "The T3 Code task ended with status interrupted." });
     expect(calls.filter((c) => c.name === "task_cancel").map((c) => c.args.taskId)).toEqual(["task-1", "task-2"]);
+  });
+
+  test("a steer during end is not taken, and T3 Code gets none sent after end", async () => {
+    let releaseSend;
+    const send = new Promise((resolve) => (releaseSend = resolve));
+    const { session, calls } = fakeT3({
+      delegate_task: () => reply(delegated),
+      t3_thread_send: async () => (await send, reply({ taskId: null, runId: "run-1", delivery: "steered" })),
+      task_cancel: () => reply({ taskId: "task-1", status: "cancel_requested" }),
+      t3_thread_wait: async () => (await waitFor(() => calls.some((c) => c.name === "task_cancel")), reply({ timedOut: false })),
+      task_status: () => reply({ status: "interrupted", summary: null }),
+    });
+    const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: () => {} }, "work");
+    await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
+    const inFlight = child.steer("first");
+    const queued = child.steer("second");
+    await waitFor(() => calls.some((c) => c.name === "t3_thread_send"));
+    child.end(5000);
+    const late = child.steer("third");
+    expect(await Promise.race([late, Bun.sleep(100).then(() => "waiting")])).toEqual({ response: undefined, taken: false });
+    releaseSend();
+    for (const steer of [inFlight, queued, late]) expect(await steer).toEqual({ response: undefined, taken: false });
+    expect((await child.exited).settled).toBe(false);
+    expect(calls.filter((c) => c.name === "t3_thread_send").map((c) => c.args.message)).toEqual(["first"]);
   });
 
   test("an end stops waiting after the grace while T3 Code has not answered a steer", async () => {
@@ -577,6 +601,29 @@ describe("the pi agent host: t3 sheet line", () => {
     expect(calls.filter((c) => c.name === "t3_thread_send").length).toBe(1);
   });
 
+  test("send_message while stop_agent is ending a T3 agent is not delivered, and T3 Code gets no steer", async () => {
+    let cancelled;
+    const cancel = new Promise((resolve) => (cancelled = resolve));
+    const { calls } = fakeT3({
+      orchestrator_capabilities: capabilities,
+      delegate_task: () => reply(delegated),
+      t3_thread_send: () => reply({ taskId: null, runId: "run-1", delivery: "steered" }),
+      t3_thread_wait: async () => (await cancel, await Bun.sleep(200), reply({ timedOut: false })),
+      task_cancel: ({ taskId }) => (cancelled(), reply({ taskId, status: "cancel_requested" })),
+      task_status: () => reply({ status: "interrupted", summary: null }),
+    });
+    const { pi, ctx } = setup(t3Sheet);
+    await pi.call("agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
+    await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
+    const stopping = pi.call("stop_agent", { id: "long" }, ctx);
+    await waitFor(() => calls.some((c) => c.name === "task_cancel"));
+    const err = await pi.call("send_message", { to: "long", message: "more" }, ctx).catch((e) => e);
+    expect(err.message).toContain("was stopped before it read the message; it was not delivered.");
+    await stopping;
+    expect(pi.entries.at(-1).data.status).toBe("stopped");
+    expect(calls.some((c) => c.name === "t3_thread_send")).toBe(false);
+  });
+
   test("a worktree agent runs as a T3 Code child thread in the checkout T3 Code makes, and pstack makes no worktree", async () => {
     const checkout = { worktreePath: "/t3/worktrees/repo/w", branch: "t3/w" };
     const { session, calls } = fakeT3({ ...completing(), t3_thread_read: () => reply({ thread: checkout }) });
@@ -886,6 +933,7 @@ describe.skipIf(!LIVE)("T3Child on a live T3 Code server", () => {
       await Bun.sleep(10_000);
       const at = Date.now();
       long.child.end();
+      expect(await long.child.steer("Reply with the word late.")).toEqual({ response: undefined, taken: false });
       const stopped = await long.child.exited;
       expect(stopped.settled).toBe(false);
       expect(Date.now() - at).toBeLessThan(MINUTE);

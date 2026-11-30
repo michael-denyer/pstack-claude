@@ -104,8 +104,9 @@ export class T3Child {
 
   async steer(message: string): Promise<{ response: { success: boolean; error?: string } | undefined; taken: boolean }> {
     const threadId = this.threadId;
-    if (this.done || threadId === undefined) return { response: undefined, taken: false };
+    if (this.done || this.ending || threadId === undefined) return { response: undefined, taken: false };
     const send = this.steers.then(async () => {
+      if (this.ending) return;
       this.stopWaiting.signal.throwIfAborted();
       // A stop never aborts a sent steer, so an answer that names a task the steer started still arrives, and that task is cancelled. Only ten grace periods of silence end it.
       const { taskId, runId, delivery } = await this.mcp.call(sent, "t3_thread_send", { threadId, message, mode: "steer" }, AbortSignal.timeout(10 * this.graceMs));
@@ -120,6 +121,7 @@ export class T3Child {
     if (!(await this.steersAnswered())) return { response: undefined, taken: false };
     try {
       await send;
+      if (this.ending) return { response: undefined, taken: false };
       return this.done ? { response: { success: false, error: LATE_STEER }, taken: false } : { response: { success: true }, taken: true };
     } catch {
       return { response: undefined, taken: false };

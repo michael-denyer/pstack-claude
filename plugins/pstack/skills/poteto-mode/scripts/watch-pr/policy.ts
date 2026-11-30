@@ -598,6 +598,9 @@ export async function runSimple(args: {
 }): Promise<T.TerminalVerdict> {
   const stamp = verdictFactory(args.dependencies.clock, args.mode);
   const confirmNoChecks = noChecksConfirmer(args.dependencies.clock);
+  // --head waits out GitHub's lag after a push. Once a read has reported that
+  // head, the watch follows the PR, later pushes included.
+  let expectedHead = args.options.expectedHead;
   const step = async (): Promise<StepResult<T.TerminalVerdict>> => {
     const rows: T.PrSnapshot[] = [];
     for (const context of args.contexts)
@@ -609,9 +612,10 @@ export async function runSimple(args: {
           allowDraft: args.options.allowDraft,
           confirmNoChecks,
           expectedApps: args.options.expectedApps,
-          expectedHead: args.options.expectedHead,
+          expectedHead,
         })
       );
+    expectedHead = undefined;
     const complete = nonEmpty(rows);
     if (complete === null) throw new Error("watch context cannot be empty");
     if (args.statusOnly)

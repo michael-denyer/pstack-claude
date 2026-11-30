@@ -176,7 +176,7 @@ export function parseArgs(
     )
     .option(
       "--head <sha>",
-      "the commit just pushed to the PR's branch; a read that still reports an earlier head retries",
+      "the commit just pushed to the PR's branch; reads retry until GitHub first reports it",
       commitSha
     )
     .option("--pretty", "render human text instead of JSON", false);

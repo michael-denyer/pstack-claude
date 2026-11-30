@@ -123,8 +123,9 @@ export class T3Child {
       await send;
       if (this.ending) return { response: undefined, taken: false };
       return this.done ? { response: { success: false, error: LATE_STEER }, taken: false } : { response: { success: true }, taken: true };
-    } catch {
-      return { response: undefined, taken: false };
+    } catch (e) {
+      if ((e as Error).name !== "TimeoutError") return { response: undefined, taken: false };
+      return { response: { success: false, error: `T3 Code had not answered after ${(10 * this.graceMs) / 1000} s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.` }, taken: false };
     }
   }
 

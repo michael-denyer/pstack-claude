@@ -252,7 +252,7 @@ describe("T3Child", () => {
     expect(Date.now() - at).toBeLessThan(2000);
   });
 
-  test("a steer that T3 Code never answers gives up after ten grace periods, and the run goes on to its own reply", async () => {
+  test("a steer that T3 Code never answers gives up after ten grace periods with an error, and the run goes on to its own reply", async () => {
     let releaseRun;
     const run = new Promise((resolve) => (releaseRun = resolve));
     const { session, calls } = fakeT3({
@@ -264,7 +264,10 @@ describe("T3Child", () => {
     const child = new T3Child(session, { title: "probe", graceMs: 100, onStart: () => {} }, "work");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     const at = Date.now();
-    expect(await child.steer("more")).toEqual({ response: undefined, taken: false });
+    expect(await child.steer("more")).toEqual({
+      response: { success: false, error: "T3 Code had not answered after 1 s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again." },
+      taken: false,
+    });
     expect(Date.now() - at).toBeGreaterThanOrEqual(990);
     releaseRun();
     expect(await child.exited).toMatchObject({ settled: true, finalText: "the answer" });
@@ -622,6 +625,27 @@ describe("the pi agent host: t3 sheet line", () => {
     await stopping;
     expect(pi.entries.at(-1).data.status).toBe("stopped");
     expect(calls.some((c) => c.name === "t3_thread_send")).toBe(false);
+  });
+
+  test("send_message to a T3 agent whose steer T3 Code has not answered after ten kill graces is an error, and the message is not sent again once the run ends", async () => {
+    let releaseRun;
+    const run = new Promise((resolve) => (releaseRun = resolve));
+    const { calls } = fakeT3({
+      orchestrator_capabilities: capabilities,
+      delegate_task: () => reply(delegated),
+      t3_thread_send: () => new Promise(() => {}),
+      t3_thread_wait: async () => (await run, reply({ timedOut: false })),
+      task_status: () => reply({ status: "completed", summary: "the answer" }),
+    });
+    const { pi, ctx } = setup({ ...t3Sheet, settings: { killGraceMs: 100 } });
+    await pi.call("agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
+    await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
+    setTimeout(releaseRun, 1500);
+    const err = await pi.call("send_message", { to: "long", message: "more" }, ctx).catch((e) => e);
+    expect(err.message).toContain("did not take the message: T3 Code had not answered after 1 s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.");
+    await waitFor(() => pi.entries.at(-1).data.status === "completed");
+    await Bun.sleep(200);
+    expect(calls.filter((c) => c.name === "t3_thread_send").map((c) => c.args.mode)).toEqual(["steer"]);
   });
 
   test("a worktree agent runs as a T3 Code child thread in the checkout T3 Code makes, and pstack makes no worktree", async () => {

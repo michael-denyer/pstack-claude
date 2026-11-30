@@ -56,6 +56,18 @@ describe("before_agent_start", () => {
     expect(await sectionsAfterStart(pi, ctx)).toEqual({ ...always, "pstack-models": sheet });
   });
 
+  test("the mandate names each pstack skill by the bare name Pi lists it under", async () => {
+    const { pi, ctx } = setup();
+    const section = (await sectionsAfterStart(pi, ctx))["pstack-session-start"];
+    const skills = [...mandate.matchAll(/pstack:([a-z0-9-]+)/g)].map(([, name]) => name);
+    expect(skills).toEqual(["poteto-mode", "tdd", "architect", "how", "why", "arena", "interrogate"]);
+    expect(section).not.toContain("pstack:");
+    for (const name of skills) {
+      expect(section).toContain(`\`${name}\``);
+      expect(readFileSync(join(pluginRoot, "skills", name, "SKILL.md"), "utf8")).toContain(`name: ${name}`);
+    }
+  });
+
   test("the tool mapping pointer names the installed pi-tools.md, which exists", async () => {
     const { pi, ctx } = setup();
     expect((await sectionsAfterStart(pi, ctx))["pstack-pi-tools"]).toContain(piTools);

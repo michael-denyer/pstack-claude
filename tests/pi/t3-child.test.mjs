@@ -30,6 +30,8 @@ const sse = (reply) => `event: message\ndata: ${JSON.stringify(reply)}\n\n`;
 function fakeT3(tools, frame = sse) {
   const calls = [];
   server = Bun.serve({
+    // Match the endpoint's host: on *:port (Bun's default), another 127.0.0.1 listener would answer instead.
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       const message = await request.json();

@@ -1058,6 +1058,46 @@ describe("the head pushed just before the watch", () => {
     expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
   });
 
+  it("follows a later push once GitHub has reported the pushed head", async () => {
+    const later = "cccc3333cccc3333cccc3333cccc3333cccc3333";
+    const base = fakeReader({
+      facts: { headRefOid: later },
+      commitRollups: [
+        { oid: pushed, state: null },
+        { oid: later, state: "SUCCESS" },
+      ],
+    });
+    let reads = 0;
+    // The first snapshot sees the pushed head before GitHub has computed its
+    // mergeability; a later push lands before the next poll.
+    const moving: GitHubReader = {
+      ...base,
+      async pullRequest(requested) {
+        reads += 1;
+        const facts = await base.pullRequest(requested);
+        return reads <= 2
+          ? {
+              ...facts,
+              headRefOid: pushed,
+              mergeable: "UNKNOWN",
+              mergeStateStatus: "UNKNOWN",
+            }
+          : facts;
+      },
+    };
+    const clock = ticking();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runSimple({
+      dependencies: dependencies(moving, clock, emitted),
+      contexts: [context(41)],
+      mode: "single",
+      statusOnly: false,
+      options: { ...options, expectedHead: pushed },
+    });
+    expect(kinds(emitted)).toEqual(["WAITING:mergeability-unknown"]);
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+  });
+
   it("gives a status-only read the pushed head's row", async () => {
     const { verdict, emitted } = await watch({ expectedHead: pushed }, true);
     expect(emitted.length).toBeGreaterThan(0);

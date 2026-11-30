@@ -624,6 +624,19 @@ describe("the pi agent host: t3 sheet line", () => {
     expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
   });
 
+  test("an agent in a worktree the extension made, as pstack 0.9.160 made one in T3 Code, runs and resumes without the T3 Code session, so its own agents stay in its worktree", async () => {
+    const { session, calls } = fakeT3(completing());
+    const { w, pi, ctx } = setup();
+    gitRepo(w.cwd);
+    await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
+    writeSheet(join(w.agentDir, "pstack-models.md"), "pi agent host: t3\n");
+    await pi.call("send_message", { to: "w", message: "more" }, ctx);
+    await w.until("invocation", 2);
+    expect(w.invocations().map((inv) => [flag(inv, "--mode"), inv.t3Url])).toEqual([["rpc", null], ["rpc", null]]);
+    expect(process.env.T3_MCP_URL).toBe(session.endpoint);
+    expect(calls).toEqual([]);
+  });
+
   test("without the line, or outside T3 Code, an agent runs as a local process", async () => {
     const { session, calls } = fakeT3(completing());
     const { w, pi, ctx } = setup();

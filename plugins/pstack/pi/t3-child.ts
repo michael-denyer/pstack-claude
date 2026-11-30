@@ -38,6 +38,8 @@ export interface T3Session {
   token: string;
 }
 
+export const T3_ENV_REMOVED = { T3_MCP_URL: undefined, T3_MCP_BEARER_TOKEN: undefined };
+
 export function t3Session(): T3Session | undefined {
   const endpoint = process.env.T3_MCP_URL;
   const token = process.env.T3_MCP_BEARER_TOKEN;

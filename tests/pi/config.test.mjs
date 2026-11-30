@@ -151,6 +151,28 @@ test.skipIf(process.platform === "win32")("repeated reads for one working direct
   }
 });
 
+test.skipIf(process.platform === "win32")("a git call that times out is not cached, so the next read for that directory finds the sheet at the git root", () => {
+  const { dir, agent, repo } = sheetDirs();
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  const bin = join(dir, "bin");
+  const hung = join(dir, "hung");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\n[ -e '${hung}' ] || { : > '${hung}'; exec sleep 60; }\nexec '${realGit}' "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  try {
+    expect(spawnSync(realGit, ["init", "-q", repo]).status).toBe(0);
+    const deep = join(repo, "sub");
+    mkdirSync(deep);
+    process.env.PATH = `${bin}:${path}`;
+    expect(readSheet(agent, deep)?.piModels.get("opus")).toBe("agent/model");
+    expect(readSheet(agent, deep)?.piModels.get("opus")).toBe("project/model");
+  } finally {
+    process.env.PATH = path;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("a working directory that is not a repository checks itself, then the agent sheet", () => {
   const { dir, agent, repo } = sheetDirs();
   try {

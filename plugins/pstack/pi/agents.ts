@@ -10,10 +10,10 @@ import { AGENTS_ENTRY, noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } fr
 import type { AgentParams } from "./agent-tools.ts";
 import { type Activity, type AgentChild, alive, type ChildExit, type Fate, PiChild, terminateGroup } from "./child.ts";
 import { HcChild, pidOfTerminal } from "./hc-child.ts";
-import { OrcaChild, orcaSession } from "./orca-child.ts";
+import { OrcaChild, opensTabs, orcaSession } from "./orca-child.ts";
 import { t3Brief, T3_ENV_REMOVED, T3Child, t3Host, t3Session, type T3Task } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
-import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
+import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, projectRoot, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
 import { ensureWorktree, planWorktree, settleWorktree, type Worktree, worktreeSchema } from "./worktree.ts";
 
 const STATUS_KEY = "pstack-agents";
@@ -283,9 +283,10 @@ export class AgentRunner {
     // cannot remove a thread's tools, so a read-only agent and one at the depth limit stay local, where
     // --exclude-tools enforces them.
     const t3 = sheet?.t3Host && t3Session() && !worktree && !params.readonly && this.settings.depth + 1 < MAX_SPAWN_DEPTH;
+    const orca = sheet?.orcaHost ? orcaSession(worktree?.repo ?? projectRoot(ctx.cwd)) : undefined;
     const host: Host = t3 ? "t3"
       : sheet?.hcHost && process.env.HC_TERMINAL_ID ? "hc"
-      : sheet?.orcaHost && orcaSession() ? "orca"
+      : orca && opensTabs(orca) ? "orca"
       : "rpc";
     const identity: AgentIdentity = {
       id,
@@ -365,7 +366,7 @@ export class AgentRunner {
       }, prompt);
       return { child, host };
     }
-    const orca = host === "orca" ? orcaSession() : undefined;
+    const orca = host === "orca" ? orcaSession(identity.worktree?.repo ?? projectRoot(identity.cwd)) : undefined;
     if (orca) {
       const child = new OrcaChild(command, interactiveArgs, {
         session: orca,

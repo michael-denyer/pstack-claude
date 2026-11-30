@@ -114,16 +114,16 @@ export class OrcaChild {
       return { response: { success: false, error: "the message starts with ! or /, which pi's editor in the Orca tab would run as a shell or slash command; reword it" }, taken: false };
     }
     if (!message.trim()) return { response: { success: false, error: "the message is empty once pi's editor trims it, so pi would drop it" }, taken: false };
-    if (!this.settled) {
+    if (!this.settled && !this.ending) {
       // Counted before the send, so the run cannot settle while the message is on its way.
       this.steers++;
       // Pi keeps text typed into the tab before it has started in its editor, unsubmitted.
       const begun = await Promise.race([this.begun.then(() => true), this.exited.then(() => false)]);
-      const handle = begun && !this.settled ? this.handle : undefined;
+      const handle = begun && !this.settled && !this.ending ? this.handle : undefined;
       let tooLong = false;
       try {
         const sent = handle && (await this.orca(sendResult, ["terminal", "send", `--terminal=${handle}`, `--text=${message}`, "--enter"]));
-        if (sent && sent.result.send.accepted) return { response: { success: true }, taken: true };
+        if (sent && sent.result.send.accepted && !this.ending) return { response: { success: true }, taken: true };
       } catch (e) {
         tooLong = (e as NodeJS.ErrnoException).code === "E2BIG";
       }

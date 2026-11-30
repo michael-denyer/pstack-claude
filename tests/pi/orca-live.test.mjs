@@ -316,7 +316,9 @@ suite("the orca host on a live Orca runtime", () => {
         expect(await until(running, 2 * MINUTE)).toBe(true);
         const tabs = terminals();
         expect(tabs.length).toBe(2);
-        orca("terminal", "send", `--terminal=${tabs.find((t) => t.title === "inner").handle}`, "--text=\u001b");
+        const inner = tabs.find((t) => /^inner \(a[0-9a-f]{16}\)$/.test(t.title));
+        expect(inner).toBeDefined();
+        orca("terminal", "send", `--terminal=${inner.handle}`, "--text=\u001b");
         const exit = await child.exited;
         expect(exit.settled).toBe(true);
         expect(exit.finalText.toLowerCase()).toContain("mango");

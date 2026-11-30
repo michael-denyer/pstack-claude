@@ -334,7 +334,7 @@ describe("pi agent host: orca", () => {
     const [child] = readEntries(join(w.agentDir, "pi.jsonl"));
     expect(child.argv).toContain("--no-approve");
     expect(child.argv).not.toContain("--mode");
-    expect(orcaCalls(w)[0]).toEqual(expect.arrayContaining(["--worktree=id:repo::/path", "--title=watch me"]));
+    expect(orcaCalls(w)[0]).toEqual(expect.arrayContaining(["--worktree=id:repo::/path", `--title=watch me (${pi.entries[0].data.agent.id})`]));
     expect(pi.entries.map((e) => [e.data.status, e.data.host, e.data.pid])).toContainEqual(["running", "orca", child.pid]);
     expect(pi.entries.at(-1).data.status).toBe("completed");
   });

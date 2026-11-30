@@ -57,7 +57,7 @@ suite("the orca host on a live Orca runtime", () => {
     if (run.status !== 0 || answer.ok === false) throw new Error(`orca ${args.join(" ")} failed: ${run.stderr}${run.stdout}`);
     return answer.result;
   }
-  const terminals = () => orca("terminal", "list", `--worktree=${session.worktree}`).terminals;
+  const terminals = () => orca("terminal", "list", `--worktree=id:${session.worktree.id}`).terminals;
   const userTexts = (identity) => readEntries(sessionFile(identity)).filter((e) => e.type === "message" && e.message.role === "user");
   const toolStarted = (identity) =>
     until(() => {
@@ -124,14 +124,14 @@ suite("the orca host on a live Orca runtime", () => {
     if (!readFileSync(cli, "utf8").includes(`ORCA_USER_DATA_PATH='${data}'`)) throw new Error(`refusing to run ${cli}: it does not pin ${data}`);
     orca("repo", "add", `--path=${work}`);
     const workspace = orca("worktree", "list").worktrees.find((w) => w.path === work).id;
-    session = { cli, worktree: `id:${workspace}` };
+    session = { cli, worktree: { id: workspace } };
     console.log(`isolated orca runtime on 127.0.0.1:${port}, data ${data}`);
   }, 2 * MINUTE);
 
   afterAll(async () => {
     if (session) {
       try {
-        orca("terminal", "close", `--worktree=${session.worktree}`, "--all");
+        orca("terminal", "close", `--worktree=id:${session.worktree.id}`, "--all");
       } catch {}
     }
     for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p) && ours(p))) {
@@ -170,7 +170,7 @@ suite("the orca host on a live Orca runtime", () => {
   test(
     "a run in a tab opened by the workspace's path settles, and the tab is listed in that workspace",
     async () => {
-      const { child } = launch("Reply with the word done, and nothing else.", { worktree: `path:${work}` });
+      const { child } = launch("Reply with the word done, and nothing else.", { worktree: { path: work } });
       expect(await until(() => terminals().length === 1, MINUTE)).toBe(true);
       const exit = await child.exited;
       expect(exit.settled).toBe(true);
@@ -382,7 +382,7 @@ suite("the orca host on a live Orca runtime", () => {
     "a worktree launch makes a child workspace from the parent's commit and runs a tab there, a second launch reuses it, and a directory outside git fails",
     async () => {
       const head = spawnSync("git", ["-C", work, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
-      const parent = session.worktree.slice("id:".length);
+      const parent = session.worktree.id;
       let checkout;
       try {
         const first = launch("Run `sleep 5` with bash, then reply with the word done, and nothing else.", { create: { name: `agent-live${randomUUID().slice(0, 8)}`, onWorktree: (made) => (checkout = made) } });
@@ -395,7 +395,7 @@ suite("the orca host on a live Orca runtime", () => {
         expect((await first.child.exited).settled).toBe(true);
         expect(readEntries(sessionFile(first.identity))[0].cwd).toBe(checkout.path);
 
-        const second = launch("Run `pwd` with bash and reply with its output only.", { identity: first.identity, worktree: `id:${checkout.id}`, cwd: checkout.path });
+        const second = launch("Run `pwd` with bash and reply with its output only.", { identity: first.identity, worktree: { id: checkout.id }, cwd: checkout.path });
         const exit = await second.child.exited;
         expect(exit.settled).toBe(true);
         expect(exit.finalText).toContain(checkout.path);

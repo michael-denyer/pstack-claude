@@ -10,7 +10,7 @@ import { AGENTS_ENTRY, noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } fr
 import type { AgentParams } from "./agent-tools.ts";
 import { type Activity, type AgentChild, alive, type ChildExit, type Fate, type HostCheckout, PiChild, terminateGroup } from "./child.ts";
 import { HcChild, pidOfTerminal } from "./hc-child.ts";
-import { OrcaChild, orcaSession } from "./orca-child.ts";
+import { OrcaChild, opensTabs, orcaSession } from "./orca-child.ts";
 import { t3Brief, T3Child, t3Host, t3Session, type T3Task } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
 import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, projectRoot, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
@@ -280,9 +280,10 @@ export class AgentRunner {
     const sessionDir = join(state, "agents");
     mkdirSync(sessionDir, { recursive: true });
     const systemPromptFile = def.body ? join(state, "prompts", `${id}.md`) : undefined;
+    const orca = sheet?.orcaHost ? orcaSession(projectRoot(ctx.cwd)) : undefined;
     const host: Host = sheet?.t3Host && t3Session() ? "t3"
       : sheet?.hcHost && process.env.HC_TERMINAL_ID ? "hc"
-      : sheet?.orcaHost && orcaSession(ctx.cwd) ? "orca"
+      : orca && opensTabs(orca) ? "orca"
       : "rpc";
     const isolated = params.isolation === "worktree";
     const hostIsolates = isolated && (host === "t3" || host === "orca");
@@ -374,7 +375,7 @@ export class AgentRunner {
     const workspace = identity.hostWorktree?.id;
     if (orca) {
       const child = new OrcaChild(command, interactiveArgs, {
-        session: workspace ? { ...orca, worktree: `id:${workspace}` } : orca,
+        session: workspace ? { ...orca, worktree: { id: workspace } } : orca,
         create: identity.hostWorktree && !workspace ? { name: `agent-${identity.id}`, onWorktree } : undefined,
         title: `${identity.description} (${identity.id})`,
         cwd: identity.cwd,

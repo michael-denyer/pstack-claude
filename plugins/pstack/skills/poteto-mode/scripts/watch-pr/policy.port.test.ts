@@ -999,3 +999,135 @@ describe("apps named with --expect-app", () => {
     }
   });
 });
+
+describe("the head pushed just before the watch", () => {
+  const pushed = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222";
+  const previous = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111";
+  // For about 2 s after a push, GitHub still reports the previous head and
+  // that head's merge state; both reads of the first snapshot see it.
+  const lagging = (): GitHubReader => {
+    const reader = fakeReader({
+      facts: { headRefOid: pushed },
+      commitRollups: [
+        { oid: previous, state: null },
+        { oid: pushed, state: "SUCCESS" },
+      ],
+    });
+    let reads = 0;
+    return {
+      ...reader,
+      async pullRequest(requested) {
+        reads += 1;
+        const facts = await reader.pullRequest(requested);
+        return reads <= 2
+          ? {
+              ...facts,
+              headRefOid: previous,
+              mergeable: "CONFLICTING",
+              mergeStateStatus: "DIRTY",
+            }
+          : facts;
+      },
+    };
+  };
+  const watch = async (
+    polling: Partial<PollingOptions>,
+    statusOnly = false
+  ) => {
+    const clock = ticking();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runSimple({
+      dependencies: dependencies(lagging(), clock, emitted),
+      contexts: [context(41)],
+      mode: "single",
+      statusOnly,
+      options: { ...options, ...polling },
+    });
+    return { verdict, emitted: kinds(emitted) };
+  };
+
+  it("retries until GitHub reports the pushed head, instead of reporting the previous head's conflict", async () => {
+    const { verdict, emitted } = await watch({ expectedHead: pushed });
+    expect(emitted.length).toBeGreaterThan(0);
+    expect(emitted.every((kind) => kind === "RETRY")).toBe(true);
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+  });
+
+  it("matches the pushed head by a short SHA", async () => {
+    const { verdict } = await watch({ expectedHead: pushed.slice(0, 7) });
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+  });
+
+  it("follows a later push once GitHub has reported the pushed head", async () => {
+    const later = "cccc3333cccc3333cccc3333cccc3333cccc3333";
+    const base = fakeReader({
+      facts: { headRefOid: later },
+      commitRollups: [
+        { oid: pushed, state: null },
+        { oid: later, state: "SUCCESS" },
+      ],
+    });
+    let reads = 0;
+    // The first snapshot sees the pushed head before GitHub has computed its
+    // mergeability; a later push lands before the next poll.
+    const moving: GitHubReader = {
+      ...base,
+      async pullRequest(requested) {
+        reads += 1;
+        const facts = await base.pullRequest(requested);
+        return reads <= 2
+          ? {
+              ...facts,
+              headRefOid: pushed,
+              mergeable: "UNKNOWN",
+              mergeStateStatus: "UNKNOWN",
+            }
+          : facts;
+      },
+    };
+    const clock = ticking();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runSimple({
+      dependencies: dependencies(moving, clock, emitted),
+      contexts: [context(41)],
+      mode: "single",
+      statusOnly: false,
+      options: { ...options, expectedHead: pushed },
+    });
+    expect(kinds(emitted)).toEqual(["WAITING:mergeability-unknown"]);
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+  });
+
+  it("gives a status-only read the pushed head's row", async () => {
+    const { verdict, emitted } = await watch({ expectedHead: pushed }, true);
+    expect(emitted.length).toBeGreaterThan(0);
+    expect(emitted.every((kind) => kind === "RETRY")).toBe(true);
+    expect(verdict).toMatchObject({
+      kind: "STATUS",
+      rows: [
+        {
+          kind: "open",
+          facts: { headRefOid: pushed, mergeStateStatus: "CLEAN" },
+        },
+      ],
+    });
+  });
+
+  it("names both heads in the retry", async () => {
+    await expect(
+      readSnapshot({
+        reader: lagging(),
+        context: context(41),
+        pendingHistory: "include",
+        allowDraft: false,
+        expectedHead: pushed,
+      })
+    ).rejects.toMatchObject({
+      failure: {
+        kind: "snapshot-changed",
+        retryable: true,
+        detail: `GitHub reports head ${previous}, not the expected head ${pushed}`,
+      },
+    });
+  });
+});

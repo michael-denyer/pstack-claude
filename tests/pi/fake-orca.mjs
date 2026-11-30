@@ -12,14 +12,15 @@ const answer = async (result) => {
   if (script.slow?.[command]) await new Promise((resolve) => setTimeout(resolve, script.slow[command]));
   console.log(JSON.stringify({ id: "1", ok: true, result }, null, 2));
 };
-const fail = (message) => {
-  console.log(JSON.stringify({ id: "1", ok: false, error: { code: "runtime_error", message } }));
+const fail = (message, code = "runtime_error") => {
+  console.log(JSON.stringify({ id: "1", ok: false, error: { code, message } }));
   process.exit(1);
 };
 
 appendFileSync(join(dir, "calls.jsonl"), `${JSON.stringify(argv)}\n`);
 const command = argv.slice(0, 2).join(" ");
 if (script.fail?.[command]) fail(script.fail[command]);
+if (script.unregistered?.includes(value("worktree"))) fail(`no worktree matches ${value("worktree")}`, "selector_not_found");
 if (script.delay?.[command]) await new Promise((resolve) => setTimeout(resolve, script.delay[command]));
 if (script.garbage?.[command]) {
   console.log(script.garbage[command]);
@@ -44,4 +45,6 @@ if (command === "worktree create") {
   answer({ terminal: { tail: ["screen line one", "screen line two"] } });
 } else if (command === "terminal close") {
   answer({ close: {} });
+} else if (command === "worktree show") {
+  answer({ worktree: { path: value("worktree").slice("path:".length) } });
 } else fail(`unknown command ${command}`);

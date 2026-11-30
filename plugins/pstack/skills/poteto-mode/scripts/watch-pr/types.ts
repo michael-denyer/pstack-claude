@@ -499,4 +499,6 @@ export interface PollingOptions {
   readonly allowDraft: boolean;
   /** App slugs from --expect-app, whose queued suite with no runs counts as pending. */
   readonly expectedApps?: readonly string[];
+  /** The commit from --head, a full or short SHA; a read that reports another head retries. */
+  readonly expectedHead?: string;
 }

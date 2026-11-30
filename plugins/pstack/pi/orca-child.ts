@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -32,8 +32,10 @@ const userMessage = (entry: unknown): boolean => Value.Check(messageEntry, entry
 
 export interface OrcaSession {
   cli: string;
-  worktree: string;
+  worktree: { id: string } | { path: string };
 }
+
+const selector = (worktree: OrcaSession["worktree"]): string => ("id" in worktree ? `id:${worktree.id}` : `path:${worktree.path}`);
 
 // Orca's macOS app sets no ORCA_CLI_COMMAND, and on Linux a bare orca is the screen reader.
 export function orcaSession(root: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): OrcaSession | undefined {
@@ -41,7 +43,17 @@ export function orcaSession(root: string, env: NodeJS.ProcessEnv = process.env, 
   const inOrca = env.ORCA_TERMINAL_HANDLE || env.ORCA_STRUCTURED_SESSION;
   const cli = env.ORCA_CLI_COMMAND || (platform === "darwin" ? "orca" : undefined);
   const id = env.ORCA_WORKTREE_ID || env.ORCA_WORKSPACE_ID;
-  return inOrca && cli ? { cli, worktree: id ? `id:${id}` : `path:${root}` } : undefined;
+  return inOrca && cli ? { cli, worktree: id ? { id } : { path: root } } : undefined;
+}
+
+export function opensTabs(session: OrcaSession): boolean {
+  if ("id" in session.worktree) return true;
+  try {
+    execFileSync(session.cli, ["worktree", "show", `--worktree=${selector(session.worktree)}`, "--json"], { stdio: "ignore", timeout: CALL_TIMEOUT_MS });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function settledRun(entries: unknown[], steers: number): Pick<ChildExit, "interruption"> | undefined {
@@ -137,20 +149,20 @@ export class OrcaChild {
     const { env, prompt, script, err } = this.files;
     const launch = `. ${quote(env)} && rm -- ${quote(env)} && p=$(cat ${quote(prompt)}; printf x) && p=\${p%x} && rm -- ${quote(prompt)} && cd ${quote(cwd)} && exec ${argv.map(quote).join(" ")} -- "$p" 2>>${quote(err)}\n`;
     writeFileSync(script, launch, { mode: 0o600 });
-    return this.orca(createResult, ["terminal", "create", `--worktree=${worktree}`, `--title=${opts.title}`, `--command=exec sh ${quote(script)}`]);
+    return this.orca(createResult, ["terminal", "create", `--worktree=${selector(worktree)}`, `--title=${opts.title}`, `--command=exec sh ${quote(script)}`]);
   }
 
   // No --repo: Orca takes the repo from the workspace the CLI's directory is in.
-  private async createWorkspace({ name, onWorktree }: NonNullable<OrcaOptions["create"]>, { session, cwd }: OrcaOptions): Promise<{ worktree: string; cwd: string }> {
+  private async createWorkspace({ name, onWorktree }: NonNullable<OrcaOptions["create"]>, { session, cwd }: OrcaOptions): Promise<{ worktree: OrcaSession["worktree"]; cwd: string }> {
     const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: CALL_TIMEOUT_MS }).catch((e: { stderr?: string; message: string }) => {
       throw new Error(`git rev-parse HEAD, for the commit of the Orca workspace, failed: ${e.stderr?.trim() || e.message}`);
     });
     const head = stdout.trim();
-    const args = ["worktree", "create", `--name=${name}`, `--parent-worktree=${session.worktree}`, `--base-branch=${head}`];
+    const args = ["worktree", "create", `--name=${name}`, `--parent-worktree=${selector(session.worktree)}`, `--base-branch=${head}`];
     const { id, path, branch } = (await this.orca(worktreeResult, args, { cwd, timeout: CREATE_TIMEOUT_MS })).result.worktree;
     onWorktree({ id, path, branch: branch.replace(/^refs\/heads\//, "") });
     if (this.ending) throw new Error("stopped before its tab opened");
-    return { worktree: `id:${id}`, cwd: path };
+    return { worktree: { id }, cwd: path };
   }
 
   private async drive(created: Promise<Static<typeof createResult>>, from: number, opts: OrcaOptions): Promise<ChildExit> {

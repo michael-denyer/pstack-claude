@@ -121,7 +121,8 @@ export function projectRoot(cwd: string): string {
   let root = cwd;
   try {
     root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim();
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT") return cwd;
     // The directory itself is the root, as in the session hook.
   }
   gitRoots.set(cwd, root);

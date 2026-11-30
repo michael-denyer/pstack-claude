@@ -390,8 +390,47 @@ describe("pi agent host: orca", () => {
     const result = await withEnv(env, () => pi.call("agent", { description: "chat", prompt: "hello" }, ctx));
     expect(resultText(result)).toContain("reply to hello");
     expect(w.invocations()).toEqual([]);
+    expect(orcaCalls(w)[0]).toEqual(["worktree", "show", `--worktree=path:${w.cwd}`, "--json"]);
     expect(orcaCalls(w).filter((argv) => argv[1] === "create").map((argv) => argv.find((a) => a.startsWith("--worktree=")))).toEqual([`--worktree=path:${w.cwd}`]);
   });
+
+  test("without a workspace id, a session in a directory Orca has not registered runs its agents and their messages as RPC children", async () => {
+    const { w, pi, ctx } = setup({ sheet });
+    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ unregistered: [`path:${w.cwd}`] }));
+    const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    await withEnv(env, async () => {
+      const result = await pi.call("agent", { description: "unregistered", prompt: "x" }, ctx);
+      expect(result.details.status).toBe("completed");
+      const { agent } = pi.entries.at(-1).data;
+      expect(agent.host).toBe("rpc");
+      await pi.call("send_message", { to: agent.id, message: "more" }, ctx);
+      await w.until("invocation", 2);
+    });
+    expect(modes(w)).toEqual(["rpc", "rpc"]);
+    expect(pi.entries.map((e) => e.data.host)).not.toContain("orca");
+    expect(orcaCalls(w)).toEqual([["worktree", "show", `--worktree=path:${w.cwd}`, "--json"]]);
+  });
+
+  test("without a workspace id and without the Orca CLI, as on macOS with no orca on PATH, agents run as RPC children", async () => {
+    const { w, pi, ctx } = setup({ sheet });
+    const env = { ...outsideOrca(w), ORCA_STRUCTURED_SESSION: "1", ORCA_CLI_COMMAND: join(w.cwd, "..", "no-such-orca"), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    const result = await withEnv(env, () => pi.call("agent", { description: "no cli", prompt: "x" }, ctx));
+    expect(result.details.status).toBe("completed");
+    expect(pi.entries.at(-1).data.agent.host).toBe("rpc");
+    expect(modes(w)).toEqual(["rpc"]);
+  });
+
+  test("without a workspace id, a worktree show that Orca does not answer within 10 s leaves the agent an RPC child", async () => {
+    const { w, pi, ctx } = setup({ sheet });
+    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ delay: { "worktree show": 60_000 } }));
+    const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    const started = Date.now();
+    const result = await withEnv(env, () => pi.call("agent", { description: "silent", prompt: "x" }, ctx));
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(result.details.status).toBe("completed");
+    expect(pi.entries.at(-1).data.agent.host).toBe("rpc");
+    expect(modes(w)).toEqual(["rpc"]);
+  }, 30_000);
 
   test("outside an Orca terminal, the orca line leaves the child on rpc", async () => {
     const { w, pi, ctx } = setup({ sheet });

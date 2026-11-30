@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -46,14 +46,12 @@ export function orcaSession(root: string, env: NodeJS.ProcessEnv = process.env, 
   return inOrca && cli ? { cli, worktree: id ? { id } : { path: root } } : undefined;
 }
 
-export function opensTabs(session: OrcaSession): boolean {
+export async function opensTabs(session: OrcaSession): Promise<boolean> {
   if ("id" in session.worktree) return true;
-  try {
-    execFileSync(session.cli, ["worktree", "show", `--worktree=${selector(session.worktree)}`, "--json"], { stdio: "ignore", timeout: CALL_TIMEOUT_MS });
-    return true;
-  } catch {
-    return false;
-  }
+  return execFileAsync(session.cli, ["worktree", "show", `--worktree=${selector(session.worktree)}`, "--json"], { timeout: CALL_TIMEOUT_MS }).then(
+    () => true,
+    () => false,
+  );
 }
 
 export function settledRun(entries: unknown[], steers: number): Pick<ChildExit, "interruption"> | undefined {

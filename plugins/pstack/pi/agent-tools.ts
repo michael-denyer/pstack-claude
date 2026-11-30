@@ -83,7 +83,7 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
     promptSnippet: "Launch a subagent (foreground or background, optional worktree isolation)",
     parameters: agentParams(loadAgentTypes(settings)),
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const started = runner.start(params, ctx);
+      const started = await runner.start(params, ctx);
       if (params.run_in_background) {
         return {
           content: [{ type: "text", text: `${JSON.stringify({ agentId: started.agent.id, status: "running" })}\n\n${BACKGROUND_NOTE}` }],

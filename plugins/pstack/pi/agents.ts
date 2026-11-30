@@ -263,7 +263,7 @@ export class AgentRunner {
     private readonly settings: Settings,
   ) {}
 
-  start(params: AgentParams, ctx: ExtensionContext): RunningRecord {
+  async start(params: AgentParams, ctx: ExtensionContext): Promise<RunningRecord> {
     const type = params.subagent_type || GENERAL_PURPOSE;
     const types = loadAgentTypes(this.settings);
     const def = types.get(type);
@@ -283,7 +283,7 @@ export class AgentRunner {
     const orca = sheet?.orcaHost ? orcaSession(projectRoot(ctx.cwd)) : undefined;
     const host: Host = sheet?.t3Host && t3Session() ? "t3"
       : sheet?.hcHost && process.env.HC_TERMINAL_ID ? "hc"
-      : orca && opensTabs(orca) ? "orca"
+      : orca && (await opensTabs(orca)) ? "orca"
       : "rpc";
     const isolated = params.isolation === "worktree";
     const hostIsolates = isolated && (host === "t3" || host === "orca");

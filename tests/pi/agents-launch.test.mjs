@@ -411,6 +411,20 @@ describe("pi agent host: orca", () => {
     expect(orcaCalls(w)).toEqual([["worktree", "show", `--worktree=path:${w.cwd}`, "--json"]]);
   });
 
+  test("without a workspace id, a worktree agent in a directory Orca has not registered runs as an RPC child in a worktree the extension makes", async () => {
+    const { w, pi, ctx } = setup({ sheet });
+    gitRepo(w.cwd);
+    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ unregistered: [`path:${w.cwd}`] }));
+    const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    const result = await withEnv(env, () => pi.call("agent", { description: "unregistered tree", prompt: "x", isolation: "worktree" }, ctx));
+    expect(result.details.status).toBe("completed");
+    const { agent } = pi.entries.at(-1).data;
+    expect(agent).toMatchObject({ host: "rpc", cwd: agent.worktree.path });
+    expect(agent.hostWorktree).toBeUndefined();
+    expect(w.invocations()[0].cwd).toBe(agent.worktree.path);
+    expect(orcaCalls(w)).toEqual([["worktree", "show", `--worktree=path:${w.cwd}`, "--json"]]);
+  });
+
   test("without a workspace id and without the Orca CLI, as on macOS with no orca on PATH, agents run as RPC children", async () => {
     const { w, pi, ctx } = setup({ sheet });
     const env = { ...outsideOrca(w), ORCA_STRUCTURED_SESSION: "1", ORCA_CLI_COMMAND: join(w.cwd, "..", "no-such-orca"), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
@@ -420,13 +434,16 @@ describe("pi agent host: orca", () => {
     expect(modes(w)).toEqual(["rpc"]);
   });
 
-  test("without a workspace id, a worktree show that Orca does not answer within 10 s leaves the agent an RPC child", async () => {
+  test("without a workspace id, a worktree show that Orca does not answer within 10 s leaves the agent an RPC child, and Pi's event loop runs while it waits", async () => {
     const { w, pi, ctx } = setup({ sheet });
     writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ delay: { "worktree show": 60_000 } }));
     const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    let ticks = 0;
+    const ticker = setInterval(() => ticks++, 100);
     const started = Date.now();
-    const result = await withEnv(env, () => pi.call("agent", { description: "silent", prompt: "x" }, ctx));
+    const result = await withEnv(env, () => pi.call("agent", { description: "silent", prompt: "x" }, ctx)).finally(() => clearInterval(ticker));
     expect(Date.now() - started).toBeLessThan(20_000);
+    expect(ticks).toBeGreaterThan(50);
     expect(result.details.status).toBe("completed");
     expect(pi.entries.at(-1).data.agent.host).toBe("rpc");
     expect(modes(w)).toEqual(["rpc"]);

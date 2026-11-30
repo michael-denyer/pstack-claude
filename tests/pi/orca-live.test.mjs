@@ -57,7 +57,7 @@ suite("the orca host on a live Orca runtime", () => {
     if (run.status !== 0 || answer.ok === false) throw new Error(`orca ${args.join(" ")} failed: ${run.stderr}${run.stdout}`);
     return answer.result;
   }
-  const terminals = () => orca("terminal", "list", `--worktree=${session.worktree}`).terminals;
+  const terminals = () => orca("terminal", "list", `--worktree=id:${session.worktree.id}`).terminals;
   const userTexts = (identity) => readEntries(sessionFile(identity)).filter((e) => e.type === "message" && e.message.role === "user");
   const toolStarted = (identity) =>
     until(() => {
@@ -123,14 +123,14 @@ suite("the orca host on a live Orca runtime", () => {
     if (!readFileSync(cli, "utf8").includes(`ORCA_USER_DATA_PATH='${data}'`)) throw new Error(`refusing to run ${cli}: it does not pin ${data}`);
     orca("repo", "add", `--path=${work}`);
     const workspace = orca("worktree", "list").worktrees.find((w) => w.path === work).id;
-    session = { cli, worktree: `id:${workspace}` };
+    session = { cli, worktree: { id: workspace } };
     console.log(`isolated orca runtime on 127.0.0.1:${port}, data ${data}`);
   }, 2 * MINUTE);
 
   afterAll(async () => {
     if (session) {
       try {
-        orca("terminal", "close", `--worktree=${session.worktree}`, "--all");
+        orca("terminal", "close", `--worktree=id:${session.worktree.id}`, "--all");
       } catch {}
     }
     for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p) && ours(p))) {
@@ -169,7 +169,7 @@ suite("the orca host on a live Orca runtime", () => {
   test(
     "a run in a tab opened by the workspace's path settles, and the tab is listed in that workspace",
     async () => {
-      const { child } = launch("Reply with the word done, and nothing else.", { worktree: `path:${work}` });
+      const { child } = launch("Reply with the word done, and nothing else.", { worktree: { path: work } });
       expect(await until(() => terminals().length === 1, MINUTE)).toBe(true);
       const exit = await child.exited;
       expect(exit.settled).toBe(true);

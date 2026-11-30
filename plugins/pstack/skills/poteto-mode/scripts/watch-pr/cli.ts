@@ -87,6 +87,13 @@ function appSlugs(
     );
   return [...(previous ?? []), value];
 }
+function commitSha(value: string): string {
+  if (!/^[0-9a-f]{7,40}$/i.test(value))
+    throw new InvalidArgumentError(
+      "must be a commit SHA of 7 to 40 hex digits"
+    );
+  return value.toLowerCase();
+}
 interface RawOptions {
   readonly owner?: string;
   readonly repo?: string;
@@ -101,6 +108,7 @@ interface RawOptions {
   readonly statusOnly: boolean;
   readonly allowDraft: boolean;
   readonly expectApp?: readonly string[];
+  readonly head?: string;
   readonly pretty: boolean;
 }
 export function parseArgs(
@@ -166,11 +174,20 @@ export function parseArgs(
       "a GitHub App that runs CI here; a suite it has queued on the head with no runs counts as pending, and an app that never runs waits until --timeout, which is off by default (repeatable)",
       appSlugs
     )
+    .option(
+      "--head <sha>",
+      "the commit just pushed to the PR's branch; reads retry until GitHub first reports it",
+      commitSha
+    )
     .option("--pretty", "render human text instead of JSON", false);
   program.parse(argv, { from: "user" });
   const raw = program.opts<RawOptions>();
   if (raw.stackPrs !== undefined && !raw.queuedStack)
     program.error("error: --stack-prs requires --queued-stack");
+  if (raw.head !== undefined && (raw.stack || raw.queuedStack))
+    program.error(
+      "error: --head watches one PR, so it cannot be used with --stack or --queued-stack"
+    );
   return {
     owner: raw.owner ?? null,
     repo: raw.repo ?? null,
@@ -186,6 +203,7 @@ export function parseArgs(
       maxQueryErrors: raw.maxQueryErrors,
       allowDraft: raw.allowDraft,
       expectedApps: raw.expectApp,
+      expectedHead: raw.head,
     },
   };
 }

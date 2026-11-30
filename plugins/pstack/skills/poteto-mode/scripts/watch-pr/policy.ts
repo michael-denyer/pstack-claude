@@ -165,12 +165,24 @@ export async function readSnapshot(args: {
   readonly allowDraft: boolean;
   readonly confirmNoChecks?: NoChecksConfirmer;
   readonly expectedApps?: readonly string[];
+  readonly expectedHead?: string;
 }): Promise<T.PrSnapshot> {
   const facts = await args.reader.pullRequest(args.context);
   if (facts.state === "MERGED" || facts.mergedAt !== null)
     return { kind: "merged", context: args.context, facts };
   if (facts.state === "CLOSED")
     return { kind: "closed", context: args.context, facts };
+  // For about 2 s after a push, GitHub still reports the previous head with
+  // that head's merge state and checks.
+  if (
+    args.expectedHead !== undefined &&
+    !facts.headRefOid.startsWith(args.expectedHead)
+  )
+    throw new WatcherQueryError({
+      kind: "snapshot-changed",
+      retryable: true,
+      detail: `GitHub reports head ${facts.headRefOid}, not the expected head ${args.expectedHead}`,
+    });
   const [threads, checks] = await Promise.all([
     resolveReviewThreads(args.reader, args.context),
     resolveHeadChecks(args.reader, facts, args.expectedApps),
@@ -586,6 +598,9 @@ export async function runSimple(args: {
 }): Promise<T.TerminalVerdict> {
   const stamp = verdictFactory(args.dependencies.clock, args.mode);
   const confirmNoChecks = noChecksConfirmer(args.dependencies.clock);
+  // --head waits out GitHub's lag after a push. Once a read has reported that
+  // head, the watch follows the PR, later pushes included.
+  let expectedHead = args.options.expectedHead;
   const step = async (): Promise<StepResult<T.TerminalVerdict>> => {
     const rows: T.PrSnapshot[] = [];
     for (const context of args.contexts)
@@ -597,8 +612,10 @@ export async function runSimple(args: {
           allowDraft: args.options.allowDraft,
           confirmNoChecks,
           expectedApps: args.options.expectedApps,
+          expectedHead,
         })
       );
+    expectedHead = undefined;
     const complete = nonEmpty(rows);
     if (complete === null) throw new Error("watch context cannot be empty");
     if (args.statusOnly)

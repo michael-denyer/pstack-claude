@@ -78,6 +78,47 @@ describe("watching a head without checks after an earlier commit passed", () => 
   );
 });
 
+describe("--head", () => {
+  const usage = async (argv: readonly string[]) => {
+    const stderr: string[] = [];
+    const runtime = {
+      reader: fakeReader(),
+      deadline: new WatchDeadline(0, () => 0),
+      clock: {
+        now: () => 0,
+        observedAt: () => "2026-07-26T00:00:00.000Z",
+        async sleep() {},
+      },
+      stdout: () => {},
+      stderr: (text: string) => stderr.push(text),
+    } satisfies CliRuntime;
+    return { code: await main(argv, runtime), stderr: stderr.join("") };
+  };
+
+  it("passes the pushed commit to the polling options in lower case", () => {
+    expect(
+      parseArgs(["--head", "ABCDEF1"], silentIo).polling.expectedHead
+    ).toBe("abcdef1");
+    expect(parseArgs([], silentIo).polling.expectedHead).toBeUndefined();
+  });
+
+  it("rejects a value that is not a commit SHA as usage", async () => {
+    for (const value of ["", "abc12", "HEAD", "abcdefg", "a".repeat(41)]) {
+      const { code, stderr } = await usage(["--head", value]);
+      expect(code).toBe(64);
+      expect(stderr).toContain("commit SHA");
+    }
+  });
+
+  it("rejects --head with a stack, which has one head per PR", async () => {
+    for (const mode of ["--stack", "--queued-stack"]) {
+      const { code, stderr } = await usage(["--head", "abcdef1", mode]);
+      expect(code).toBe(64);
+      expect(stderr).toContain("--head watches one PR");
+    }
+  });
+});
+
 describe("--expect-app", () => {
   it("collects each named app into the polling options", () => {
     expect(

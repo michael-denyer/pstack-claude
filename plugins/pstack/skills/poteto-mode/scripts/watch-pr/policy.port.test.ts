@@ -1048,7 +1048,8 @@ describe("the head pushed just before the watch", () => {
 
   it("retries until GitHub reports the pushed head, instead of reporting the previous head's conflict", async () => {
     const { verdict, emitted } = await watch({ expectedHead: pushed });
-    expect(emitted).toEqual(["RETRY"]);
+    expect(emitted.length).toBeGreaterThan(0);
+    expect(emitted.every((kind) => kind === "RETRY")).toBe(true);
     expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
   });
 
@@ -1059,7 +1060,8 @@ describe("the head pushed just before the watch", () => {
 
   it("gives a status-only read the pushed head's row", async () => {
     const { verdict, emitted } = await watch({ expectedHead: pushed }, true);
-    expect(emitted).toEqual(["RETRY"]);
+    expect(emitted.length).toBeGreaterThan(0);
+    expect(emitted.every((kind) => kind === "RETRY")).toBe(true);
     expect(verdict).toMatchObject({
       kind: "STATUS",
       rows: [

@@ -449,6 +449,16 @@ describe("pi agent host: orca", () => {
     expect(modes(w)).toEqual(["rpc"]);
   }, 30_000);
 
+  test("a foreground agent call aborted while worktree show waits ends stopped", async () => {
+    const { w, pi, ctx } = setup({ sheet });
+    script(w, { delay: { "worktree show": 60_000 } });
+    const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 200);
+    const result = await withEnv(env, () => pi.call("agent", { description: "aborted", prompt: "x" }, ctx, controller.signal));
+    expect(result.details.status).toBe("stopped");
+  }, 30_000);
+
   test("outside an Orca terminal, the orca line leaves the child on rpc", async () => {
     const { w, pi, ctx } = setup({ sheet });
     await withEnv(outsideOrca(w), () => pi.call("agent", { description: "o", prompt: "x" }, ctx));

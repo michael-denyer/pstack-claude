@@ -4,6 +4,8 @@ This file is the release changelog, with one `## <version> - <title>` entry per 
 
 On Pi with `pi agent host: orca`, the next run of a worktree agent whose `worktree create` gave up, or whose launching pi exited while it ran, now opens its tab in the workspace Orca made anyway. The extension first asks Orca with `worktree show` for the workspace by the name it gives it, `agent-<id>`, and runs `worktree create` only when Orca has none. That run used to make a second workspace, which Orca named with a numeric suffix and nothing recorded.
 
+On Pi with `pi agent host: t3`, the result of a worktree agent whose thread T3 Code reports no checkout for, or whose thread cannot be read, now says that isolation was asked for but T3 Code reported no checkout, so the agent may have run in the session thread's folder. A T3 Code that predates `isolation` likely drops it, and the result used to name no checkout and say nothing more.
+
 ## 0.9.162 - Antigravity's hook on Windows and subagents on built-in self and research, Pi agents in T3 Code and Orca worktrees
 
 Antigravity's SessionStart hook can now launch on Windows with the default Git for Windows PATH. It uses Git's bundled `sh` to run the same routing hook that runs on Unix ([#560](https://github.com/michael-denyer/pstack-claude/issues/560)). Thanks to @ktwu1997 ([#594](https://github.com/michael-denyer/pstack-claude/pull/594)), and to @ChantapatFSTX for the report.

@@ -670,6 +670,21 @@ describe("the pi agent host: t3 sheet line", () => {
     expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: checkout.worktreePath, branch: checkout.branch });
   });
 
+  test("a worktree agent whose thread T3 Code reports no checkout for, as a T3 Code without isolation does, or whose thread cannot be read, says so in its result", async () => {
+    for (const t3_thread_read of [() => reply({ thread: { worktreePath: null, branch: null } }), () => failure("Thread not found.")]) {
+      fakeT3({ ...completing(), t3_thread_read });
+      const { pi, ctx } = setup(t3Sheet);
+      const plain = await pi.call("agent", { description: "plain", prompt: "x" }, ctx);
+      expect(resultText(plain)).not.toContain("worktree:");
+      const result = await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
+      expect(result.details.status).toBe("completed");
+      expect(resultText(result)).toContain(`worktree: none (isolation "worktree" was asked for, but T3 Code reported no checkout for the agent's thread, so it may have run in the session thread's folder)`);
+      expect(pi.entries.at(-1).data.agent.hostWorktree).toEqual({});
+      expect((await listAgents(pi, ctx))[1].worktree).toBeUndefined();
+      server.stop(true);
+    }
+  });
+
   test("a worktree agent's resume goes to its thread, which keeps its checkout", async () => {
     const branches = ["t3/w", "t3/w-renamed"];
     const { calls } = fakeT3({ ...completing(), t3_thread_read: () => reply({ thread: { worktreePath: "/t3/worktrees/repo/w", branch: branches.shift() } }) });

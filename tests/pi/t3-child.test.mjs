@@ -703,7 +703,7 @@ describe("the pi agent host: t3 sheet line", () => {
       expect(resultText(plain)).not.toContain("worktree:");
       const result = await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
       expect(result.details.status).toBe("completed");
-      expect(resultText(result)).toContain(`worktree: none (isolation "worktree" was asked for, but T3 Code reported no checkout for the agent's thread, so it may have run in the session thread's folder)`);
+      expect(resultText(result)).toContain(`worktree: not reported (isolation "worktree" was asked for, but T3 Code did not report a checkout for the agent's thread, so the agent may have run in the session thread's folder)`);
       expect(pi.entries.at(-1).data.agent.hostWorktree).toEqual({});
       expect((await listAgents(pi, ctx))[1].worktree).toBeUndefined();
       server.stop(true);

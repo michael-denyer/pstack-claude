@@ -4,6 +4,10 @@
 //   bun tools/sync.mjs <component> <new-sha> [--dry-run]
 //   bun tools/sync.mjs --check-rules
 //
+// Each run clones the upstream remote, unless PSTACK_UPSTREAM_CLONE names an
+// existing clone that already has the pinned and target commits; CI fetches one
+// and sets it.
+//
 // Reads tools/upstream.json (remote, per-component pin, and the `exclude`
 // list of upstream paths the port deliberately does not carry) and
 // tools/substitutions.json (mechanical Cursor->Claude rewrites plus a denylist
@@ -586,6 +590,30 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 }
 
+// Calls body(clone, scratch) with a clone of upstream and a scratch directory
+// for its worktrees. The clone is the one PSTACK_UPSTREAM_CLONE names when it
+// is set, which this never fetches into, or else a fresh clone of `remote`.
+// GitHub rate-limits anonymous clones, so CI fetches upstream once,
+// authenticated, and names it here for every run.
+function withUpstream(remote, body) {
+  const shared = process.env.PSTACK_UPSTREAM_CLONE;
+  const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
+  try {
+    const clone = shared || join(scratch, "clone");
+    if (shared) {
+      console.log(`reading ${remote} from the clone at ${shared} ...`);
+    } else {
+      console.log(`cloning ${remote} ...`);
+      git(["clone", "--filter=blob:none", remote, clone]);
+    }
+    return body(clone, scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+    // Drops the worktree entries that removing scratch left in the clone.
+    if (shared) git(["-C", shared, "worktree", "prune"]);
+  }
+}
+
 // Relative to `component`'s localPath, and read at each other component's own pin.
 function pathsOtherComponentsCarry(clone, components, component) {
   const { localPath } = components[component];
@@ -609,11 +637,7 @@ function checkRules() {
   const { substitutions } = parseSubstitutions(
     JSON.parse(readFileSync(join(repo, "tools/substitutions.json"), "utf8")),
   );
-  const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
-  try {
-    console.log(`cloning ${upstream.remote} ...`);
-    const clone = join(scratch, "clone");
-    git(["clone", "--filter=blob:none", upstream.remote, clone]);
+  withUpstream(upstream.remote, (clone, scratch) => {
     const trees = Object.entries(upstream.components).map(([component, spec]) => {
       const dest = join(scratch, component);
       git(["-C", clone, "worktree", "add", "--detach", dest, spec.sha]);
@@ -627,9 +651,7 @@ function checkRules() {
       return;
     }
     console.log(`\nok: each of the ${substitutions.length} substitution rules matches upstream at the pinned SHAs`);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
 }
 
 function main() {
@@ -655,12 +677,9 @@ function main() {
   const models = loadModels(repo);
   const leads = loadLeadLines(repo);
 
-  const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
-  try {
-    console.log(`cloning ${upstream.remote} ...`);
-    git(["clone", "--filter=blob:none", upstream.remote, join(scratch, "clone")]);
+  withUpstream(upstream.remote, (clone, scratch) => {
     const co = (sha, dest) => {
-      git(["-C", join(scratch, "clone"), "worktree", "add", "--detach", dest, sha]);
+      git(["-C", clone, "worktree", "add", "--detach", dest, sha]);
       return join(dest, spec.upstreamPath);
     };
     const oldDir = co(spec.sha, join(scratch, "old"));
@@ -674,7 +693,7 @@ function main() {
       rules: substitutions,
       denylist,
       exclude: spec.exclude ?? [],
-      carriedElsewhere: pathsOtherComponentsCarry(join(scratch, "clone"), upstream.components, component),
+      carriedElsewhere: pathsOtherComponentsCarry(clone, upstream.components, component),
       derive: (rel, text) => deriveSkill(join(spec.localPath, rel), text, models, leads),
       forks,
       atPin,
@@ -750,9 +769,7 @@ function main() {
       if (c.reason === "removed-upstream") console.log(`  now port-only: ${spec.localPath}/${c.rel}`);
     }
     console.log("next: resolve the conflict markers, review the diff, write the CHANGES.md entry from this report (name each now port-only file), run bun tools/generate.mjs (it fails while a marker remains)");
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
 }
 
 if (isMain(import.meta.url)) {

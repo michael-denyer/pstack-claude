@@ -42,8 +42,15 @@ afterEach(() => {
 // Bun's child_process reads the environment at startup unless `env` is passed,
 // so each spawn here passes process.env.
 const gitConfigDir = mkdtempSync(join(tmpdir(), "sync-gitconfig-"));
-const savedGitEnv = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+// A developer's own PSTACK_UPSTREAM_CLONE would point the CLI fixtures at the
+// real upstream instead of their fixture repository.
+const savedGitEnv = {
+  GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+  GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+  PSTACK_UPSTREAM_CLONE: process.env.PSTACK_UPSTREAM_CLONE,
+};
 beforeAll(() => {
+  delete process.env.PSTACK_UPSTREAM_CLONE;
   writeFileSync(join(gitConfigDir, "gitconfig"), "");
   process.env.GIT_CONFIG_GLOBAL = join(gitConfigDir, "gitconfig");
   process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -1663,8 +1670,37 @@ describe("sync CLI", () => {
     const run = (...flags) => runAt(newSha, ...flags);
     const pin = () => JSON.parse(readFileSync(join(port, "tools/upstream.json"), "utf8")).components.kit.sha;
     const local = () => readFileSync(join(port, "plugins/pstack/skills/s.md"), "utf8");
-    return { oldSha, newSha, scratch, run, runAt, pin, local, port };
+    return { oldSha, newSha, scratch, run, runAt, pin, local, port, upstream };
   }
+
+  test("with PSTACK_UPSTREAM_CLONE, a dry run and --check-rules read that clone instead of cloning the remote", () => {
+    const { port, scratch, oldSha, upstream } = cli({ oldText: "one\n", newText: "one\n", localText: "x\n" });
+    const upstreamJson = join(port, "tools/upstream.json");
+    writeFileSync(upstreamJson, JSON.stringify({ ...JSON.parse(readFileSync(upstreamJson, "utf8")), remote: join(port, "absent") }));
+    writeFileSync(
+      join(port, "tools/substitutions.json"),
+      JSON.stringify({ substitutions: [{ pattern: "one", replacement: "x", rationale: "fixture" }], denylist: [] }),
+    );
+    const sync = (...args) =>
+      spawnSync(process.execPath, [join(port, "tools/sync.mjs"), ...args], {
+        encoding: "utf8",
+        env: { ...process.env, TMPDIR: scratch, PSTACK_UPSTREAM_CLONE: upstream },
+      });
+
+    const dryRun = sync("kit", oldSha, "--dry-run");
+    const rules = sync("--check-rules");
+
+    for (const result of [dryRun, rules]) {
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).not.toContain("cloning");
+      expect(result.stdout).toStartWith(`reading ${join(port, "absent")} from the clone at ${upstream} ...\n`);
+    }
+    expect(dryRun.stdout).toContain("dry run; unchanged: 1 files, excluded: 0\n");
+    expect(rules.stdout).toContain("ok: each of the 1 substitution rules matches upstream at the pinned SHAs\n");
+    const worktrees = execFileSync("git", ["-C", upstream, "worktree", "list", "--porcelain"], { encoding: "utf8", env: process.env });
+    expect(worktrees.match(/^worktree /gm)).toHaveLength(1);
+    expect(readdirSync(scratch).filter((name) => name.startsWith("pstack-"))).toEqual([]);
+  });
 
   test("--check-rules fails on a rule that matches nothing at the pin, and passes once it is gone", () => {
     const { port, scratch } = cli({ oldText: "use the Task tool\n", newText: "use the Task tool\n", localText: "" });

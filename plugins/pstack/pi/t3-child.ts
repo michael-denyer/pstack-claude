@@ -3,12 +3,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit, type Fate } from "./child.ts";
+import { alive, type ChildExit, type Fate, type HostCheckout } from "./child.ts";
 
 const PROTOCOL = "2025-06-18";
 const WAIT_MS = 30_000;
 const LOST_LAUNCH = "pstack: the Pi session that started this agent ended before T3 Code answered its launch, so the task is cancelled.";
-const LATE_STEER = "T3 Code put it in the agent's thread after its run had ended, so no run reads the reply.";
+const LATE_STEER = "T3 Code put it in the agent's thread after pstack stopped following the agent's run, so pstack does not read the reply.";
 // T3 Code's terminal task statuses (OrchestratorMcpTerminalDelegatedTaskStatus).
 const ENDED = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
@@ -21,6 +21,7 @@ const delegated = Type.Object({ taskId: Type.String(), childThreadId: Type.Strin
 const sent = Type.Object({ taskId: Type.Optional(Type.Union([Type.String(), Type.Null()])), runId: Type.String(), delivery: Type.String() });
 const waited = Type.Object({ timedOut: Type.Boolean() });
 const taskResult = Type.Object({ status: Type.String(), summary: Type.Union([Type.String(), Type.Null()]) });
+const threadRead = Type.Object({ thread: Type.Object({ worktreePath: Type.Union([Type.String(), Type.Null()]), branch: Type.Union([Type.String(), Type.Null()]) }) });
 const capabilities = Type.Object({
   inheritedProviderInstanceId: Type.String(),
   inheritedModel: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -56,6 +57,7 @@ export interface T3Launch {
   thinking?: string;
   threadId?: string;
   requestId?: string;
+  onWorktree?: (checkout: HostCheckout) => void;
   graceMs: number;
   onStart: (task: T3Task) => void;
 }
@@ -66,10 +68,11 @@ interface T3Request {
 }
 
 // A T3 Code thread takes no launch flags, so its first message carries the agent file's body.
-export function t3Brief(agent: { subagentType: string; systemPromptFile?: string }, prompt: string): string {
+export function t3Brief(agent: { subagentType: string; systemPromptFile?: string; readonly?: boolean }, prompt: string): string {
   const body = agent.systemPromptFile ? readFileSync(agent.systemPromptFile, "utf8").trim() : "";
   const parts = [
     body && `<agent name="${agent.subagentType}">\n${body}\n</agent>`,
+    agent.readonly && "You are read-only: do not create, change, or delete any file.",
     prompt,
   ];
   return parts.filter(Boolean).join("\n\n");
@@ -81,6 +84,7 @@ export class T3Child {
   readonly exited: Promise<ChildExit>;
   private readonly mcp: T3Mcp;
   private readonly onStart: (task: T3Task) => void;
+  private readonly graceMs: number;
   private threadId?: string;
   private taskId?: string;
   private runId?: string;
@@ -94,16 +98,18 @@ export class T3Child {
   constructor(session: T3Session, launch: T3Launch, prompt: string) {
     this.mcp = new T3Mcp(session);
     this.onStart = launch.onStart;
+    this.graceMs = launch.graceMs;
     this.exited = this.drive(launch, prompt);
   }
 
   async steer(message: string): Promise<{ response: { success: boolean; error?: string } | undefined; taken: boolean }> {
     const threadId = this.threadId;
-    if (this.done || threadId === undefined) return { response: undefined, taken: false };
+    if (this.done || this.ending || threadId === undefined) return { response: undefined, taken: false };
     const send = this.steers.then(async () => {
+      if (this.ending) return;
       this.stopWaiting.signal.throwIfAborted();
-      // A stop never aborts a sent steer, so an answer that names a task the steer started still arrives, and that task is cancelled.
-      const { taskId, runId, delivery } = await this.mcp.call(sent, "t3_thread_send", { threadId, message, mode: "steer" });
+      // A stop never aborts a sent steer, so an answer that names a task the steer started still arrives, and that task is cancelled. Only ten grace periods of silence end it.
+      const { taskId, runId, delivery } = await this.mcp.call(sent, "t3_thread_send", { threadId, message, mode: "steer" }, AbortSignal.timeout(10 * this.graceMs));
       if (delivery === "steered") return;
       this.runId = runId;
       if (!taskId) return;
@@ -115,9 +121,11 @@ export class T3Child {
     if (!(await this.steersAnswered())) return { response: undefined, taken: false };
     try {
       await send;
+      if (this.ending) return { response: undefined, taken: false };
       return this.done ? { response: { success: false, error: LATE_STEER }, taken: false } : { response: { success: true }, taken: true };
-    } catch {
-      return { response: undefined, taken: false };
+    } catch (e) {
+      if ((e as Error).name !== "TimeoutError") return { response: undefined, taken: false };
+      return { response: { success: false, error: `T3 Code had not answered after ${(10 * this.graceMs) / 1000} s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.` }, taken: false };
     }
   }
 
@@ -132,6 +140,24 @@ export class T3Child {
   signal(): void {}
 
   private async drive(launch: T3Launch, prompt: string): Promise<ChildExit> {
+    const exit = await this.run(launch, prompt);
+    if (!launch.onWorktree || this.threadId === undefined) return exit;
+    const checkout = await this.checkout(this.threadId, launch.graceMs);
+    if (checkout) launch.onWorktree(checkout);
+    return exit;
+  }
+
+  // T3 Code may rename the branch after the first turn, so the thread is read after each run.
+  private async checkout(threadId: string, graceMs: number): Promise<HostCheckout | undefined> {
+    try {
+      const { thread } = await this.mcp.call(threadRead, "t3_thread_read", { threadId, limit: 1, maxCharsPerItem: 1 }, AbortSignal.timeout(graceMs));
+      return thread.worktreePath === null ? undefined : { path: thread.worktreePath, ...(thread.branch !== null && { branch: thread.branch }) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async run(launch: T3Launch, prompt: string): Promise<ChildExit> {
     try {
       const threadId = await this.start(launch, prompt);
       if (this.ending) await this.cancel();
@@ -172,7 +198,8 @@ export class T3Child {
     }
     const thinking = launch.thinking && (await this.takesThinking(launch.model, launch.thinking)) ? { options: { thinking: launch.thinking } } : {};
     const target = { ...(launch.model && { model: launch.model }), ...thinking };
-    const task = await this.mcp.call(delegated, "delegate_task", { task: prompt, title: launch.title, target, mode: "async", clientRequestId: launch.requestId });
+    const isolation = launch.onWorktree ? { isolation: "worktree" } : {};
+    const task = await this.mcp.call(delegated, "delegate_task", { task: prompt, title: launch.title, target, mode: "async", ...isolation, clientRequestId: launch.requestId });
     this.threadId = task.childThreadId;
     this.taskId = task.taskId;
     this.runId = task.childRunId ?? undefined;

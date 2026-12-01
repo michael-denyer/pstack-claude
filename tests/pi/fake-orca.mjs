@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `terminal create` runs its --command as Orca does: in a session of its own, with the terminal's environment and not the caller's.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,21 +12,29 @@ const answer = async (result) => {
   if (script.slow?.[command]) await new Promise((resolve) => setTimeout(resolve, script.slow[command]));
   console.log(JSON.stringify({ id: "1", ok: true, result }, null, 2));
 };
-const fail = (message) => {
-  console.log(JSON.stringify({ id: "1", ok: false, error: { code: "runtime_error", message } }));
+const fail = (message, code = "runtime_error") => {
+  console.log(JSON.stringify({ id: "1", ok: false, error: { code, message } }));
   process.exit(1);
 };
 
 appendFileSync(join(dir, "calls.jsonl"), `${JSON.stringify(argv)}\n`);
 const command = argv.slice(0, 2).join(" ");
 if (script.fail?.[command]) fail(script.fail[command]);
+if (script.unregistered?.includes(value("worktree"))) fail(`no worktree matches ${value("worktree")}`, "selector_not_found");
 if (script.delay?.[command]) await new Promise((resolve) => setTimeout(resolve, script.delay[command]));
 if (script.garbage?.[command]) {
   console.log(script.garbage[command]);
   process.exit(0);
 }
 
-if (command === "terminal create") {
+if (command === "worktree create") {
+  appendFileSync(join(dir, "worktrees.jsonl"), `${JSON.stringify({ argv, cwd: process.cwd() })}\n`);
+  const name = value("name");
+  const path = join(dir, "workspaces", name);
+  const added = spawnSync("git", ["worktree", "add", "-q", "-b", name, path, value("base-branch")], { encoding: "utf8" });
+  if (added.status !== 0) fail(added.stderr);
+  answer({ worktree: { id: `repo-1::${path}`, path, head: value("base-branch"), branch: `refs/heads/${name}`, parentWorktreeId: "repo-1::/work/tree" } });
+} else if (command === "terminal create") {
   const terminal = spawn("sh", ["-c", value("command")], { detached: true, stdio: "ignore", env: { PATH: process.env.PATH, ORCA_PANE_KEY: "child-pane" } });
   terminal.unref();
   answer({ terminal: { handle: "term_child", processId: terminal.pid } });
@@ -37,4 +45,6 @@ if (command === "terminal create") {
   answer({ terminal: { tail: ["screen line one", "screen line two"] } });
 } else if (command === "terminal close") {
   answer({ close: {} });
+} else if (command === "worktree show") {
+  answer({ worktree: { path: value("worktree").slice("path:".length) } });
 } else fail(`unknown command ${command}`);

@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSyn
 import { dirname, join } from "node:path";
 
 import { ensureWorktree, planWorktree, settleWorktree } from "../../plugins/pstack/pi/worktree.ts";
-import { gitRepo, resultText, useWorld } from "./harness.mjs";
+import { gitRepo, listAgents, resultText, useWorld } from "./harness.mjs";
 
 const setup = useWorld();
 
@@ -279,6 +279,7 @@ describe("worktree isolation", () => {
     expect(resultText(result)).toContain(`worktree: ${path} (branch worktree-agent-${id})`);
     expect(existsSync(join(path, "new-file"))).toBe(true);
     expect(git("branch", "--list", `worktree-agent-${id}`)).toContain(`worktree-agent-${id}`);
+    expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: path, branch: `worktree-agent-${id}` });
   });
 
   test("a failed agent's worktree with changes is kept and reported like a completed one's", async () => {

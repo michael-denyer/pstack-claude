@@ -43,6 +43,12 @@ export interface ChildExit {
   interruption?: string;
 }
 
+export interface HostCheckout {
+  id?: string;
+  path: string;
+  branch?: string;
+}
+
 // What a running child is doing, last event wins. It lives only in this
 // process's memory: nothing appends it to the session or sends it as a message,
 // and the model sees it only in a list_agents result.

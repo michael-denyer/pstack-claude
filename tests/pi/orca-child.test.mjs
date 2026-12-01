@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
 import { envScript } from "../../plugins/pstack/pi/hc-child.ts";
 import { OrcaChild, orcaSession, SETTLE_POLL_MS, settledRun } from "../../plugins/pstack/pi/orca-child.ts";
-import { alive, readEntries, waitFor, withEnv } from "./harness.mjs";
+import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
 
 const FAKE_ORCA = fileURLToPath(new URL("./fake-orca.mjs", import.meta.url));
 const FAKE_PI = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
@@ -37,12 +37,13 @@ const kill = (pid) => {
 };
 const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
 
-function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work" } = {}) {
+function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", create, repo = false } = {}) {
   const root = scratchDir();
   const cwd = join(root, cwdName);
   const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
   mkdirSync(cwd);
   mkdirSync(identity.sessionDir);
+  if (repo) gitRepo(cwd);
   writeFileSync(join(root, "script.json"), JSON.stringify({ pollMs: SETTLE_POLL_MS, ...script }));
   process.env.FAKE_ORCA_DIR = root;
   const started = [];
@@ -50,7 +51,7 @@ function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, c
     command,
     ["--session-id", identity.sessionId, "--session-dir", identity.sessionDir, ...args],
     {
-      session: { cli: FAKE_ORCA, workspace: "repo-1::/work/tree" },
+      session: { cli: FAKE_ORCA, worktree: { id: "repo-1::/work/tree" } },
       title: "--a title",
       cwd,
       env,
@@ -58,6 +59,7 @@ function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, c
       graceMs: GRACE,
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
+      create,
     },
     prompt,
   );
@@ -161,6 +163,30 @@ describe("OrcaChild", () => {
     expect(run.calls("send")).toEqual([]);
   });
 
+  test("a worktree create that Orca never answers fails the run once the call gives up after 60 s, and no tab opens", async () => {
+    const checkouts = [];
+    const run = launch("x", { repo: true, script: { delay: { "worktree create": 120_000 } }, create: { name: "agent-a1", onWorktree: (checkout) => checkouts.push(checkout) } });
+    const exit = await Promise.race([run.child.exited, Bun.sleep(65_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: false, errorMessage: "orca worktree create did not answer within 60 s" });
+    expect(checkouts).toEqual([]);
+    expect(run.calls("create").map((argv) => argv[0])).toEqual(["worktree"]);
+    expect(run.leftovers()).toEqual([]);
+  }, 70_000);
+
+  test("end while git reads the parent's HEAD makes no workspace and opens no tab", async () => {
+    const bin = scratchDir();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\n[ "$1" = rev-parse ] && sleep 2\nexec ${Bun.which("git")} "$@"\n`, { mode: 0o755 });
+    const checkouts = [];
+    const run = await withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => launch("x", { repo: true, create: { name: "agent-a1", onWorktree: (checkout) => checkouts.push(checkout) } }));
+    run.child.end(GRACE);
+    const exit = await run.child.exited;
+    expect(exit).toMatchObject({ settled: false, errorMessage: "stopped before its tab opened" });
+    expect(run.calls("create")).toEqual([]);
+    expect(checkouts).toEqual([]);
+    expect(run.started).toEqual([]);
+    expect(run.leftovers()).toEqual([]);
+  }, 15_000);
+
   test("end while terminal create hangs returns once the call gives up after 10 s, and no tab runs pi", async () => {
     const run = launch("x", { script: { delay: { "terminal create": 60_000 } } });
     await waitFor(() => run.calls("create").length === 1);
@@ -203,6 +229,18 @@ describe("OrcaChild", () => {
     expect(await run.child.steer("more")).toEqual({ response: undefined, taken: false });
     writeFileSync(sessionFile(run.identity), `${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" } })}\n`, { flag: "a" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "done" });
+  });
+
+  test("a steer during end is not taken, even one Orca accepts after end, since pi is stopped before it reads it", async () => {
+    const run = launch("start", { script: { hang: true, slow: { "terminal send": 1000 } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    const inFlight = run.child.steer("first");
+    await waitFor(() => run.calls("send").length === 1);
+    run.child.end(GRACE);
+    expect(await run.child.steer("second")).toEqual({ response: undefined, taken: false });
+    expect(await inFlight).toEqual({ response: undefined, taken: false });
+    expect(run.calls("send")).toHaveLength(1);
+    expect((await run.child.exited).settled).toBe(false);
   });
 
   test("end during a run kills pi and the command it runs, and closes the tab", async () => {
@@ -301,29 +339,40 @@ test("the settle rule: every user message is in and the last message is an assis
   expect(settledRun([message("user"), failed, { type: "context_edit", id: "c1", targetId: "e1", replacement: null }], 0)).toBeUndefined();
 });
 
-test("an Orca session needs the terminal handle, the CLI wrapper, and the workspace", () => {
+test("an Orca session needs the terminal handle, or ORCA_STRUCTURED_SESSION, and the CLI wrapper", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca", ORCA_WORKTREE_ID: "r::/p" };
-  expect(orcaSession(env, "linux")).toEqual({ cli: "/data/cli/bin/orca", workspace: "r::/p" });
-  for (const name of Object.keys(env)) expect(orcaSession({ ...env, [name]: undefined }, "linux")).toBeUndefined();
+  expect(orcaSession("/p", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: { id: "r::/p" } });
+  for (const name of ["ORCA_TERMINAL_HANDLE", "ORCA_CLI_COMMAND"]) expect(orcaSession("/p", { ...env, [name]: undefined }, "linux")).toBeUndefined();
 });
 
 test("without ORCA_CLI_COMMAND only macOS falls back to orca on PATH, as Orca's macOS app sets none", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_WORKTREE_ID: "r::/p" };
-  expect(orcaSession(env, "darwin")).toEqual({ cli: "orca", workspace: "r::/p" });
-  expect(orcaSession(env, "linux")).toBeUndefined();
-  expect(orcaSession(env, "win32")).toBeUndefined();
+  expect(orcaSession("/p", env, "darwin")).toEqual({ cli: "orca", worktree: { id: "r::/p" } });
+  expect(orcaSession("/p", env, "linux")).toBeUndefined();
+  expect(orcaSession("/p", env, "win32")).toBeUndefined();
 });
 
 test("Windows has no Orca session even with ORCA_CLI_COMMAND set, since the tab's launch script needs sh", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "C:\\Orca\\bin\\orca.cmd", ORCA_WORKTREE_ID: "r::/p" };
-  expect(orcaSession(env, "win32")).toBeUndefined();
-  expect(orcaSession(env, "linux")).toEqual({ cli: "C:\\Orca\\bin\\orca.cmd", workspace: "r::/p" });
+  expect(orcaSession("/p", env, "win32")).toBeUndefined();
+  expect(orcaSession("/p", env, "linux")).toEqual({ cli: "C:\\Orca\\bin\\orca.cmd", worktree: { id: "r::/p" } });
 });
 
-test("without ORCA_WORKTREE_ID the workspace is ORCA_WORKSPACE_ID, which Orca sets on every tab", () => {
+test("without ORCA_WORKTREE_ID the worktree is ORCA_WORKSPACE_ID", () => {
   const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca", ORCA_WORKSPACE_ID: "r::/w" };
-  expect(orcaSession(env, "linux")).toEqual({ cli: "/data/cli/bin/orca", workspace: "r::/w" });
-  expect(orcaSession({ ...env, ORCA_WORKTREE_ID: "r::/p" }, "linux")).toEqual({ cli: "/data/cli/bin/orca", workspace: "r::/p" });
+  expect(orcaSession("/p", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: { id: "r::/w" } });
+  expect(orcaSession("/p", { ...env, ORCA_WORKTREE_ID: "r::/p" }, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: { id: "r::/p" } });
+});
+
+test("a structured worker, which Orca gives no workspace id, opens tabs in the worktree at the directory it is given", () => {
+  const env = { ORCA_TERMINAL_HANDLE: "term_1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
+  expect(orcaSession("/work/tree", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: { path: "/work/tree" } });
+});
+
+test("a Pi in Orca's chat panel, which has ORCA_STRUCTURED_SESSION and no terminal handle, opens tabs in the worktree at the directory it is given", () => {
+  const env = { ORCA_STRUCTURED_SESSION: "1", ORCA_CLI_COMMAND: "/data/cli/bin/orca" };
+  expect(orcaSession("/work/tree", env, "linux")).toEqual({ cli: "/data/cli/bin/orca", worktree: { path: "/work/tree" } });
+  expect(orcaSession("/work/tree", { ...env, ORCA_STRUCTURED_SESSION: "" }, "linux")).toBeUndefined();
 });
 
 test("the env file leaves out the variables sh holds read-only, so sourcing it never stops the launch", () => {

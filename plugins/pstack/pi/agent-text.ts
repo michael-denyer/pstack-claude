@@ -25,6 +25,12 @@ function header({ agent, ...record }: EndedRecord, transcript: string | undefine
     const state = record.worktreeKept === false ? "no changes; removed" : `branch ${agent.worktree.branch}`;
     lines.push(`worktree: ${agent.worktree.path} (${state})`);
   }
+  if (agent.hostWorktree?.path) {
+    const branch = agent.hostWorktree.branch ? `branch ${agent.hostWorktree.branch}; ` : "";
+    // Not "orca worktree ...": on Linux a bare orca is the screen reader.
+    const removal = agent.host === "t3" ? "T3 Code's cleanup settings decide when it is removed" : "Orca keeps it until you remove the workspace, e.g. with the Orca CLI's worktree rm";
+    lines.push(`worktree: ${agent.hostWorktree.path} (${branch}${removal})`);
+  }
   if (transcript) lines.push(`transcript: ${transcript}`);
   return lines.join("\n");
 }
@@ -54,7 +60,8 @@ export function listing(records: AgentRecord[], { transcriptOf, activityOf }: Lo
     pid: r.pid,
     startedAt: agent.startedAt,
     endedAt: r.status === "running" ? undefined : r.endedAt,
-    worktree: agent.worktree?.path,
+    worktree: agent.worktree?.path ?? agent.hostWorktree?.path,
+    branch: agent.worktree?.branch ?? agent.hostWorktree?.branch,
     sessionFile: transcriptOf(agent),
     activity: r.status === "running" ? activityOf(agent) : undefined,
   }));

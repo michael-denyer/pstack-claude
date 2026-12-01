@@ -1,8 +1,17 @@
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const installerRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const entryExists = (path) => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // The tarball carries installer/plugin; a repo checkout or the tag tarball
 // carries plugins/pstack beside installer/.
@@ -32,10 +41,10 @@ export function stagePlugin(source, dest, { exclude = [] } = {}) {
   rmSync(fresh, { recursive: true, force: true });
   try {
     cpSync(source, fresh, { recursive: true, filter: withoutNodeModules(source, exclude) });
-    if (existsSync(dest)) renameSync(dest, old);
+    if (entryExists(dest)) renameSync(dest, old);
     renameSync(fresh, dest);
   } catch (error) {
-    if (!existsSync(dest) && existsSync(old)) renameSync(old, dest);
+    if (!entryExists(dest) && entryExists(old)) renameSync(old, dest);
     throw error;
   } finally {
     rmSync(fresh, { recursive: true, force: true });

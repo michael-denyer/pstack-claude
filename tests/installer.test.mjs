@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -330,6 +331,26 @@ describe("open-pstack CLI", () => {
     expect(r.code).toBe(2);
     expect(r.err).toContain("--only needs a comma list of ids");
     expect(s.calls()).toEqual([]);
+  });
+
+  run("a comma-only or whitespace --only value exits 2", () => {
+    for (const value of [",,,", "   "]) {
+      const s = sandbox();
+      const r = s.open("--only", value);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("--only needs a comma list of ids");
+      expect(s.calls()).toEqual([]);
+    }
+  });
+
+  run("staging replaces a broken symlink at the destination", () => {
+    const s = sandbox();
+    mkdirSync(dirname(s.staged), { recursive: true });
+    symlinkSync(join(s.root, "missing-target"), s.staged);
+    const r = s.open("--only", "skills");
+    expect(r.code).toBe(0);
+    expect(existsSync(join(s.staged, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
+    expect(readdirSync(dirname(s.staged))).toEqual(["pstack"]);
   });
 
   run("a staging failure exits 1 and leaves no partial copy", () => {

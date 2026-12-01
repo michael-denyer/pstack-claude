@@ -115,13 +115,14 @@ export function parseSheet(text: string): Sheet {
 // A directory's git root does not change within a process, so it is asked once;
 // the sheet itself is read again on every call.
 const gitRoots = new Map<string, string>();
-function projectRoot(cwd: string): string {
+export function projectRoot(cwd: string): string {
   const cached = gitRoots.get(cwd);
   if (cached !== undefined) return cached;
   let root = cwd;
   try {
-    root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
+    root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT") return cwd;
     // The directory itself is the root, as in the session hook.
   }
   gitRoots.set(cwd, root);

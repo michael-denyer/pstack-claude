@@ -9,7 +9,7 @@ import {
 import { dirname, join } from "node:path";
 
 import { which } from "./detect.mjs";
-import { withoutNodeModules } from "./bundle.mjs";
+import { stagePlugin, withoutNodeModules } from "./bundle.mjs";
 
 export function describeStep(step) {
   switch (step.kind) {
@@ -17,6 +17,8 @@ export function describeStep(step) {
       return `run: ${step.argv.join(" ")}`;
     case "copy":
       return `copy: ${step.from} -> ${step.to}`;
+    case "stage":
+      return `stage: ${step.from} -> ${step.to}${step.exclude?.length ? ` (without ${step.exclude.join(", ")})` : ""}`;
     case "link-skills":
       return `link each skill under ${step.from} into ${step.to}`;
     case "manual":
@@ -68,6 +70,10 @@ const EXECUTORS = {
     }
     mkdirSync(dirname(step.to), { recursive: true });
     cpSync(step.from, step.to, { recursive: true, filter: withoutNodeModules(step.from) });
+    return { ok: true };
+  },
+  stage: (step) => {
+    stagePlugin(step.from, step.to, { exclude: step.exclude });
     return { ok: true };
   },
   "link-skills": (step, ctx) => {

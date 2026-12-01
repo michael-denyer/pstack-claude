@@ -1,6 +1,6 @@
 # Antigravity tool mapping for pstack
 
-The Antigravity CLI (`agy`) loads the native pstack plugin manifest, the skills, the four plugin subagents, and the `SessionStart` hook. Resolve each Claude Code tool, model, and path a pstack skill names here.
+The Antigravity CLI (`agy`) loads the native pstack plugin manifest, the skills, and the `SessionStart` hook. Resolve each Claude Code tool, model, and path a pstack skill names here.
 
 ## Tool actions
 
@@ -28,11 +28,12 @@ The Antigravity CLI (`agy`) loads the native pstack plugin manifest, the skills,
 
 poteto-mode's Subagents section sets Claude-specific defaults (`subagent_type: "pstack:poteto-agent"`, `run_in_background: true`). On Antigravity:
 
-- The plugin's four agent files (`pstack:poteto-agent` or `poteto-agent`, `pstack:comment-sicko` or `comment-sicko`, `pstack:thermo-nuclear-review-subagent` or `thermo-nuclear-review-subagent`, and `pstack:thermo-nuclear-code-quality-review-subagent` or `thermo-nuclear-code-quality-review-subagent`) register in `<subagents>` without a `tools:` frontmatter list, so Antigravity loads them as read-only without `write_file`, `edit_file`, `run_command`, or MCP tools.
-- `pstack:poteto-agent` and `general-purpose` map to `TypeName: "self"` when the subagent writes files, runs commands, or uses MCP tools. Use `TypeName: "poteto-agent"` or `TypeName: "research"` only for read-only work that needs no shell or MCP access.
-- Give each `poteto-mode` delegate the installed path to `poteto-mode/SKILL.md` from the `<skills>` catalog. Expand `~` to the user's home directory and tell the subagent in `Prompt` to read the entire file with `read_file`, including the model and reasoning effort sections at the end.
+- Antigravity bills custom and plugin agents at 4x the standard Gemini quota rate, as reported in [antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890), while the default agent and the built-in `self` and `research` subagents run at the standard rate. The Antigravity install omits the plugin's agent definitions. Even if an older install still lists them in `<subagents>`, never pass `poteto-agent`, `comment-sicko`, `thermo-nuclear-review-subagent`, `thermo-nuclear-code-quality-review-subagent`, or their `pstack:` forms as `TypeName` or `--agent`.
+- `pstack:poteto-agent` and `general-purpose` map to `TypeName: "self"` when the subagent writes files, runs commands, or uses MCP tools, and to `TypeName: "research"` for read-only work that needs no shell, network, or MCP access. Give each `poteto-mode` delegate the installed path to `poteto-mode/SKILL.md` from `<skills>` with `~` expanded, and tell it in `Prompt` to read the entire file with `read_file` first, including the Models and Reasoning effort sections at the end.
+- `pstack:comment-sicko`, which the **no-comments** skill spawns on Claude Code, maps to `TypeName: "self"` because it edits files to delete comments and may run commands or web searches to verify external rules. Resolve `poteto-mode/references/agents/comment-sicko.md` from `poteto-mode`'s path in `<skills>` with `~` expanded, and tell the subagent in `Prompt` to read that file in full with `read_file` first.
+- `pstack:thermo-nuclear-review-subagent` and `pstack:thermo-nuclear-code-quality-review-subagent`, which the **thermos** skill spawns on Claude Code, map to two `TypeName: "research"` calls. When a reviewer needs `gh` or shell access to read pull request discussion, use `TypeName: "self"` and tell it in `Prompt` not to write files. Give each subagent the installed path to `thermo-nuclear-review/SKILL.md` or `thermo-nuclear-code-quality-review/SKILL.md` from `<skills>` with `~` expanded, and tell it in `Prompt` to read that skill in full with `read_file` first and review only the diff and file excerpts in `Prompt`.
 - `invoke_subagent` always runs asynchronously in the background, so `run_in_background: true` needs no extra flag.
-- `readonly: true` (reviewers, explorers, critics) maps to `TypeName: "research"` or one of the read-only plugin agent types when no shell, MCP, or write tools are needed. When a read-only subagent needs `run_command` or MCP tools, use `TypeName: "self"` and tell it in `Prompt` not to write files.
+- `readonly: true` (reviewers, explorers, critics) maps to `TypeName: "research"` when no shell, network, MCP, or write tools are needed. When a read-only subagent needs `run_command`, network access, or MCP tools, use `TypeName: "self"` and tell it in `Prompt` not to write files.
 - `isolation: "worktree"` maps to `Workspace: "share"` (creates a shared git worktree-style workspace) or `Workspace: "branch"` on `invoke_subagent`, or a manual `git worktree add` path named in `Prompt`.
 - Keep the rest of the policy unchanged. Pass file pointers not inlined context, and review every subagent's diff yourself.
 
@@ -76,8 +77,8 @@ Most skills need only the tables above. These need one more mapping:
 | `architect` | A large or contested design goes through the **arena** skill: one `invoke_subagent` call per runner, each with a `Model` from the sheet's `arena runners` line. |
 | `how` | The one read-only subagent maps to `invoke_subagent`. |
 | `arena` | The parallel candidates and the cross-judge map to `invoke_subagent` calls with the sheet's panel lines. |
-| `no-comments` | Dispatch `comment-sicko` via `invoke_subagent` with `TypeName: "comment-sicko"`. |
-| `thermos` | Dispatch both review subagents via `invoke_subagent` with `TypeName: "thermo-nuclear-review-subagent"` and `"thermo-nuclear-code-quality-review-subagent"`, with the full diff and file excerpts in `Prompt`, since both types are read-only. |
+| `no-comments` | Dispatch via `invoke_subagent` with `TypeName: "self"` and tell it in `Prompt` to read `poteto-mode/references/agents/comment-sicko.md` in full with `read_file` first, as Subagent policy describes. |
+| `thermos` | Dispatch two `invoke_subagent` calls with `TypeName: "research"`, telling each in `Prompt` to read `thermo-nuclear-review/SKILL.md` or `thermo-nuclear-code-quality-review/SKILL.md` in full with `read_file` first and review only the diff and file excerpts in `Prompt`. When a reviewer needs `gh` or shell access, use `TypeName: "self"` and tell it in `Prompt` not to write files. |
 | `swarm` | Each worker is an `invoke_subagent` call; use `Workspace: "share"` or `git worktree add` for writing workers. |
 | `teach` | Running `how` and `why` in parallel maps to two `invoke_subagent` calls in one response; image generation uses `image-generator` via `invoke_subagent`. |
 | `why` | List MCP servers from the tools Antigravity exposes to the session, not from Claude Code's MCP files. |

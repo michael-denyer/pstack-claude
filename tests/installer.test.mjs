@@ -26,6 +26,7 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const cli = join(repoRoot, "installer/bin/open-pstack.mjs");
 const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
 const PLUGIN_DIR = "<pluginDir>";
+const AGY_PLUGIN_DIR = `${PLUGIN_DIR}-agy`;
 
 // README -> argv lists -----------------------------------------------------
 
@@ -36,7 +37,11 @@ function tokenize(line) {
   return out;
 }
 
-const isPluginPath = (t) => t === "./plugins/pstack" || t === "$PWD/plugins/pstack";
+const mapPluginPath = (t) => {
+  if (t === "./plugins/pstack" || t === "$PWD/plugins/pstack") return PLUGIN_DIR;
+  if (t === "$stage/pstack") return AGY_PLUGIN_DIR;
+  return t;
+};
 
 // Fenced commands under each harness's <details> in the README Install section.
 function readmeCommands() {
@@ -65,7 +70,7 @@ describe("registry matches the README recipes", () => {
       const readmeArgv = sections[harness.name]
         .map((line) => tokenize(line.replace(/^\/plugin /, "claude plugin ")))
         .filter(([bin, , sub]) => bin === harness.bin && !["check", "update"].includes(sub))
-        .map((argv) => argv.map((t) => (isPluginPath(t) ? PLUGIN_DIR : t)));
+        .map((argv) => argv.map(mapPluginPath));
       const registryArgv = harness
         .steps(ctx)
         .filter((s) => s.kind === "run")
@@ -74,6 +79,19 @@ describe("registry matches the README recipes", () => {
       expect(registryArgv).toEqual(readmeArgv);
     });
   }
+
+  test("agy stages a copy without agents before installing, matching the README", () => {
+    const agy = HARNESSES.find((h) => h.id === "agy");
+    expect(agy.steps(ctx)).toEqual([
+      { kind: "stage", from: PLUGIN_DIR, to: AGY_PLUGIN_DIR, exclude: ["agents"] },
+      { kind: "run", argv: ["agy", "plugin", "install", AGY_PLUGIN_DIR] },
+    ]);
+    const agyLines = sections["Antigravity (agy)"];
+    const rmIdx = agyLines.indexOf('rm -rf "$stage/pstack/agents"');
+    const installIdx = agyLines.indexOf('agy plugin install "$stage/pstack"');
+    expect(rmIdx).toBeGreaterThan(-1);
+    expect(installIdx).toBeGreaterThan(rmIdx);
+  });
 
   test("kimi prints the README in-session commands", () => {
     const kimi = HARNESSES.find((h) => h.id === "kimi");
@@ -214,11 +232,19 @@ describe("open-pstack CLI", () => {
       `grok plugin install ${s.staged} --trust`,
       "grok plugin enable pstack",
       `opencode plugin add github:${repo}#main`,
-      `agy plugin install ${s.staged}`,
+      `agy plugin install ${s.staged}-agy`,
     ]);
     expect(r.out).toContain("kimi");
     expect(existsSync(join(s.staged, ".claude-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.staged, "agents", "poteto-agent.md"))).toBe(true);
     expect(existsSync(join(s.minimax, "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.minimax, "plugins", "pstack", "agents", "poteto-agent.md"))).toBe(true);
+    expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
+    expect(existsSync(join(`${s.staged}-agy`, ".antigravity-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);
+    expect(
+      existsSync(join(`${s.staged}-agy`, "skills", "principle-laziness-protocol", "agents", "openai.yaml")),
+    ).toBe(true);
     expect(existsSync(join(s.home, ".agents"))).toBe(false);
   });
 
@@ -247,14 +273,15 @@ describe("open-pstack CLI", () => {
 
   run("a rerun converges to the same state", () => {
     const s = sandbox();
-    const everything = ["--only", "claude,muse,minimax,skills"];
+    const everything = ["--only", "claude,muse,minimax,agy,skills"];
     s.open(...everything);
     const before = readdirSync(join(s.home, ".agents", "skills")).sort();
     const r = s.open(...everything);
     expect(r.code).toBe(0);
     expect(r.err).toBe("");
     expect(readdirSync(join(s.home, ".agents", "skills")).sort()).toEqual(before);
-    expect(readdirSync(join(s.xdg, "open-pstack"))).toEqual(["pstack"]);
+    expect(readdirSync(join(s.xdg, "open-pstack")).sort()).toEqual(["pstack", "pstack-agy"]);
+    expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
     expect(existsSync(join(s.staged, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
     expect(r.out).toMatch(/minimax\s+skipped/);
     expect(r.out).toMatch(/skills\s+skipped/);

@@ -75,8 +75,43 @@ describe("agy-tools.md task tracking", () => {
 });
 
 describe("agy-tools.md Subagent policy", () => {
-  test("routes writing subagents to TypeName self, since the plugin's agent files load read-only", () => {
-    const lines = mapping.split("\n");
-    expect(lines.slice(...section("Subagent policy")(lines)).join("\n")).toContain('`TypeName: "self"`');
+  const lines = mapping.split("\n");
+  const policy = lines.slice(...section("Subagent policy")(lines)).join("\n");
+  const notes = lines.slice(...section("Per-skill notes")(lines));
+  const noteRow = (skill) => notes.find((line) => line.startsWith(`| \`${skill}\` |`));
+
+  test("does not claim Antigravity loads the four plugin subagents", () => {
+    expect(mapping).not.toContain("the four plugin subagents");
+  });
+
+  test("routes every TypeName in agy-tools.md to built-in self or research", () => {
+    expect(new Set([...mapping.matchAll(/TypeName:\s*"([^"]+)"/g)].map(([, name]) => name))).toEqual(
+      new Set(["self", "research"]),
+    );
+    expect(mapping).not.toMatch(/TypeName[^|\n]*"(?:pstack:)?(?:poteto-agent|comment-sicko|thermo-nuclear-[^"]+)"/);
+  });
+
+  test("maps each pstack subagent role to its portable skill or agent reference", () => {
+    expect(policy).toContain("`pstack:poteto-agent`");
+    expect(policy).toContain("`pstack:comment-sicko`");
+    expect(policy).toContain("`poteto-mode/references/agents/comment-sicko.md`");
+    expect(policy).toContain("`pstack:thermo-nuclear-review-subagent`");
+    expect(policy).toContain("`thermo-nuclear-review/SKILL.md`");
+    expect(policy).toContain("`pstack:thermo-nuclear-code-quality-review-subagent`");
+    expect(policy).toContain("`thermo-nuclear-code-quality-review/SKILL.md`");
+  });
+
+  test("routes no-comments and thermos per-skill notes through built-in self and research", () => {
+    const noComments = noteRow("no-comments");
+    expect(noComments).toContain('`TypeName: "self"`');
+    expect(noComments).toContain("`poteto-mode/references/agents/comment-sicko.md`");
+    expect(noComments).not.toContain('"comment-sicko"');
+
+    const thermos = noteRow("thermos");
+    expect(thermos).toContain('`TypeName: "research"`');
+    expect(thermos).toContain("`thermo-nuclear-review/SKILL.md`");
+    expect(thermos).toContain("`thermo-nuclear-code-quality-review/SKILL.md`");
+    expect(thermos).not.toContain('"thermo-nuclear-review-subagent"');
+    expect(thermos).not.toContain('"thermo-nuclear-code-quality-review-subagent"');
   });
 });

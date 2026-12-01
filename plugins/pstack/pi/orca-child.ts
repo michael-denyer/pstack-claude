@@ -160,6 +160,7 @@ export class OrcaChild {
     const args = ["worktree", "create", `--name=${name}`, `--parent-worktree=${selector(session.worktree)}`, `--base-branch=${head}`];
     // A create whose reply was lost may still have made the workspace.
     const made = await this.orca(worktreeResult, ["worktree", "show", `--worktree=name:${name}`], { cwd }).catch(() => undefined);
+    if (!made && this.ending) throw new Error("stopped before its tab opened");
     const { id, path, branch } = (made ?? (await this.orca(worktreeResult, args, { cwd, timeout: CREATE_TIMEOUT_MS }))).result.worktree;
     onWorktree({ id, path, branch: branch.replace(/^refs\/heads\//, "") });
     if (this.ending) throw new Error("stopped before its tab opened");

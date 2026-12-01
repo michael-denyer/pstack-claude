@@ -554,6 +554,26 @@ describe("pi agent host: orca", () => {
     expect(tabs(w)[0].cwd).toBe(workspaceOf(w, id));
   }, 15_000);
 
+  test("a worktree agent whose worktree create made the workspace but lost its reply resumes in that workspace, with no second create", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    gitRepo(w.cwd);
+    script(w, { lost: ["worktree create"] });
+    const failed = await withEnv(inOrca(w), () => pi.call("agent", { description: "own tree", prompt: "x", isolation: "worktree" }, ctx));
+    expect(failed.details.status).toBe("failed");
+    const { id } = pi.entries[0].data.agent;
+    const path = workspaceOf(w, id);
+    expect(existsSync(path)).toBe(true);
+    expect(pi.entries.at(-1).data.agent.hostWorktree).toEqual({});
+    script(w, {});
+    await withEnv(inOrca(w), async () => {
+      await pi.call("send_message", { to: id, message: "again" }, ctx);
+      await waitFor(() => pi.entries.at(-1).data.status === "completed");
+    });
+    expect(callsOf(w, "worktree create")).toHaveLength(1);
+    expect(tabs(w).map((tab) => tab.cwd)).toEqual([path]);
+    expect(pi.entries.at(-1).data.agent).toMatchObject({ cwd: path, hostWorktree: { id: `repo-1::${path}`, path, branch: `agent-${id}` } });
+  }, 15_000);
+
   test("a worktree agent in a directory that is no git repository fails with git's error, and Orca is not asked for a workspace", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
     const failed = await withEnv({ ...inOrca(w), LC_ALL: "C" }, () => pi.call("agent", { description: "no git", prompt: "x", isolation: "worktree" }, ctx));

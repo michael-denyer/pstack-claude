@@ -165,6 +165,31 @@ describe("T3Child", () => {
     }
   });
 
+  test("a stopped worktree run waits at most 1 s for the thread's checkout, not the grace", async () => {
+    for (const [t3_thread_read, expected] of [[() => reply({ thread: { worktreePath: "/t3/worktrees/repo/w", branch: "t3/w" } }), [{ path: "/t3/worktrees/repo/w", branch: "t3/w" }]], [() => new Promise(() => {}), []]]) {
+      let cancelled;
+      const cancel = new Promise((resolve) => (cancelled = resolve));
+      const { session } = fakeT3({
+        orchestrator_capabilities: capabilities,
+        delegate_task: () => reply(delegated),
+        t3_thread_wait: async () => (await cancel, reply({ timedOut: false })),
+        task_cancel: () => (cancelled(), reply({ taskId: "task-1", status: "cancel_requested" })),
+        task_status: () => reply({ status: "interrupted", summary: null }),
+        t3_thread_read,
+      });
+      const checkouts = [];
+      let started;
+      const child = new T3Child(session, { title: "probe", onWorktree: (checkout) => checkouts.push(checkout), graceMs: 5000, onStart: (task) => (started = task) }, "do it");
+      await waitFor(() => started !== undefined);
+      const at = Date.now();
+      child.end(5000);
+      expect((await child.exited).settled).toBe(false);
+      expect(Date.now() - at).toBeLessThan(2500);
+      expect(checkouts).toEqual(expected);
+      server.stop(true);
+    }
+  });
+
   test("a steer that T3 Code refuses is not taken, and end cancels the task", async () => {
     let finish;
     const done = new Promise((resolve) => (finish = resolve));
@@ -668,6 +693,22 @@ describe("the pi agent host: t3 sheet line", () => {
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
     expect(existsSync(join(w.cwd, ".claude"))).toBe(false);
     expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: checkout.worktreePath, branch: checkout.branch });
+  });
+
+  test("a worktree agent whose thread T3 Code reports no checkout for, as a T3 Code without isolation does, or whose thread cannot be read, says so in its result", async () => {
+    const reads = [() => reply({ thread: { worktreePath: null, branch: null } }), () => failure("Thread not found.")];
+    fakeT3({ ...completing(), t3_thread_read: () => reads.shift()() });
+    const { pi, ctx } = setup(t3Sheet);
+    const plain = await pi.call("agent", { description: "plain", prompt: "x" }, ctx);
+    expect(resultText(plain)).not.toContain("worktree:");
+    for (const description of ["no checkout", "unread"]) {
+      const result = await pi.call("agent", { description, prompt: "x", isolation: "worktree" }, ctx);
+      expect(result.details.status).toBe("completed");
+      expect(resultText(result)).toContain(`worktree: not reported (isolation "worktree" was asked for, but T3 Code did not report a checkout for the agent's thread, so the agent may have run in the session thread's folder)`);
+      expect(pi.entries.at(-1).data.agent.hostWorktree).toEqual({});
+    }
+    expect(reads).toEqual([]);
+    expect((await listAgents(pi, ctx)).map((agent) => agent.worktree)).toEqual([undefined, undefined, undefined]);
   });
 
   test("a worktree agent's resume goes to its thread, which keeps its checkout", async () => {

@@ -187,6 +187,17 @@ describe("OrcaChild", () => {
     expect(run.leftovers()).toEqual([]);
   }, 15_000);
 
+  test("end while Orca looks the workspace up by name makes no workspace and opens no tab", async () => {
+    const checkouts = [];
+    const run = launch("x", { repo: true, script: { delay: { "worktree show": 1000 } }, create: { name: "agent-a1", onWorktree: (checkout) => checkouts.push(checkout) } });
+    await waitFor(() => run.calls("show").length === 1);
+    run.child.end(GRACE);
+    expect(await run.child.exited).toMatchObject({ settled: false, errorMessage: "stopped before its tab opened" });
+    expect(run.calls("create")).toEqual([]);
+    expect(checkouts).toEqual([]);
+    expect(run.leftovers()).toEqual([]);
+  }, 15_000);
+
   test("end while terminal create hangs returns once the call gives up after 10 s, and no tab runs pi", async () => {
     const run = launch("x", { script: { delay: { "terminal create": 60_000 } } });
     await waitFor(() => run.calls("create").length === 1);

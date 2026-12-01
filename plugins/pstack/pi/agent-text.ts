@@ -30,6 +30,8 @@ function header({ agent, ...record }: EndedRecord, transcript: string | undefine
     // Not "orca worktree ...": on Linux a bare orca is the screen reader.
     const removal = agent.host === "t3" ? "T3 Code's cleanup settings decide when it is removed" : "Orca keeps it until you remove the workspace, e.g. with the Orca CLI's worktree rm";
     lines.push(`worktree: ${agent.hostWorktree.path} (${branch}${removal})`);
+  } else if (agent.hostWorktree && agent.t3ThreadId) {
+    lines.push(`worktree: not reported (isolation "worktree" was asked for, but T3 Code did not report a checkout for the agent's thread, so the agent may have run in the session thread's folder)`);
   }
   if (transcript) lines.push(`transcript: ${transcript}`);
   return lines.join("\n");

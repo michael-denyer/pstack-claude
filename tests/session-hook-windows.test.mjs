@@ -66,6 +66,46 @@ function runHook({ sheet, codexHome, homeSheet, context = mandate, host = "cmd",
 // instead of skipping every test.
 const required = process.env.PSTACK_REQUIRE_WINDOWS_HOOK === "1";
 
+describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity SessionStart hook", () => {
+  test.each([
+    ["injects the mandate", undefined, undefined, false],
+    ["honors the environment opt-out", "off", undefined, true],
+    ["honors the sheet opt-out", undefined, Buffer.from("\ufeffsession hook: off\r\n", "utf16le"), true],
+  ])("%s with only Git cmd on PATH", (_, sessionHook, sheet, off) => {
+    const fixture = mkdtempSync(join(tmpdir(), "pstack windows agy "));
+    const gitCmd = join(process.env.ProgramFiles, "Git", "cmd");
+    const plugin = join(fixture, "plugin with spaces");
+    const home = join(fixture, "user profile");
+    const sheetDir = join(home, ".gemini", "config");
+    try {
+      cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
+      cpSync(join(pluginRoot, "skills", "setup-pstack", "scripts"), join(plugin, "skills", "setup-pstack", "scripts"), { recursive: true });
+      mkdirSync(sheetDir, { recursive: true });
+      if (sheet !== undefined) writeSheet(join(sheetDir, "pstack-models.md"), sheet);
+
+      const hooks = JSON.parse(readFileSync(join(pluginRoot, "hooks.json"), "utf8"));
+      const command = hooks["pstack-routing"].SessionStart[0].command;
+      const result = spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", command], {
+        cwd: plugin,
+        env: {
+          ...windowsHookEnv(fixture, home),
+          PATH: `${gitCmd};${join(process.env.SystemRoot, "System32")}`,
+          HOME: home,
+          PSTACK_SESSION_HOOK: sessionHook,
+        },
+        encoding: "utf8",
+        windowsVerbatimArguments: true,
+      });
+      if (result.error) throw result.error;
+      expect({ status: result.status, err: result.stderr }).toEqual({ status: 0, err: "" });
+      const text = readFileSync(join(plugin, "hooks/session-start-agy.md"), "utf8").trimEnd();
+      expect(JSON.parse(result.stdout)).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
   test("injects the shared context without a sheet or Bash", () => {
     expect(runHook()).toEqual({ status: 0, out: mandate, err: "" });

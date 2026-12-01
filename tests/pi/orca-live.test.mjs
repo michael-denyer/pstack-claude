@@ -416,6 +416,28 @@ suite("the orca host on a live Orca runtime", () => {
   );
 
   test(
+    "a worktree launch takes the workspace an earlier create made under its name, whose reply it never saw, and makes no second one",
+    async () => {
+      const name = `agent-live${randomUUID().slice(0, 8)}`;
+      const head = spawnSync("git", ["-C", work, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+      const made = orca("worktree", "create", `--name=${name}`, `--repo=path:${work}`, `--parent-worktree=id:${session.worktree.id}`, `--base-branch=${head}`).worktree;
+      let checkout;
+      try {
+        const { child } = launch("Run `pwd` with bash and reply with its output only.", { create: { name, onWorktree: (taken) => (checkout = taken) } });
+        const exit = await child.exited;
+        expect(checkout).toEqual({ id: made.id, path: made.path, branch: name });
+        expect(exit.settled).toBe(true);
+        expect(exit.finalText).toContain(made.path);
+        expect(orca("worktree", "list").worktrees.filter((w) => w.displayName === name).map((w) => w.id)).toEqual([made.id]);
+      } finally {
+        orca("terminal", "close", `--worktree=id:${made.id}`, "--all");
+        orca("worktree", "rm", `--worktree=id:${made.id}`, "--force");
+      }
+    },
+    5 * MINUTE,
+  );
+
+  test(
     "a pi that fails to start fails the run with its error",
     async () => {
       const { child } = launch("Reply with the word never.", { args: ["--model", "nope/no-such-model"] });

@@ -91,7 +91,9 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
         };
       }
       const onAbort = () => void runner.stop(started.agent.id);
-      signal?.addEventListener("abort", onAbort, { once: true });
+      // start can wait on Orca's worktree show, so the abort may already have fired.
+      if (signal?.aborted) onAbort();
+      else signal?.addEventListener("abort", onAbort, { once: true });
       const record = await runner.wait(started.agent.id).finally(() => signal?.removeEventListener("abort", onAbort));
       return {
         content: [{ type: "text", text: resultText(record, sessionFile(record.agent)) }],

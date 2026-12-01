@@ -7,6 +7,7 @@ import { alive, type ChildExit, type Fate, type HostCheckout } from "./child.ts"
 
 const PROTOCOL = "2025-06-18";
 const WAIT_MS = 30_000;
+const STOPPED_READ_MS = 1_000;
 const LOST_LAUNCH = "pstack: the Pi session that started this agent ended before T3 Code answered its launch, so the task is cancelled.";
 const LATE_STEER = "T3 Code put it in the agent's thread after pstack stopped following the agent's run, so pstack does not read the reply.";
 // T3 Code's terminal task statuses (OrchestratorMcpTerminalDelegatedTaskStatus).
@@ -142,15 +143,15 @@ export class T3Child {
   private async drive(launch: T3Launch, prompt: string): Promise<ChildExit> {
     const exit = await this.run(launch, prompt);
     if (!launch.onWorktree || this.threadId === undefined) return exit;
-    const checkout = await this.checkout(this.threadId, launch.graceMs);
+    const checkout = await this.checkout(this.threadId, this.ending ? STOPPED_READ_MS : launch.graceMs);
     if (checkout) launch.onWorktree(checkout);
     return exit;
   }
 
   // T3 Code may rename the branch after the first turn, so the thread is read after each run.
-  private async checkout(threadId: string, graceMs: number): Promise<HostCheckout | undefined> {
+  private async checkout(threadId: string, timeoutMs: number): Promise<HostCheckout | undefined> {
     try {
-      const { thread } = await this.mcp.call(threadRead, "t3_thread_read", { threadId, limit: 1, maxCharsPerItem: 1 }, AbortSignal.timeout(graceMs));
+      const { thread } = await this.mcp.call(threadRead, "t3_thread_read", { threadId, limit: 1, maxCharsPerItem: 1 }, AbortSignal.timeout(timeoutMs));
       return thread.worktreePath === null ? undefined : { path: thread.worktreePath, ...(thread.branch !== null && { branch: thread.branch }) };
     } catch {
       return undefined;

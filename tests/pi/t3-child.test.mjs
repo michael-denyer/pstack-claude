@@ -165,6 +165,31 @@ describe("T3Child", () => {
     }
   });
 
+  test("a stopped worktree run waits at most 1 s for the thread's checkout, not the grace", async () => {
+    for (const [t3_thread_read, expected] of [[() => reply({ thread: { worktreePath: "/t3/worktrees/repo/w", branch: "t3/w" } }), [{ path: "/t3/worktrees/repo/w", branch: "t3/w" }]], [() => new Promise(() => {}), []]]) {
+      let cancelled;
+      const cancel = new Promise((resolve) => (cancelled = resolve));
+      const { session } = fakeT3({
+        orchestrator_capabilities: capabilities,
+        delegate_task: () => reply(delegated),
+        t3_thread_wait: async () => (await cancel, reply({ timedOut: false })),
+        task_cancel: () => (cancelled(), reply({ taskId: "task-1", status: "cancel_requested" })),
+        task_status: () => reply({ status: "interrupted", summary: null }),
+        t3_thread_read,
+      });
+      const checkouts = [];
+      let started;
+      const child = new T3Child(session, { title: "probe", onWorktree: (checkout) => checkouts.push(checkout), graceMs: 5000, onStart: (task) => (started = task) }, "do it");
+      await waitFor(() => started !== undefined);
+      const at = Date.now();
+      child.end(5000);
+      expect((await child.exited).settled).toBe(false);
+      expect(Date.now() - at).toBeLessThan(2500);
+      expect(checkouts).toEqual(expected);
+      server.stop(true);
+    }
+  });
+
   test("a steer that T3 Code refuses is not taken, and end cancels the task", async () => {
     let finish;
     const done = new Promise((resolve) => (finish = resolve));

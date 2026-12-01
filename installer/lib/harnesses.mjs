@@ -6,6 +6,10 @@ const SKILLS_LABEL =
 
 const run = (...argv) => ({ kind: "run", argv });
 
+// One row per harness, copied from the README install recipes. `steps` is a
+// list of tagged steps: run (spawn the CLI), copy (a tree), stage (a fresh copy
+// without the top-level entries in exclude), link-skills (one symlink per
+// skill) or manual (in-session instructions, nothing to run).
 export const HARNESSES = [
   {
     id: "claude",

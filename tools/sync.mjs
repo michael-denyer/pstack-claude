@@ -590,18 +590,20 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 }
 
-// Calls body(clone, scratch) with a clone of upstream and a scratch directory
-// for its worktrees. The clone is the one PSTACK_UPSTREAM_CLONE names when it
-// is set, which this never fetches into, or else a fresh clone of `remote`.
-// GitHub rate-limits anonymous clones, so CI fetches upstream once,
-// authenticated, and names it here for every run.
+// Calls body(clone, scratch) with a clone of upstream in a scratch directory
+// that also holds its worktrees. When PSTACK_UPSTREAM_CLONE names an existing
+// clone, the scratch clone borrows that clone's objects and writes nothing to
+// it; otherwise it is a fresh clone of `remote`. GitHub rate-limits anonymous
+// clones, so CI fetches upstream once, authenticated, and names it here for
+// every run.
 function withUpstream(remote, body) {
   const shared = process.env.PSTACK_UPSTREAM_CLONE;
   const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
   try {
-    const clone = shared || join(scratch, "clone");
+    const clone = join(scratch, "clone");
     if (shared) {
       console.log(`reading ${remote} from the clone at ${shared} ...`);
+      git(["clone", "--shared", "--no-checkout", shared, clone]);
     } else {
       console.log(`cloning ${remote} ...`);
       git(["clone", "--filter=blob:none", remote, clone]);
@@ -609,8 +611,6 @@ function withUpstream(remote, body) {
     return body(clone, scratch);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
-    // Drops the worktree entries that removing scratch left in the clone.
-    if (shared) git(["-C", shared, "worktree", "prune"]);
   }
 }
 

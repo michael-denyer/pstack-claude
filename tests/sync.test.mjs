@@ -1673,7 +1673,7 @@ describe("sync CLI", () => {
     return { oldSha, newSha, scratch, run, runAt, pin, local, port, upstream };
   }
 
-  test("with PSTACK_UPSTREAM_CLONE, a dry run and --check-rules read that clone instead of cloning the remote", () => {
+  test("with PSTACK_UPSTREAM_CLONE, a dry run and --check-rules read that clone, and neither clone the remote nor change the clone", () => {
     const { port, scratch, oldSha, upstream } = cli({ oldText: "one\n", newText: "one\n", localText: "x\n" });
     const upstreamJson = join(port, "tools/upstream.json");
     writeFileSync(upstreamJson, JSON.stringify({ ...JSON.parse(readFileSync(upstreamJson, "utf8")), remote: join(port, "absent") }));
@@ -1686,6 +1686,13 @@ describe("sync CLI", () => {
         encoding: "utf8",
         env: { ...process.env, TMPDIR: scratch, PSTACK_UPSTREAM_CLONE: upstream },
       });
+    // A developer's clone may hold a worktree entry whose directory is gone,
+    // and a sparse checkout. The run must neither prune the one nor inherit the other.
+    const git = (...args) => execFileSync("git", ["-C", upstream, ...args], { encoding: "utf8", env: process.env });
+    git("worktree", "add", "--detach", join(port, "../moved"));
+    rmSync(join(port, "../moved"), { recursive: true, force: true });
+    git("sparse-checkout", "set", "--no-cone", "/README");
+    const worktrees = git("worktree", "list", "--porcelain");
 
     const dryRun = sync("kit", oldSha, "--dry-run");
     const rules = sync("--check-rules");
@@ -1697,8 +1704,7 @@ describe("sync CLI", () => {
     }
     expect(dryRun.stdout).toContain("dry run; unchanged: 1 files, excluded: 0\n");
     expect(rules.stdout).toContain("ok: each of the 1 substitution rules matches upstream at the pinned SHAs\n");
-    const worktrees = execFileSync("git", ["-C", upstream, "worktree", "list", "--porcelain"], { encoding: "utf8", env: process.env });
-    expect(worktrees.match(/^worktree /gm)).toHaveLength(1);
+    expect(git("worktree", "list", "--porcelain")).toBe(worktrees);
     expect(readdirSync(scratch).filter((name) => name.startsWith("pstack-"))).toEqual([]);
   });
 

@@ -109,8 +109,9 @@ jobs:
         with:
           persist-credentials: false
       # Fetched with the job's token, after the checkout above, which would
-      # clean it away. Full history holds every pinned SHA, and no blob filter,
-      # since a lazy blob fetch has no credentials once this step ends.
+      # clean it away. Full history holds every pinned SHA that an upstream
+      # branch or tag reaches. No blob filter, since a lazy blob fetch has no
+      # credentials once this step ends.
       - name: Fetch upstream
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

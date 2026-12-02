@@ -613,7 +613,7 @@ function withUpstream(remote, shas, body) {
           git(["-C", clone, "fetch", "--no-tags", remote, sha]);
         } catch {
           throw new Error(
-            `commit ${sha} is not in the clone at ${shared}, and ${remote} did not serve it; move the pin in tools/upstream.json to a commit upstream has`,
+            `commit ${sha} is not in the clone at ${shared}, and ${remote} did not serve it; set the pin in tools/upstream.json, or the target, to the full SHA of a commit upstream has`,
           );
         }
       }
@@ -652,7 +652,7 @@ function checkRules() {
   );
   const pins = Object.values(upstream.components).map((spec) => spec.sha);
   withUpstream(upstream.remote, pins, (clone, scratch) => {
-    const trees =Object.entries(upstream.components).map(([component, spec]) => {
+    const trees = Object.entries(upstream.components).map(([component, spec]) => {
       const dest = join(scratch, component);
       git(["-C", clone, "worktree", "add", "--detach", dest, spec.sha]);
       return { dir: join(dest, spec.upstreamPath), exclude: spec.exclude ?? [] };

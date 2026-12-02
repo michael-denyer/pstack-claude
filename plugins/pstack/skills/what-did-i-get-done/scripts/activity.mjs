@@ -40,7 +40,7 @@ async function main([first, last, zone = Intl.DateTimeFormat().resolvedOptions()
       if (author !== email) continue;
       const day = formatter.format(new Date(Number(seconds) * 1000));
       if (day < first || day > last) continue;
-      const entry = {sha, subject};
+      const entry = {sha, day, subject};
       const reverts = /^This reverts commit ([a-f\d]{40,64})\.?$/mi.exec(body);
       if (reverts) entry.reverts = reverts[1];
       const detail = body.trim().split(/\n\s*\n/, 1)[0].trim();

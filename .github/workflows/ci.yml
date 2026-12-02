@@ -77,6 +77,8 @@ jobs:
       - name: Install the copy of Pi the tests load
         run: bun install --frozen-lockfile
         working-directory: plugins
+      - name: Test sync paths on Windows
+        run: bun test tests/sync.test.mjs -t "sync uses repository paths"
       - name: Test the worktree audit
         run: bun test --timeout 30000 tests/worktree-audit.test.mjs
 

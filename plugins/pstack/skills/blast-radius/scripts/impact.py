@@ -116,7 +116,14 @@ def inspect(base, head, batch):
                         any(start <= last and end >= first and first <= last for first, last in spans)):
                     item[side].append([start, name])
                     symbols.add(name)
-            item[side + "_lines"] = [[first, last] for first, last in spans if first <= last][:8]
+            ranges = [[first, last] for first, last in spans if first <= last][:8]
+            item[side + "_lines"] = ranges
+            preview = []
+            for first, last in ranges:
+                for line in range(first, min(last+1, first+2)):
+                    preview.append([line, sides[i][line-1].strip()[:180]])
+            if preview:
+                item[side + "_preview"] = preview
     changed_paths = {c["path"] for c in changes}
     links = {}
     omitted = collections.Counter()
@@ -141,7 +148,7 @@ def inspect(base, head, batch):
                 if match:
                     if len(links) < 60 or path in links:
                         hits = links.setdefault(path, [])
-                        hit = [i, match[0]]
+                        hit = [i, match[0], line.strip()[:180]]
                         if len(hits) < 3 and hit not in hits:
                             hits.append(hit)
                     else:

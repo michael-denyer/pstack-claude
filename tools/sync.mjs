@@ -72,11 +72,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { deriveSkill, isObject, loadLeadLines, loadModels } from "./generate.mjs";
-import { isMain } from "./plugin.mjs";
+import { isMain, repoRelative } from "./plugin.mjs";
 import { walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -262,7 +262,7 @@ export function unmatchedRules(rules, trees) {
   const matched = new Set();
   for (const { dir, exclude } of trees) {
     for (const file of walk(dir)) {
-      const rel = relative(dir, file);
+      const rel = repoRelative(dir, file);
       if (isExcluded(rel, exclude) || lstatSync(file).isSymbolicLink()) continue;
       const raw = readFileSync(file);
       if (isBinary(rel, raw)) continue;
@@ -454,7 +454,7 @@ export function syncComponent({
     const sub = applySubstitutions(raw.toString("utf8"), rules, rel);
     return { bytes: Buffer.from(derive(rel, sub.text)), counts: sub.counts };
   };
-  const listed = (dir) => new Set(walk(dir).map((file) => relative(dir, file)));
+  const listed = (dir) => new Set(walk(dir).map((file) => repoRelative(dir, file)));
   const [oldPaths, newPaths, localPaths] = [listed(oldDir), listed(newDir), listed(localDir)];
   const upstream = (dir, paths, rel) => {
     if (!paths.has(rel)) return null;
@@ -636,9 +636,9 @@ function pathsOtherComponentsCarry(clone, components, component) {
       git(["-C", clone, "ls-tree", "-r", "-z", "--name-only", other.sha, "--", other.upstreamPath])
         .split("\0")
         .filter(Boolean)
-        .map((path) => relative(other.upstreamPath, path))
+        .map((path) => posix.relative(other.upstreamPath, path))
         .filter((rel) => !isExcluded(rel, other.exclude ?? []))
-        .map((rel) => relative(localPath, join(other.localPath, rel)))
+        .map((rel) => posix.relative(localPath, posix.join(other.localPath, rel)))
         .filter((rel) => !rel.startsWith("../")),
     );
 }
@@ -710,7 +710,7 @@ function main() {
       denylist,
       exclude: spec.exclude ?? [],
       carriedElsewhere: pathsOtherComponentsCarry(clone, upstream.components, component),
-      derive: (rel, text) => deriveSkill(join(spec.localPath, rel), text, models, leads),
+      derive: (rel, text) => deriveSkill(posix.join(spec.localPath, rel), text, models, leads),
       forks,
       atPin,
       dryRun,

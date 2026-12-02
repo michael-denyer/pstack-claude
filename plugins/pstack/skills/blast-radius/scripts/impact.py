@@ -125,6 +125,9 @@ def inspect(base, head, batch):
             if preview:
                 item[side + "_preview"] = preview
     changed_paths = {c["path"] for c in changes}
+    changed_stems = {PurePosixPath(path).stem for path in changed_paths}
+    prose_terms = {name.replace("_", " ") for name in symbols if "_" in name}
+    prose_pattern = re.compile("|".join(map(re.escape, sorted(prose_terms))), re.I) if prose_terms else None
     links = {}
     omitted = collections.Counter()
     overflow = set()
@@ -143,12 +146,17 @@ def inspect(base, head, batch):
                 if not configs_only:
                     omitted[reason or "binary"] += 1
                 continue
+            doc = PurePosixPath(path)
+            prose = doc.suffix.lower() in {".md", ".rst", ".txt"}
+            sibling = prose and doc.stem in changed_stems and not configs_only
             for i, line in enumerate(source.splitlines(), 1):
                 match = regex.search(line)
-                if match:
+                if not match and prose and prose_pattern and not configs_only:
+                    match = prose_pattern.search(line)
+                if match or (sibling and line.strip()):
                     if len(links) < 60 or path in links:
                         hits = links.setdefault(path, [])
-                        hit = [i, match[0], line.strip()[:180]]
+                        hit = [i, match[0] if match else "same-stem document", line.strip()[:180]]
                         if len(hits) < 3 and hit not in hits:
                             hits.append(hit)
                     else:

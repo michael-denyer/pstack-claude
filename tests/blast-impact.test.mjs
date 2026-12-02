@@ -18,6 +18,7 @@ test("indexes both revisions, deleted definitions and dynamic consumers without 
     file("catalog.json",'{"module":"rates","method":"postage"}\n');
     file("app.py",'import importlib,json\nfrom pathlib import Path\ncfg=json.loads(Path("catalog.json").read_text())\nprint(getattr(importlib.import_module(cfg["module"]),cfg["method"])())\n');
     file("client.js",'request("legacy_quote");\n');
+    file("rates.md","Available legacy export options.\n");
     file("guide.md","Call legacy_quote for a quote.\n");
     file("test_rates.py","from rates import postage\n");
     symlinkSync("rates.py",join(dir,"linked.py"));
@@ -30,7 +31,7 @@ test("indexes both revisions, deleted definitions and dynamic consumers without 
     const out=JSON.parse(run("python3",script,"HEAD^","HEAD"));
     expect(out.changes[0].base).toContainEqual([4,"legacy_quote"]);
     expect(out.changes[0].head).toContainEqual([1,"postage"]);
-    expect(Object.keys(out.head_references).sort()).toEqual(["app.py","catalog.json","client.js","guide.md","test_rates.py"]);
+    expect(Object.keys(out.head_references).sort()).toEqual(["app.py","catalog.json","client.js","guide.md","rates.md","test_rates.py"]);
     expect(out.head_references["app.py"][0].slice(0,2)).toEqual([3,"catalog.json"]);
     expect(out.omissions["excluded name"]).toBe(1);
     expect(out.omissions["non-regular file"]).toBe(1);

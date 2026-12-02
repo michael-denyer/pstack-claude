@@ -53,6 +53,10 @@ if (path === prefix + 'pulls/1') {
   value = { object: { sha: 'base' } };
 } else if (path === prefix + 'commits/head/check-runs?per_page=100') {
   const runs = scenario === 'failing' ? [run('build', 'success'), run('test', 'failure')]
+    : scenario === 'two-apps' ? [
+        { ...run('build', 'failure', 10, '2026-11-23T09:00:00Z'), app: { id: 10, slug: 'builder-a' } },
+        { ...run('build', 'success', 11), app: { id: 11, slug: 'builder-b' } },
+      ]
     : scenario === 'pending' ? [run('build', 'success'), run('test')]
     // A cancelled run of a workflow run that a newer one of the same workflow and event replaced.
     : scenario === 'replaced' ? [run('build', 'cancelled', 2, '2026-11-23T09:00:00Z'), run('build', 'success'), run('test', 'success')]
@@ -79,7 +83,12 @@ if (path === prefix + 'pulls/1') {
   // 12 starts a thread the route did not return.
   value = [scenario === 'missing-thread' ? [comment(11), comment(12)] : [comment(11)]];
 } else if (path === prefix + 'commits/head/check-suites?per_page=100') {
-  value = [{ total_count: 1, check_suites: [{ id: 1, head_sha: 'head', status: 'completed', conclusion: 'success', app: { slug: 'github-actions', name: 'GitHub Actions' }, latest_check_runs_count: 2 }] }];
+  if (scenario === 'two-apps') {
+    const suites = [[10, 'builder-a', 'failure'], [11, 'builder-b', 'success']].map(([id, slug, conclusion]) => ({
+      id, app: { id, name: slug, slug }, head_sha: 'head', status: 'completed', conclusion, latest_check_runs_count: 1,
+    }));
+    value = [{ total_count: suites.length, check_suites: suites }];
+  } else value = [{ total_count: 1, check_suites: [{ id: 1, head_sha: 'head', status: 'completed', conclusion: 'success', app: { slug: 'github-actions', name: 'GitHub Actions' }, latest_check_runs_count: 2 }] }];
 } else { console.error('unexpected fixture command: ' + JSON.stringify(args)); process.exit(1); }
 console.log(JSON.stringify(value));
 `;
@@ -200,6 +209,12 @@ it("reports failing and pending check runs from REST", () => {
     kind: "ci-pending",
     pending: [expect.objectContaining({ name: "test" })],
   });
+});
+
+it("keeps a failing check when another app passes a check of the same name", () => {
+  const { status, verdict } = watch("two-apps");
+  expect(status).toBe(4);
+  expect(verdict.kind).toBe("BLOCKER");
 });
 
 it("keeps only the newest run per name, workflow, and event, as gh pr checks does", () => {

@@ -100,9 +100,24 @@ jobs:
     name: Fork registry
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Every tools/sync.mjs call below reads this one clone. A clone per call
+    # is anonymous, and GitHub answers those with HTTP 429 when rate-limited.
+    env:
+      PSTACK_UPSTREAM_CLONE: ${{ github.workspace }}/cursor-plugins
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      # Fetched with the job's token, after the checkout above, which would
+      # clean it away. Full history holds every pinned SHA that an upstream
+      # branch or tag reaches. No blob filter, since a lazy blob fetch has no
+      # credentials once this step ends.
+      - name: Fetch upstream
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cursor/plugins
+          path: cursor-plugins
+          fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

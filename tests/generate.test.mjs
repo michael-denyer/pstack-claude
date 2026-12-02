@@ -78,6 +78,13 @@ describe("locators", () => {
     expect(spanned(fenceUnder("Write the override sheet", "markdown"), unclosed)).toBeNull();
   });
 
+  test("fenceUnder ignores headings and fences quoted inside examples", () => {
+    const doc = ["~~~~", "### 2. Write the override sheet", "```markdown", "quoted", "```", "~~~~",
+      "### 3. Write the override sheet", "````text", "### Later step", "````", "#### Template",
+      "```markdown", "owned", "```"];
+    expect(spanned(fenceUnder("Write the override sheet", "markdown"), doc)).toEqual(["owned"]);
+  });
+
   test("tableRows spans the consecutive rows with the prefix after the separator", () => {
     const doc = lines("| Subagent | Default model |\n| --- | --- |\n| Reviewer A | x |\n| Reviewer B | y |\n\ntext");
     expect(spanned(tableRows("| Subagent | Default model |", "| Reviewer "), doc)).toEqual([
@@ -117,6 +124,14 @@ describe("regions", () => {
     expect(() => applyRegions("plugins/pstack/skills/swarm/SKILL.md", "# swarm\n\n## Reasoning effort\n", models)).toThrow(
       "plugins/pstack/skills/swarm/SKILL.md: no anchor for the Models section to stamp",
     );
+  });
+
+  test("a missing override-sheet fence leaves the next step's example alone", () => {
+    const file = "plugins/pstack/skills/setup-pstack/SKILL.md";
+    const text = ["## Models", "", "## Steps", "", "### 6. Write the override sheet", "### 7. Wire it in",
+      "", "```markdown", "example to keep", "```", ""].join("\n");
+    expect(() => applyRegions(file, text, models)).toThrow(/no anchor for the .*sheet/);
+    expect(applyRegions(file, text, models, { strict: false })).toContain("example to keep");
   });
 
   test("applyRegions leaves a file the generator does not own untouched", () => {

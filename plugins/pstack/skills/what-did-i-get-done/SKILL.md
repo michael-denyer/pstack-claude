@@ -12,6 +12,7 @@ Need a short, high-signal summary of work completed in a specific time range (fo
 ## Workflow
 
 1. Resolve the requested time window into concrete dates.
+   From the target checkout run `node "${CLAUDE_SKILL_DIR}/scripts/activity.mjs" FIRST_DAY LAST_DAY TIMEZONE` with inclusive calendar dates and the user's IANA timezone (on other hosts, locate the [reader](scripts/activity.mjs) beside the skill). It selects authored non-merge commits from HEAD and shows revert targets and short body excerpts. Expand an unclear entry with `git show` before describing it. If the reader is unavailable, use the Git steps below.
 2. Read commits authored by the current git user email within that range.
 3. Exclude merge commits and uncommitted changes.
 4. Synthesize the most important shipped changes into a concise status update.

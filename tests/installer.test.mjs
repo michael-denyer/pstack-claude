@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -20,6 +21,7 @@ import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { which } from "../installer/lib/detect.mjs";
+import { execute } from "../installer/lib/steps.mjs";
 import { HARNESSES } from "../installer/lib/harnesses.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -351,6 +353,26 @@ describe("open-pstack CLI", () => {
     expect(r.code).toBe(0);
     expect(existsSync(join(s.staged, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
     expect(readdirSync(dirname(s.staged))).toEqual(["pstack"]);
+  });
+
+  test.skipIf(onWindows)("MiniMax retries an interrupted copy and preserves the finished installation", () => {
+    const s = sandbox();
+    const source = join(s.root, "source");
+    mkdirSync(source);
+    const entry = join(source, "example");
+    expect(spawnSync("mkfifo", [entry]).status).toBe(0);
+    const [step] = HARNESSES.find((h) => h.id === "minimax").steps({ pluginDir: source, home: s.home, env: { MINIMAX_DATA_DIR: s.minimax } });
+    const destination = step.to;
+    expect(execute(step, {}).ok).toBe(false);
+    expect(readdirSync(dirname(destination))).toEqual([]);
+
+    rmSync(entry);
+    writeFileSync(entry, "complete");
+    expect(execute(step, {})).toEqual({ ok: true });
+    expect(readFileSync(join(destination, "example"), "utf8")).toBe("complete");
+    writeFileSync(join(destination, "example"), "user edit");
+    expect(execute(step, {})).toMatchObject({ ok: true, skipped: true });
+    expect(readFileSync(join(destination, "example"), "utf8")).toBe("user edit");
   });
 
   run("a staging failure exits 1 and leaves no partial copy", () => {

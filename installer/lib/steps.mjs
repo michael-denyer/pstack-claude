@@ -3,7 +3,10 @@ import {
   cpSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
+  renameSync,
+  rmSync,
   symlinkSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -65,12 +68,26 @@ const EXECUTORS = {
   run: (step, ctx) => spawnArgv(step.argv, ctx),
   manual: () => ({ ok: true, manual: true }),
   copy: (step) => {
-    if (exists(step.to)) {
-      return { ok: true, skipped: true, detail: `${step.to} already present, see README update steps` };
+    const present = { ok: true, skipped: true, detail: `${step.to} already present, see README update steps` };
+    if (exists(step.to)) return present;
+    const parent = dirname(step.to);
+    mkdirSync(parent, { recursive: true });
+    const temp = mkdtempSync(join(parent, ".pstack-copy-"));
+    try {
+      const plugin = join(temp, "plugin");
+      cpSync(step.from, plugin, { recursive: true, filter: withoutNodeModules(step.from) });
+      if (exists(step.to)) return present;
+      try {
+        renameSync(plugin, step.to);
+      } catch (error) {
+        // Another installer may have published its complete copy first.
+        if (["EEXIST", "ENOTEMPTY", "EPERM", "ENOTDIR"].includes(error.code) && exists(step.to)) return present;
+        throw error;
+      }
+      return { ok: true };
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
     }
-    mkdirSync(dirname(step.to), { recursive: true });
-    cpSync(step.from, step.to, { recursive: true, filter: withoutNodeModules(step.from) });
-    return { ok: true };
   },
   stage: (step) => {
     stagePlugin(step.from, step.to, { exclude: step.exclude });

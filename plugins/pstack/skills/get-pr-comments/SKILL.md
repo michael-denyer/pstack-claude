@@ -9,6 +9,10 @@ From the target checkout run `node "${CLAUDE_SKILL_DIR}/scripts/feedback.mjs" --
 
 ## Output
 
-Give one prioritized list of open feedback. Each item contains the author, location, their request or question, and the **verbatim Markdown `source` on that item**. Keep a reviewer's question as a question. Cite the reply itself when it introduces a request, and include every originating source when combining requests.
+Use **Actions** for open requests in priority order, **Open questions** for questions reviewers actually asked, and **Addressed** for resolved feedback. Put each item in one section, using this exact bullet shape:
 
-Report addressed feedback separately. Describe the recorded thread states and coverage gaps. If a source is missing, identify that record under coverage gaps. Include only questions reviewers raised and merge requirements you independently verified.
+    - Author, location — request or question and relevant thread state. SOURCE
+
+Replace SOURCE with that record's complete Markdown `source` link on the same line. A reply introducing an action supplies its own link. A combined action carries all originating links. If you repeat an action, repeat its link. Put records without recoverable links under **Coverage gaps**, along with any unknown states or incomplete reads.
+
+Report review decisions as recorded. Claim a review blocks merging only after checking the applicable branch rules.

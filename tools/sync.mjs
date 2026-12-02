@@ -5,8 +5,8 @@
 //   bun tools/sync.mjs --check-rules
 //
 // Each run clones the upstream remote, unless PSTACK_UPSTREAM_CLONE names an
-// existing clone that already has the pinned and target commits; CI fetches one
-// and sets it.
+// existing full clone; CI fetches one and sets it. A pinned or target commit
+// missing from that clone is fetched from the remote by its SHA.
 //
 // Reads tools/upstream.json (remote, per-component pin, and the `exclude`
 // list of upstream paths the port deliberately does not carry) and
@@ -595,8 +595,10 @@ function git(args) {
 // clone, the scratch clone borrows that clone's objects and writes nothing to
 // it; otherwise it is a fresh clone of `remote`. GitHub rate-limits anonymous
 // clones, so CI fetches upstream once, authenticated, and names it here for
-// every run.
-function withUpstream(remote, body) {
+// every run. A commit in `shas` that no upstream branch or tag reaches, as
+// after a force-push, is missing from that clone, so it is fetched from
+// `remote` by its SHA into the scratch clone.
+function withUpstream(remote, shas, body) {
   const shared = process.env.PSTACK_UPSTREAM_CLONE;
   const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
   try {
@@ -604,6 +606,17 @@ function withUpstream(remote, body) {
     if (shared) {
       console.log(`reading ${remote} from the clone at ${shared} ...`);
       git(["clone", "--shared", "--no-checkout", shared, clone]);
+      for (const sha of shas) {
+        if (spawnSync("git", ["-C", clone, "cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" }).status === 0) continue;
+        console.log(`fetching ${sha} from ${remote} ...`);
+        try {
+          git(["-C", clone, "fetch", "--no-tags", remote, sha]);
+        } catch {
+          throw new Error(
+            `commit ${sha} is not in the clone at ${shared}, and ${remote} did not serve it; set the pin in tools/upstream.json, or the target, to the full SHA of a commit upstream has`,
+          );
+        }
+      }
     } else {
       console.log(`cloning ${remote} ...`);
       git(["clone", "--filter=blob:none", remote, clone]);
@@ -637,7 +650,8 @@ function checkRules() {
   const { substitutions } = parseSubstitutions(
     JSON.parse(readFileSync(join(repo, "tools/substitutions.json"), "utf8")),
   );
-  withUpstream(upstream.remote, (clone, scratch) => {
+  const pins = Object.values(upstream.components).map((spec) => spec.sha);
+  withUpstream(upstream.remote, pins, (clone, scratch) => {
     const trees = Object.entries(upstream.components).map(([component, spec]) => {
       const dest = join(scratch, component);
       git(["-C", clone, "worktree", "add", "--detach", dest, spec.sha]);
@@ -677,7 +691,9 @@ function main() {
   const models = loadModels(repo);
   const leads = loadLeadLines(repo);
 
-  withUpstream(upstream.remote, (clone, scratch) => {
+  // Every pin, because pathsOtherComponentsCarry reads the other components at theirs.
+  const pins = Object.values(upstream.components).map((other) => other.sha);
+  withUpstream(upstream.remote, [...pins, newSha], (clone, scratch) => {
     const co = (sha, dest) => {
       git(["-C", clone, "worktree", "add", "--detach", dest, sha]);
       return join(dest, spec.upstreamPath);

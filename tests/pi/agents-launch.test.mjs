@@ -182,6 +182,25 @@ describe("agent tool", () => {
     expect(resumed.entries).toEqual([]);
   });
 
+  test.skipIf(!chmodDeniesReads)("a failed hc launch releases its new worktree and records the error", async () => {
+    const { w, pi, ctx } = setup({ sheet: "pi agent host: hc\n" });
+    const git = gitRepo(w.cwd);
+    const sessionDir = join(w.agentDir, "pstack", ctx.sessionManager.getSessionId(), "agents");
+    mkdirSync(sessionDir, { recursive: true });
+    chmodSync(sessionDir, 0o500);
+    try {
+      const launch = () => pi.call("agent", { description: "isolated", prompt: "work", isolation: "worktree" }, ctx);
+      await withEnv({ HC_TERMINAL_ID: "fixture" }, () => expect(launch()).rejects.toMatchObject({ code: "EACCES" }));
+      expect(git("worktree", "list").split("\n")).toHaveLength(1);
+      expect(git("branch", "--list", "worktree-agent-*")).toBe("");
+      expect(pi.entries.map((entry) => entry.data)).toEqual([
+        expect.objectContaining({ status: "failed", worktreeKept: false, finalText: expect.stringContaining(".env") }),
+      ]);
+    } finally {
+      chmodSync(sessionDir, 0o700);
+    }
+  });
+
   test("a system prompt file that cannot be written fails a fresh launch, recorded as failed, before a worktree or its branch is made", async () => {
     const { w, pi, ctx } = setup();
     const git = gitRepo(w.cwd);

@@ -2,9 +2,20 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
-## 0.9.166 - Read failed checks at the current PR head
+## 0.9.167 - Read failed checks at the current PR head
 
 The CI reader verifies the run revision before returning numbered failure lines and the job link. A full failed-step log remains available when the first excerpt is insufficient.
+
+## 0.9.166 - Reliable PR checks, install retries, and worktree cleanup
+
+This patch records six fixes that landed before the 0.9.164 version bump.
+
+- In Claude Code cloud sessions, `watch-pr` now reports `BLOCKER` when two GitHub Apps publish checks with the same name and either one fails. A later pass from the other app previously hid the failure and produced `READY`. [#608](https://github.com/michael-denyer/pstack-claude/pull/608)
+- The MiniMax installer copies the plugin into a temporary directory and moves it into place once the copy finishes. An interrupted first install can be retried, and later installs preserve user edits. [#609](https://github.com/michael-denyer/pstack-claude/pull/609)
+- If a Pi agent fails to launch after creating a Git worktree, Pi records the error and removes the new worktree and branch when they are clean. A failed resume preserves previously retained work. [#610](https://github.com/michael-denyer/pstack-claude/pull/610)
+- If the setup guide loses its override-sheet code block, the generator reports the missing block. Sync leaves the next step’s example intact. [#611](https://github.com/michael-denyer/pstack-claude/pull/611)
+- On Windows, upstream sync now matches nested files against exclusions, substitution rules, and fork declarations using the same slash-separated paths as the registry. [#612](https://github.com/michael-denyer/pstack-claude/pull/612)
+- Pi retries a failed Git root lookup. A session started in a subdirectory picks up the project’s model settings after `git init` in the parent directory. [#613](https://github.com/michael-denyer/pstack-claude/pull/613)
 
 ## 0.9.165 - Report authored activity in the requested calendar window
 

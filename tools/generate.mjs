@@ -105,26 +105,30 @@ export function stampVersion(text, version, file) {
   return text.replace(/("version"\s*:\s*)"[^"]*"/, `$1"${version}"`);
 }
 
-// The lines outside fenced code blocks. A fence opens at three or more
+// Yield each prose line or fenced block with its source line offsets.
+// A fence opens at three or more
 // backticks or tildes indented at most three spaces, and closes at the next
 // line that holds nothing but at least as many of the same character.
-function outsideFences(lines) {
-  let fence = null;
-  return lines.filter((line) => {
-    const [, mark, after] = line.match(/^ {0,3}(`{3,}|~{3,})(.*)/) ?? [];
-    if (fence) {
-      if (mark?.startsWith(fence) && !after.trim()) fence = null;
-      return false;
+function* markdownBlocks(lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const start = i;
+    const line = lines[i];
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (!fence) {
+      yield { line, start };
+      continue;
     }
-    if (mark) fence = mark;
-    return !mark;
-  });
+    const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`);
+    i++;
+    while (i < lines.length && !closing.test(lines[i])) i++;
+    yield { line, start, close: i };
+  }
 }
 
 // Plugin auto-update installs by version number (CONTRIBUTING, Releasing), so
 // a CHANGES entry whose VERSION bump was forgotten ships nothing.
 export function assertChangesHeading(changelog, version) {
-  const lines = outsideFences(changelog.split("\n"));
+  const lines = [...markdownBlocks(changelog.split("\n"))].filter((block) => block.close === undefined).map((block) => block.line);
   const current = lines.find((line) => line.startsWith(`## ${version} `));
   if (!current) throw new Error(`CHANGES.md has no "## ${version} - <title>" heading`);
   // An entry is a heading whose first word carries a version, at any level or
@@ -305,13 +309,16 @@ export const section = (title) => (lines) => {
 // heading. The ordinal is not part of the anchor, so inserting a step above it
 // does not move the region.
 export const fenceUnder = (title, lang) => (lines) => {
-  const heading = "### " + title;
-  const step = lines.findIndex((l) => l.replace(/^### \d+\. /, "### ") === heading);
-  if (step === -1) return null;
-  const open = lines.indexOf("```" + lang, step);
-  if (open === -1) return null;
-  const close = lines.indexOf("```", open + 1);
-  return close === -1 ? null : [open + 1, close];
+  let inStep = false;
+  for (const { line, start, close } of markdownBlocks(lines)) {
+    if (close !== undefined) {
+      if (inStep && line === "```" + lang) return close < lines.length ? [start + 1, close] : null;
+    } else if (/^ {0,3}#{1,3}(?:\s|$)/.test(line)) {
+      if (inStep) return null;
+      inStep = line.replace(/^### \d+\. /, "### ") === "### " + title;
+    }
+  }
+  return null;
 };
 
 // The rows under a markdown table header (header line, separator, then every

@@ -334,7 +334,7 @@
   "cursor-team-kit": {
     "plugins/pstack/skills/get-pr-comments/SKILL.md": {
       "kind": "policy",
-      "why": "Collects paginated PR feedback in code, preserving review and thread relationships while fetching diff hunks on demand.",
+      "why": "Collects paginated feedback, supplies a record-specific Markdown citation for each action, and retrieves diff hunks on demand.",
       "since": "0.9.164",
       "upstream": "not-proposed"
     },

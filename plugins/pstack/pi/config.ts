@@ -112,21 +112,19 @@ export function parseSheet(text: string): Sheet {
 // A sheet committed with the project replaces the user's in that project, as the
 // Claude session hook does: the git root of the working directory, or the
 // directory itself when git cannot say (not a repository, or no git).
-// A directory's git root does not change within a process, so it is asked once;
-// the sheet itself is read again on every call.
+// Cache successful lookups. A later git init or a recovered git process can
+// give the same directory a root. The sheet itself is read on every call.
 const gitRoots = new Map<string, string>();
 export function projectRoot(cwd: string): string {
   const cached = gitRoots.get(cwd);
   if (cached !== undefined) return cached;
-  let root = cwd;
   try {
-    root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim();
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT") return cwd;
-    // The directory itself is the root, as in the session hook.
+    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim();
+    gitRoots.set(cwd, root);
+    return root;
+  } catch {
+    return cwd;
   }
-  gitRoots.set(cwd, root);
-  return root;
 }
 
 function projectSheetFile(cwd: string): string | undefined {

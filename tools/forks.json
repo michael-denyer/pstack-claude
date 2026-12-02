@@ -332,6 +332,12 @@
     }
   },
   "cursor-team-kit": {
+    "plugins/pstack/skills/get-pr-comments/SKILL.md": {
+      "kind": "policy",
+      "why": "Collects paginated PR feedback in code, preserving review and thread relationships while fetching diff hunks on demand.",
+      "since": "0.9.164",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/deslop/SKILL.md": {
       "kind": "policy",
       "why": "Scopes the diff to the PR's base branch, else the branch it was cut from, else the default branch, with uncommitted changes, and reruns the verifying checks after editing, reverting any edit whose check fails.",

@@ -173,6 +173,19 @@ test.skipIf(process.platform === "win32")("a git call that times out is not cach
   }
 }, 30_000);
 
+test("the same subdirectory discovers the project sheet after git init", () => {
+  const { dir, agent, repo } = sheetDirs();
+  try {
+    const sub = join(repo, "sub");
+    mkdirSync(sub);
+    expect(readSheet(agent, sub)?.piModels.get("opus")).toBe("agent/model");
+    expect(spawnSync("git", ["init", "-q", repo]).status).toBe(0);
+    expect(readSheet(agent, sub)?.piModels.get("opus")).toBe("project/model");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a working directory that is not a repository checks itself, then the agent sheet", () => {
   const { dir, agent, repo } = sheetDirs();
   try {

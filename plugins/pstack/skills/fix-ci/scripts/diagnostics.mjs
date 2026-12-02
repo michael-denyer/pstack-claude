@@ -74,6 +74,8 @@ export function diagnostics({selector, name, full}, run = gh) {
   }
   if (view().headRefOid !== pr.headRefOid) {
     delete result.diagnostic;
+    result.failures = [];
+    result.counts = {};
     result.gaps.push("PR head changed; refresh checks before acting");
   }
   return result;

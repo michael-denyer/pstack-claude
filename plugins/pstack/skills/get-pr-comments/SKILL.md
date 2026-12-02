@@ -17,6 +17,7 @@ From the target checkout run `node "${CLAUDE_SKILL_DIR}/scripts/feedback.mjs"` (
 2. Fetch review comments and discussion comments.
 3. Group feedback by severity and actionability.
 4. Return a concise action list.
+   Link each action to the feedback that supports it. Verify branch requirements separately before claiming a review prevents merging.
 
 ## Output
 

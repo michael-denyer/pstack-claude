@@ -346,7 +346,7 @@
     },
     "plugins/pstack/skills/fix-ci/SKILL.md": {
       "kind": "port-feature",
-      "why": "When `gh pr checks` fails with a GraphQL refusal, as in a Claude Code cloud session, points at the REST reads in `cloud-session-pr-reads.md` and makes the head's check runs and commit statuses the source of truth there.",
+      "why": "Uses a head-verified job reader with numbered diagnostics and the full failed-step log; falls back to the combined REST check runs and statuses in cloud sessions.",
       "since": "0.9.151",
       "upstream": "not-proposed"
     },

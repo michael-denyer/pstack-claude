@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.167 - Read failed checks at the current PR head
+
+The CI reader verifies the run revision before returning numbered failure lines and the job link. A full failed-step log remains available when the first excerpt is insufficient.
+
 ## 0.9.166 - Reliable PR checks, install retries, and worktree cleanup
 
 This patch records six fixes that landed before the 0.9.164 version bump.

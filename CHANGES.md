@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.165 - Report authored activity in the requested calendar window
+
+The activity reader selects commits by the configured author's email and local author date, ignores merges, and includes revert targets and short commit bodies.
+
 ## 0.9.164 - Collect PR feedback before summarizing it
 
 `get-pr-comments` can now collect inline comments, reviews and discussion with one bundled reader. It retains parent review IDs, replies, thread status and original line references. The reviewer can request the diff hunk for an individual comment.

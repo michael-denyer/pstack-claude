@@ -349,6 +349,12 @@
       "why": "When `gh pr checks` fails with a GraphQL refusal, as in a Claude Code cloud session, points at the REST reads in `cloud-session-pr-reads.md` and makes the head's check runs and commit statuses the source of truth there.",
       "since": "0.9.151",
       "upstream": "not-proposed"
+    },
+    "plugins/pstack/skills/what-did-i-get-done/SKILL.md": {
+      "kind": "policy",
+      "why": "Reads authored non-merge commits by local author date and includes revert targets and body excerpts for the status update.",
+      "since": "0.9.165",
+      "upstream": "not-proposed"
     }
   },
   "thermos": {

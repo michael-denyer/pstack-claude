@@ -1,5 +1,11 @@
 {
   "pstack": {
+    "plugins/pstack/skills/get-pr-comments/SKILL.md": {
+      "kind": "policy",
+      "why": "Collects paginated PR feedback in code, preserving review and thread relationships while fetching diff hunks on demand.",
+      "since": "0.9.164",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/agents/comment-sicko.md": {
       "kind": "policy",
       "why": "Sends a comment that states a dependency, platform, vendor, or protocol rule to that system's documentation or source code, makes each kill of one cite the page or file and list it in the report, and marks the comment HOLD when that hunt cannot settle the rule, where the keep list alone would delete it on doubt.",

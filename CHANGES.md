@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.164 - Collect PR feedback before summarizing it
+
+`get-pr-comments` can now collect inline comments, reviews and discussion with one bundled reader. It retains parent review IDs, replies, thread status and original line references. The reviewer can request the diff hunk for an individual comment.
+
 ## 0.9.163 - Pi agents in Orca reuse a lost worktree, and T3 Code agents say when no checkout came back
 
 On Pi with `pi agent host: orca`, the next run of a worktree agent whose `worktree create` gave up, or whose launching pi exited while it ran, now opens its tab in the workspace Orca made anyway. The extension first asks Orca with `worktree show` for the workspace by the name it gives it, `agent-<id>`, and runs `worktree create` only when Orca reports none. That run used to make a second workspace, with a numeric suffix, and leave the first unrecorded. Thanks to @xinlihhh ([#598](https://github.com/michael-denyer/pstack-claude/pull/598)).

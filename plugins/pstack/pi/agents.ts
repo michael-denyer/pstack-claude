@@ -311,20 +311,23 @@ export class AgentRunner {
   private launch(identity: AgentIdentity, prompt: string, background: boolean): RunningRecord {
     if (this.closed) throw new Error("This session is shutting down; no agent can start.");
     if ((identity.host === "hc" || identity.host === "orca") && !prompt.trim()) throw new Error("The prompt is empty once trimmed, so the agent would have no task; send the task as text.");
+    let created: Worktree | undefined;
+    let spawned: ReturnType<AgentRunner["spawnChild"]>;
     try {
-      // First, so a failure here leaves no worktree or branch behind.
       this.ensureSystemPrompt(identity);
-      if (identity.worktree) ensureWorktree(identity.worktree);
+      if (identity.worktree && ensureWorktree(identity.worktree)) created = identity.worktree;
+      spawned = this.spawnChild(identity, prompt);
     } catch (e) {
+      const cleanup = created && settle(created);
       // A resume that cannot launch leaves the agent's record as its last run ended.
       if (!this.agents.has(identity.id)) {
-        const failed: EndedRecord = { agent: identity, status: "failed", exitCode: null, endedAt: now(), finalText: (e as Error).message };
+        const failed: EndedRecord = { agent: identity, status: "failed", exitCode: null, endedAt: now(), worktreeKept: cleanup?.kept, finalText: (e as Error).message + (cleanup?.note ?? "") };
         this.agents.set(identity.id, { kind: "ended", record: failed });
         this.persist(failed);
       }
       throw e;
     }
-    const { child, host, t3RequestId } = this.spawnChild(identity, prompt);
+    const { child, host, t3RequestId } = spawned;
     const pidStart = child.pid === undefined ? undefined : inspect(child.pid)?.start;
     // An RPC record leaves host unset, as earlier versions wrote it, so an older pstack can still restore it.
     const record: RunningRecord = { agent: identity, status: "running", pid: child.pid, pidStart, parentPid: process.pid, parentStart: inspect(process.pid)?.start, host: host === "rpc" ? undefined : host, t3RequestId };

@@ -72,8 +72,15 @@ if [ "${PSTACK_SESSION_HOOK:-}" = off ] || printf '%s\n' "$normalized" | grep -q
   exit 0
 fi
 
+# Antigravity parses stdout as one JSON object with injectSteps. Its sheet sits
+# behind Antigravity's system protection boundary, so the hook checks the sheet
+# and adds its known role lines to the mandate, and the agent never reads the
+# file.
 if [ "$runtime" = agy ]; then
-  LC_ALL=C awk -f ./hooks/json.awk -f ./hooks/agy-context.awk ./hooks/session-start-agy.md
+  printf '%s\n' "$normalized" | PSTACK_HOOKS=./hooks LC_ALL=C awk -v found="$found" \
+    -f ./hooks/json.awk \
+    -f ./skills/setup-pstack/scripts/sheet.awk \
+    -f ./hooks/agy-context.awk
   exit 0
 fi
 

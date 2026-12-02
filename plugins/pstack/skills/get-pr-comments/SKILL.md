@@ -9,7 +9,7 @@ From the target checkout run `node "${CLAUDE_SKILL_DIR}/scripts/feedback.mjs" --
 
 ## Output
 
-Use **Actions** for open requests in priority order, **Open questions** for questions reviewers actually asked, and **Addressed** for resolved feedback. Put each item in one section, using this exact bullet shape:
+Classify each record by its own body. Quote a reviewer's question under **Open questions** only, even if the parent review says CHANGES_REQUESTED. Put explicit open requests under **Actions** in priority order and resolved feedback under **Addressed**. Use one bullet per item:
 
     - Author, location — request or question and relevant thread state. SOURCE
 

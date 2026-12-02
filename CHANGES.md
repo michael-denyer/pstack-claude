@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.168 - Trace consumers across both Git revisions
+
+The impact reader lists changed definitions and evidence from callers, tests, documentation and configuration. The reviewer follows the remaining dependencies and runs the consumer to verify the effect.
+
 ## 0.9.167 - Read failed checks at the current PR head
 
 The CI reader verifies the run revision before returning numbered failure lines and the job link. A full failed-step log remains available when the first excerpt is insufficient.

@@ -14,7 +14,7 @@
     },
     "plugins/pstack/skills/blast-radius/SKILL.md": {
       "kind": "policy",
-      "why": "Extends the trigger to run before design when a brief asserts something about existing code.",
+      "why": "Runs before design when a brief asserts a property of existing code, and prepares a two-revision reading list for runtime verification.",
       "since": "0.9.21",
       "upstream": "not-proposed"
     },

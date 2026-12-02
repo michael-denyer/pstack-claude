@@ -103,13 +103,54 @@ export function feedback(selector, hunk, run = gh) {
   return {url, head, reviews, inline, discussion, gaps};
 }
 
+const anchors = {reviews: "pullrequestreview-", inline: "discussion_r", discussion: "issuecomment-"};
+
+function permalink(pr, kind, {id, url}) {
+  const prefix = anchors[kind];
+  const pull = pr.pathname.replace(/\/$/, "");
+  const discussion = pull.replace(/\/pull\/(\d+)$/, "/issues/$1");
+  if (typeof url === "string" && URL.canParse(url)) {
+    const reported = new URL(url);
+    const path = reported.pathname.replace(/\/$/, "");
+    const anchor = reported.hash.slice(1);
+    const number = anchor.startsWith(prefix) ? anchor.slice(prefix.length) :
+      kind === "inline" && anchor.startsWith("r") ? anchor.slice(1) : "";
+    if (reported.origin === pr.origin && !reported.username && !reported.password &&
+        (path === pull || path.startsWith(pull + "/") || (kind === "discussion" && path === discussion)) &&
+        /^[1-9]\d*$/.test(number) && (id == null || number === String(id))) {
+      return reported.href.replaceAll("(", "%28").replaceAll(")", "%29");
+    }
+  }
+  if (!(Number.isSafeInteger(id) || typeof id === "string") || !/^[1-9]\d*$/.test(id)) return null;
+  return pr.origin + pull + "#" + prefix + id;
+}
+
+export function linkedFeedback(packet) {
+  const pr = new URL(packet.url);
+  const linked = {...packet, gaps: [...packet.gaps]};
+  for (const kind of Object.keys(anchors)) {
+    let missing = 0;
+    linked[kind] = packet[kind].map(({url, ...row}) => {
+      const target = permalink(pr, kind, {url, id: row.id});
+      if (!target) missing++;
+      const label = kind === "reviews" ? "review" : "comment";
+      return {...row, source: target ? `[${label}](${target})` : null};
+    });
+    if (missing) linked.gaps.push(`${kind}: ${missing} record(s) without a permalink`);
+  }
+  return linked;
+}
+
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const args = process.argv.slice(2);
+    const linked = args[0] === "--linked";
+    if (linked) args.shift();
     const selector = args[0] && args[0] !== "--hunk" ? args.shift() : undefined;
-    if (args.length && (args.length !== 2 || args[0] !== "--hunk"))
-      throw new Error("Usage: feedback.mjs [PR number or URL] [--hunk COMMENT_ID]");
-    const result = feedback(selector, args[1]);
+    if (args.length && (linked || args.length !== 2 || args[0] !== "--hunk"))
+      throw new Error("Usage: feedback.mjs [--linked] [PR] or feedback.mjs [PR] --hunk COMMENT_ID");
+    const packet = feedback(selector, args[1]);
+    const result = linked ? linkedFeedback(packet) : packet;
     process.stdout.write(JSON.stringify(result) + "\n");
     if (result.gaps?.length) process.exitCode = 1;
   } catch (error) {

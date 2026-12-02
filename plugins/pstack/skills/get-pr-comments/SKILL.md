@@ -5,22 +5,10 @@ description: Fetch and summarize review comments from the active pull request
 
 # Get PR comments
 
-## Trigger
-
-Need a concise, actionable summary of feedback on the active pull request.
-
-## Workflow
-
-From the target checkout run `node "${CLAUDE_SKILL_DIR}/scripts/feedback.mjs"` (on other hosts, resolve the [reader](scripts/feedback.mjs) beside this skill). Omit the argument for the active branch, or pass a PR number or HTTPS PR URL. Use the returned reviews, inline threads and discussion. Add `--hunk COMMENT_ID` for original code context. Report coverage gaps and unknown thread states. If the reader is unavailable, use the native PR tools.
-
-1. Resolve the active PR for the current branch.
-2. Fetch review comments and discussion comments.
-3. Group feedback by severity and actionability.
-4. Return a concise action list.
-   Link each action to the feedback that supports it. Verify branch requirements separately before claiming a review prevents merging.
+From the target checkout run `node "${CLAUDE_SKILL_DIR}/scripts/feedback.mjs" --linked`. Omit the PR for the active branch or append a PR number or HTTPS URL. On other hosts locate the [reader](scripts/feedback.mjs) beside this skill. For code context run the reader with `[PR] --hunk COMMENT_ID`. If using native PR tools instead, collect each record's GitHub permalink.
 
 ## Output
 
-- Grouped feedback summary
-- Action list ordered by priority
-- Open questions that still need clarification
+- **Actions.** List open requests by priority, once each. End **each action item** with the verbatim Markdown `source` from the record that made the request. A request in a reply uses that reply's link. When combining requests, include each source on the same item.
+- **Open questions.** Cite each question the same way. Keep addressed feedback separate. Preserve author, location, thread status and coverage gaps. If a permalink cannot be recovered, identify that record under coverage gaps.
+- Verify branch requirements before claiming that feedback prevents merging.

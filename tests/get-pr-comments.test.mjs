@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { feedback } from "../plugins/pstack/skills/get-pr-comments/scripts/feedback.mjs";
+import { feedback, linkedFeedback } from "../plugins/pstack/skills/get-pr-comments/scripts/feedback.mjs";
 
 const url = "https://github.example/org/app/pull/42";
 const pr = "repos/org/app/pulls/42";
@@ -79,4 +79,40 @@ test("detects a moved head and retrieves a hunk only for the selected PR", () =>
   const run = provider({[route]: {...comment, pull_request_url: "https://github.example/api/v3/" + pr}});
   expect(feedback(url, "5", run)).toEqual({id: 5, path: "fees.go", diff_hunk: "context"});
   expect(() => feedback(url, "5", provider({[route]: {...comment, pull_request_url: "other"}}))).toThrow();
+});
+
+test("each citation points at the record that originated it, including an inline reply", () => {
+  const reviewUrl = url + "#pullrequestreview-50";
+  const rootUrl = url + "/files#r5";
+  const replyUrl = url + "#discussion_r6";
+  const discussionUrl = url.replace("/pull/", "/issues/") + "#issuecomment-9";
+  const packet = feedback(url, undefined, provider({
+    [pr + "/reviews?per_page=100&page=1"]: [{id: 50, html_url: reviewUrl, body: "review request"}],
+    [pr + "/comments?per_page=100&page=1"]: [
+      {...comment, html_url: rootUrl}, {...comment, id: 6, in_reply_to_id: 5, html_url: replyUrl},
+    ],
+    ["repos/org/app/issues/42/comments?per_page=100&page=1"]: [{id: 9, html_url: discussionUrl}],
+  }));
+  const linked = linkedFeedback(packet);
+  expect(linked.reviews[0].source).toBe(`[review](${reviewUrl})`);
+  expect(linked.inline.map(row => row.source)).toEqual([`[comment](${rootUrl})`, `[comment](${replyUrl})`]);
+  expect(linked.discussion[0].source).toBe(`[comment](${discussionUrl})`);
+  expect(linked.inline[1]).toMatchObject({id: 6, in_reply_to_id: 5, author: "alex", resolved: false});
+  expect(linked.inline[1]).not.toHaveProperty("url");
+  expect(packet.inline[1].url).toBe(replyUrl);
+});
+
+test("recovers record-specific links and reports records that cannot be cited", () => {
+  const packet = feedback(url, undefined, provider({
+    [pr + "/comments?per_page=100&page=1"]: [
+      {...comment, id: 6, in_reply_to_id: 5, html_url: url + "#discussion_r5"},
+      {body: "unidentified request"},
+    ],
+  }));
+  const linked = linkedFeedback(packet);
+  expect(linked.reviews[0].source).toBe(`[review](${url}#pullrequestreview-50)`);
+  expect(linked.inline[0].source).toBe(`[comment](${url}#discussion_r6)`);
+  expect(linked.discussion[0].source).toBe(`[comment](${url}#issuecomment-9)`);
+  expect(linked.inline[1].source).toBeNull();
+  expect(linked.gaps.join(" ")).toContain("permalink");
 });

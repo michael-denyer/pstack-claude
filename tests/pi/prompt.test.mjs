@@ -70,6 +70,13 @@ describe("before_agent_start", () => {
     }
   });
 
+  test("on omo, which has no sections map, appends the sections to the turn's system prompt", async () => {
+    const { pi, ctx } = setup();
+    const results = await pi.emit("before_agent_start", { prompt: "hi", systemPrompt: "base", systemPromptOptions: {} }, ctx);
+    const sections = Object.values({ ...always, "pstack-session-start": piMandate });
+    expect(results.find((r) => r?.systemPrompt)).toEqual({ systemPrompt: ["base", ...sections].join("\n\n") });
+  });
+
   test("the tool mapping pointer names the installed pi-tools.md, which exists", async () => {
     const { pi, ctx } = setup();
     expect((await sectionsAfterStart(pi, ctx))["pstack-pi-tools"]).toContain(piTools);

@@ -2,6 +2,8 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+The Pi extension now loads on omo, a Pi fork whose `SessionManager` reads return Promises and whose `before_agent_start` event has no `systemPromptOptions.sections` map. `session_start` awaits `getEntries()`, which Pi still answers with the entries themselves, and where the sections map is missing the extension appends its sections to the turn's system prompt. [#626](https://github.com/michael-denyer/pstack-claude/issues/626)
+
 On Antigravity (`agy`), the `SessionStart` hook (`session-start.sh agy` and `agy-context.awk`) now reads `~/.gemini/config/pstack-models.md` outside Antigravity's system protection boundary and appends any valid saved role lines (`inherit`, `inherit-parent`, `auto`, `flash_lite`, `flash`, `pro`) to the injected `systemMessage`, so agents never need to read that protected file directly. `agy-tools.md` and `setup-pstack/references/runtimes.md` now default `invoke_subagent` roles, the `interrogate`, `arena`, and `architect` panels among them, to omitting `Model` (`inherit`, the parent session's active model such as Gemini 4 Argon, Carbon, or Neon) unless a saved sheet line or the user explicitly asks for `pro`, `flash`, or `flash_lite`, reporting that model diversity was not established instead of fanning out across fixed tiers and skipping `arena`'s Phase C cross-family judge when all candidates share one family.
 
 ## 0.9.170 - Restore upstream skill workflows

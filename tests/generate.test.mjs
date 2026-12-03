@@ -498,8 +498,8 @@ describe("lead lines", () => {
     for (const text of ["# X\n\nA.\n", "# X\n\nA."]) expect(stampLeadLine(text, "A.")).toBe(text);
   });
 
-  test("Codex, Copilot, Muse, and Antigravity stamp noted skill preambles; the other runtimes, including DSH, stamp none", () => {
-    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2"]);
+  test("Codex, Copilot, Muse, Antigravity, and Vibe stamp noted skill preambles; the other runtimes, including DSH, stamp none", () => {
+    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe"]);
     expect(codex.preamble).toBe(
       "On Codex, read the [platform mapping](../poteto-mode/references/codex-tools.md), including its per-skill notes, before following this skill.",
     );
@@ -511,6 +511,9 @@ describe("lead lines", () => {
     );
     expect(RUNTIMES.find((r) => r.name === "Antigravity").preamble).toBe(
       "On Antigravity, read the [platform mapping](../poteto-mode/references/agy-tools.md), including its per-skill notes, before following this skill.",
+    );
+    expect(RUNTIMES.find((r) => r.name === "Vibe").preamble).toBe(
+      "On Vibe, read the [platform mapping](../poteto-mode/references/vibe-tools.md), including its per-skill notes, before following this skill.",
     );
     expect(RUNTIMES.find((r) => r.name === "Kimi Code CLI").preamble).toBeNull();
     expect(pi.preamble).toBeNull();

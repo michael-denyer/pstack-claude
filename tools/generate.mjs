@@ -87,6 +87,7 @@ export const PORTABLE_ASSETS = [
 export const OWNED_DIRS = [
   `${SKILLS}/poteto-mode/references/agents`,
   `${SKILLS}/poteto-mode/references/licenses`,
+  `${PLUGIN}/vibe/ai.mistral.vibe/agents`,
 ];
 
 // Codex's per-skill metadata, planned for every principle leaf.
@@ -868,6 +869,52 @@ export function validateHooks(hooksJson, { statOf, file = "hooks/hooks.json", ro
 // computed from the sources under `root` without writing. Any other entry in
 // an owned directory is an orphan. Throws when a source cannot be planned.
 // Without `models`, plan loads the model policy from `root` itself.
+// The Claude agents, as Vibe's native plugin format needs them: the frontmatter
+// name and description, and the body after the frontmatter as instructions.
+export function claudeAgents(root) {
+  const dir = `${PLUGIN}/agents`;
+  return readdirSync(join(root, dir))
+    .filter((file) => file.endsWith(".md"))
+    .sort()
+    .map((file) => {
+      const text = readFileSync(join(root, dir, file), "utf8");
+      const front = text.match(/^---\n([\s\S]*?)\n---\n/);
+      if (!front) throw new Error(`${dir}/${file}: no frontmatter`);
+      const name = front[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
+      const description = front[1].match(/^description:\s*(.+)$/m)?.[1]?.trim();
+      if (!name || !description) throw new Error(`${dir}/${file}: frontmatter needs name and description`);
+      return { file: `${dir}/${file}`, name, description, instructions: text.slice(front[0].length).trim() };
+    });
+}
+
+// Vibe caps a subagent description at 300 characters. Cut at the last sentence
+// that fits, and refuse a first sentence that does not, so a human shortens the
+// source rather than the generator inventing a description.
+export function vibeDescription(description, file) {
+  if (description.length <= 300) return description;
+  let out = "";
+  for (const sentence of description.match(/[^.!?]+[.!?]+/g) ?? []) {
+    if ((out + sentence).trim().length > 300) break;
+    out += sentence;
+  }
+  out = out.trim();
+  if (!out) throw new Error(`${file}: the first sentence exceeds Vibe's 300-character description limit`);
+  return out;
+}
+
+// One Vibe subagent document. JSON string escaping is a subset of TOML's basic
+// string escapes, so the instructions survive quotes, backslashes and newlines.
+export function vibeAgentToml({ file, name, description, instructions }) {
+  return [
+    `# Generated from ${file} by tools/generate.mjs.`,
+    "schema_version = 1",
+    'agent_type = "subagent"',
+    `description = ${JSON.stringify(vibeDescription(description, file))}`,
+    `instructions = ${JSON.stringify(instructions)}`,
+    "",
+  ].join("\n");
+}
+
 export function plan(root, models) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
   const version = read("VERSION").trim();
@@ -924,6 +971,9 @@ export function plan(root, models) {
     put(path, read(source));
   }
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
+  for (const agent of claudeAgents(root)) {
+    put(`${PLUGIN}/vibe/ai.mistral.vibe/agents/${agent.name}.toml`, vibeAgentToml(agent));
+  }
   return { files, ownedDirs: OWNED_DIRS };
 }
 
@@ -1043,7 +1093,7 @@ export function problems(root, models) {
   // Windows stat modes cannot represent the POSIX execute bits; Unix checks
   // still verify them, and every host checks that the hook paths exist.
   const checkExecutable = process.platform !== "win32";
-  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)) }));
+  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
   attempt(() => validatePluginLayout(pluginRoot));
   attempt(() => validateAgentFrontmatter(pluginRoot));
   const hooksFiles = [

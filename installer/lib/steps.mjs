@@ -90,7 +90,7 @@ const EXECUTORS = {
     }
   },
   stage: (step) => {
-    stagePlugin(step.from, step.to, { exclude: step.exclude });
+    stagePlugin(step.from, step.to, { exclude: step.exclude, add: step.add });
     return { ok: true };
   },
   "link-skills": (step, ctx) => {

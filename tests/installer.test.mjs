@@ -65,7 +65,7 @@ const sections = readmeCommands();
 const ctx = { home: "/home/u", env: {}, platform: "linux", pluginDir: PLUGIN_DIR };
 
 describe("registry matches the README recipes", () => {
-  const withBin = HARNESSES.filter((h) => h.bin && h.id !== "minimax" && h.id !== "kimi");
+  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe"].includes(h.id));
   for (const harness of withBin) {
     test(`${harness.id} runs the README commands`, () => {
       // Claude Code's README uses the in-session /plugin form of the same commands.
@@ -112,6 +112,30 @@ describe("registry matches the README recipes", () => {
     expect(step).toEqual({ kind: "copy", from: PLUGIN_DIR, to: join("/home/u", ".minimax", "plugins", "pstack") });
     const [moved] = minimax.steps({ ...ctx, env: { MINIMAX_DATA_DIR: "/data" } });
     expect(moved.to).toBe(join("/data", "plugins", "pstack"));
+  });
+
+  test("vibe stages the plugin and copies the native build to its root", () => {
+    const vibe = HARNESSES.find((h) => h.id === "vibe");
+    expect(readme).toContain('cp plugins/pstack/vibe/plugin.json "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/plugin.json"');
+    expect(readme).toContain('cp -R plugins/pstack/vibe/ai.mistral.vibe "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/ai.mistral.vibe"');
+    const [step] = vibe.steps({ ...ctx, env: {} });
+    expect(step).toEqual({
+      kind: "stage",
+      from: PLUGIN_DIR,
+      to: join("/home/u", ".vibe", "plugins", "pstack"),
+      add: [
+        { from: "vibe/plugin.json", to: "plugin.json" },
+        { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },
+      ],
+    });
+  });
+
+  test("vibe follows an absolute VIBE_HOME and ignores a relative one", () => {
+    const vibe = HARNESSES.find((h) => h.id === "vibe");
+    const [moved] = vibe.steps({ ...ctx, env: { VIBE_HOME: "/data/vibe" } });
+    expect(moved.to).toBe(join("/data/vibe", "plugins", "pstack"));
+    const [relative] = vibe.steps({ ...ctx, env: { VIBE_HOME: "vibe-home" } });
+    expect(relative.to).toBe(join("/home/u", ".vibe", "plugins", "pstack"));
   });
 
   test("skills links each skill dir into ~/.agents/skills", () => {
@@ -174,7 +198,7 @@ function writeStubs(root, bin, log, exitCodes) {
       `process.exit(Number(code));\n`,
   );
   const node = nodePath();
-  for (const name of ["claude", "codex", "pi", "copilot", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy"]) {
+  for (const name of ["claude", "codex", "pi", "copilot", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy", "vibe"]) {
     const code = exitCodes[name] ?? 0;
     if (onWindows) {
       const forward = name === "muse" ? `"%~1" "%~2" "%~3"` : "%*";
@@ -189,7 +213,7 @@ function writeStubs(root, bin, log, exitCodes) {
 // the CLI passes on (SystemRoot, on Windows), so a staged path reaches a .cmd
 // shim unchanged only if each argument is escaped for cmd.exe. The stubs sit in
 // a directory with a space and &, as a home like C:\Users\Jane Doe can put them.
-function sandbox(exitCodes = {}) {
+function sandbox(exitCodes = {}, extraEnv = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "open-pstack-")));
   const home = join(root, "home");
   const xdg = join(root, "x d&g^%SystemRoot%");
@@ -203,6 +227,7 @@ function sandbox(exitCodes = {}) {
     PATH: [bin, dirname(nodePath())].join(delimiter),
     XDG_DATA_HOME: xdg,
     MINIMAX_DATA_DIR: minimax,
+    ...extraEnv,
   });
   const open = (...args) => {
     const r = spawnSync(nodePath(), [cli, ...args], { env, encoding: "utf8", input: "" });
@@ -241,6 +266,9 @@ describe("open-pstack CLI", () => {
     expect(existsSync(join(s.staged, "agents", "poteto-agent.md"))).toBe(true);
     expect(existsSync(join(s.minimax, "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(s.minimax, "plugins", "pstack", "agents", "poteto-agent.md"))).toBe(true);
+    expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", "ai.mistral.vibe", "hooks.toml"))).toBe(true);
     expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
     expect(existsSync(join(`${s.staged}-agy`, ".antigravity-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);
@@ -373,6 +401,42 @@ describe("open-pstack CLI", () => {
     writeFileSync(join(destination, "example"), "user edit");
     expect(execute(step, {})).toMatchObject({ ok: true, skipped: true });
     expect(readFileSync(join(destination, "example"), "utf8")).toBe("user edit");
+  });
+
+  run("--only vibe installs under VIBE_HOME when the CLI is given one", () => {
+    const vibeHome = join(tmpdir(), `open-pstack-vibe-home-${process.pid}`);
+    const s = sandbox({}, { VIBE_HOME: vibeHome });
+    const r = s.open("--only", "vibe");
+    expect(r.code).toBe(0);
+    expect(existsSync(join(vibeHome, "plugins", "pstack", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.home, ".vibe"))).toBe(false);
+    rmSync(vibeHome, { recursive: true, force: true });
+  });
+
+  // Vibe loads every directory in its plugins folder and drops all plugins that
+  // share a name, so a copy left by an interrupted run must not look like one.
+  test.skipIf(onWindows)("a killed staging run leaves nothing that holds a manifest beside the destination", () => {
+    const s = sandbox();
+    const source = join(s.root, "source");
+    mkdirSync(join(source, ".claude-plugin"), { recursive: true });
+    writeFileSync(join(source, ".claude-plugin", "plugin.json"), "{}");
+    writeFileSync(join(source, "plugin.json"), "{}");
+    const dest = join(s.root, "plugins", "pstack");
+    // The add list yields once, so the kill lands after the whole tree is copied.
+    const script = `
+      import { stagePlugin } from ${JSON.stringify(join(repoRoot, "installer/lib/bundle.mjs"))};
+      const add = { *[Symbol.iterator]() { yield { from: "plugin.json", to: "native.json" }; process.kill(process.pid, "SIGKILL"); } };
+      stagePlugin(${JSON.stringify(source)}, ${JSON.stringify(dest)}, { add });
+    `;
+    const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" });
+    expect(r.signal).toBe("SIGKILL");
+    const parent = dirname(dest);
+    const leftovers = readdirSync(parent);
+    expect(leftovers.length).toBeGreaterThan(0);
+    for (const entry of leftovers) {
+      expect(existsSync(join(parent, entry, "plugin.json"))).toBe(false);
+      expect(existsSync(join(parent, entry, ".claude-plugin"))).toBe(false);
+    }
   });
 
   run("a staging failure exits 1 and leaves no partial copy", () => {

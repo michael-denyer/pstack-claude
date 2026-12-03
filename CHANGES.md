@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.173 - Vibe support
+
+Vibe loads pstack as a native plugin: the skills as `pstack:<name>`, the poteto-mode mandate through a `session_start` hook, and the four bundled agents as subagent configurations. The new mapping translates Claude tools, subagents, transcripts, and model roles, and `open-pstack` stages the plugin into `${VIBE_HOME:-~/.vibe}/plugins/`. Vibe's home follows `VIBE_HOME` when it names an absolute path, in the installer and in the `session_start` hook that reads `pstack-models.md`; a relative value is ignored. The installer now stages every copy in a `.pstack-stage-*` directory beside the destination instead of `pstack.new-<pid>` and `pstack.old-<pid>`, so an interrupted run cannot leave a second `pstack` in Vibe's plugins folder. The README's Vibe update steps move `plugins/pstack` aside before repeating the copy, because copying into the existing directory left Vibe loading the old files. Thanks to @mliemm ([#622](https://github.com/michael-denyer/pstack-claude/pull/622)).
+
 ## 0.9.172 - Answer decision questions and index large transcripts in reflect
 
 `reflect` answers a decision question in the request after synthesizing its findings. For a Claude Code transcript too large to read in full, `index-transcript.mjs` builds an index of typed prompts, compaction summaries, and tool counts with their source line numbers. The index and the finder's opening-prompt search leave out background task notices and interrupt markers. The transcript finder no longer takes a compaction summary for the opening prompt, and an existing project or personal skill is edited where it is. Thanks to @ktwu1997 ([#621](https://github.com/michael-denyer/pstack-claude/pull/621), [#570](https://github.com/michael-denyer/pstack-claude/issues/570)).

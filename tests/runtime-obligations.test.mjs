@@ -120,7 +120,12 @@ describe("a declared Windows hook form the hook source lacks", () => {
     ["a form the row's hooks file was never given", "Vibe", { form: "commandWindows", file: "hooks/hooks.json" }, {}, /^Vibe: windowsHook declares "commandWindows", but .*hooks\.json has no commandWindows for: /],
     ["a hook source that does not exist", "Pi", { form: "module", file: "pi/gone.ts" }, {}, /^Pi: windowsHook names .*pi\/gone\.ts, which does not exist$/],
     ["a module form on a file that is not JavaScript or TypeScript", "Pi", { form: "module", file: "hooks/session-start.sh" }, {}, /is not a JavaScript or TypeScript module$/],
-    ["a hooks file other than the one the row's manifest names", "Codex", { form: "unknown", file: "hooks/hooks.json", why: "x" }, {}, /^Codex: windowsHook names hooks\/hooks\.json, not a hooks file of .*codex-plugin\/plugin\.json \(hooks\/codex-hooks\.json\)$/],
+    ["a hooks file other than the one the row's manifest names", "Codex", { form: "unknown", file: "hooks/hooks.json", why: "x" }, {}, /^Codex: windowsHook names hooks\/hooks\.json, not a hook source of Codex \(hooks\/codex-hooks\.json\)$/],
+    ["a module the runtime does not load", "Muse", { form: "module", file: "pi/index.ts" }, {}, /^Muse: windowsHook names pi\/index\.ts, not a hook source of Muse \(\.muse-plugin\/plugin\.json\)$/],
+    ["a module another runtime loads", "OMP", { form: "module", file: "opencode/index.js" }, {}, /^OMP: windowsHook names opencode\/index\.js, not a hook source of OMP \(omp\/index\.mjs\)$/],
+    ["no hook, where the manifest carries one", "Muse", { form: "none", why: "x" }, {}, /^Muse: windowsHook declares "none", but Muse loads a hook from \.muse-plugin\/plugin\.json$/],
+    ["no hook, where the runtime loads a hooks file by its place", "Antigravity", { form: "none", why: "x" }, {}, /^Antigravity: windowsHook declares "none", but Antigravity loads a hook from hooks\.json$/],
+    ["no hook, where Claude Code loads one", "Claude Code", { form: "none", why: "x" }, {}, /^Claude Code: windowsHook declares "none", but Claude Code loads a hook from hooks\/hooks\.json$/],
     ["no hook, without the reason", "Kimi Code CLI", { form: "none" }, {}, /^Kimi Code CLI: windowsHook form "none" needs a why$/],
     ["no hook, yet a hooks file", "Kimi Code CLI", { form: "none", why: "x", file: "hooks/hooks.json" }, {}, /form "none" names no file, since there is no hook$/],
     ["unknown, without the reason", "Vibe", { form: "unknown", file: "vibe/ai.mistral.vibe/hooks.toml" }, {}, /^Vibe: windowsHook form "unknown" needs a why$/],
@@ -128,6 +133,21 @@ describe("a declared Windows hook form the hook source lacks", () => {
   ])("fails %s", (_, name, windowsHook, over, fault) => {
     const faults = faultsOf(name, { windowsHook }, over);
     expect(faults.filter((line) => fault.test(line))).toHaveLength(1);
+  });
+
+  // The hook source comes from the manifest where it names one, so a
+  // declaration that still names the old file fails once the manifest moves.
+  test("fails a module once the manifest loads another file", () => {
+    const over = edited("package.json", (text) => {
+      const manifest = JSON.parse(text);
+      manifest.pi.extensions = ["./plugins/pstack/pi/other.ts"];
+      return JSON.stringify(manifest);
+    });
+    expect(faultsOf("Pi", {}, over)).toEqual(["Pi: windowsHook names pi/index.ts, not a hook source of Pi (pi/other.ts)"]);
+  });
+
+  test("fails a row that names no hook source", () => {
+    expect(faultsOf("OMP", { hookSources: undefined })).toEqual(["OMP: hookSources must list the files OMP loads a hook from, or [] for none"]);
   });
 
   // An unknown stays honest: once the hooks file gains a Windows form, the

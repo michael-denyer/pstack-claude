@@ -2,6 +2,7 @@
 // generator iterates, with each runtime's Model names renderer, models.json
 // check, versioned manifest, packaging validator, and hooks files.
 
+import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 
@@ -30,7 +31,10 @@ import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 // and the tests iterate, so a new runtime is asked for each:
 // - `windowsHook`: how its session hook runs on Windows. `form` is one of
 //   WINDOWS_HOOK_FORMS, and `file` is the hook source the form is checked
-//   against, relative to the plugin root.
+//   against, relative to the plugin root. `file` must be one of the files the
+//   runtime loads a hook from, which `hooks` gives for a row whose manifest
+//   names hooks files and `hookSources` gives, from the manifest, for the
+//   rest; `none` must have no such file.
 // - `sheetReaders`: the shipped files that read pstack-models.md for it, each
 //   with the helpers it reads `through` and either the test file whose
 //   `sheetCasesFor` loop runs it (`cases`, and `windowsCases` for a reader
@@ -57,6 +61,7 @@ export const CLAUDE_CODE = {
     file: "hooks/hooks.json",
     why: "the hook's one command starts a .sh script; nothing here says which shell Claude Code runs a plugin hook with on Windows",
   },
+  hookSources: () => ["hooks/hooks.json"],
   sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
   reflect: {
     folder: "`.claude/skills/<skill>/`",
@@ -95,6 +100,7 @@ export const RUNTIMES = [
     checkModels: checkPiModels,
     manifest: "package.json",
     validate: ({ text, pathExists }) => validatePiPackage(text, { pathExists }),
+    hookSources: (manifest) => manifest.pi.extensions.map(fromRepoRoot),
   },
   {
     name: "GitHub Copilot",
@@ -145,6 +151,7 @@ export const RUNTIMES = [
     manifest: `${PLUGIN}/.muse-plugin/plugin.json`,
     validate: ({ manifest, read, pathExists }) =>
       validateMuseManifest(manifest, { claude: JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`)), pathExists }),
+    hookSources: (manifest) => (manifest.capabilities?.hooks?.length ? [".muse-plugin/plugin.json"] : []),
     stampManifest: stampMuseManifest,
   },
   {
@@ -163,6 +170,7 @@ export const RUNTIMES = [
     // hooks file of its own.
     manifest: `${PLUGIN}/.claude-plugin/plugin.json`,
     validate: validateMiniMaxPackage,
+    hookSources: () => ["hooks/hooks.json"],
   },
   {
     name: "Antigravity",
@@ -186,6 +194,7 @@ export const RUNTIMES = [
     manifest: `${PLUGIN}/.antigravity-plugin/plugin.json`,
     validate: ({ manifest, read, statOf, checkExecutable }) =>
       validateAgyManifest(manifest, { claude: JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`)), read, statOf, checkExecutable }),
+    hookSources: () => ["hooks.json"],
   },
   {
     name: "OMP",
@@ -197,6 +206,7 @@ export const RUNTIMES = [
     manifest: `${PLUGIN}/package.json`,
     validate: ({ manifest, read, pathExists }) =>
       validateOmpPackage(manifest, { marketplace: JSON.parse(read(".claude-plugin/marketplace.json")), pathExists }),
+    hookSources: (manifest) => manifest.omp.extensions,
   },
   {
     name: "Kimi Code CLI",
@@ -211,6 +221,7 @@ export const RUNTIMES = [
     },
     manifest: "kimi.plugin.json",
     validate: ({ manifest, pathExists }) => validateKimiManifest(manifest, { pathExists }),
+    hookSources: () => [],
   },
   {
     name: "Grok Build",
@@ -221,6 +232,7 @@ export const RUNTIMES = [
     reflect: { unknown: "grok.md has no reflect row and names no folder Grok Build loads project skills from" },
     manifest: `${PLUGIN}/.grok-plugin/plugin.json`,
     validate: ({ manifest, pathExists, agentSkills }) => validateGrokPlugin(manifest, { pathExists, agentSkills }),
+    hookSources: () => [],
   },
   {
     name: "DeepSeek Harness",
@@ -231,6 +243,7 @@ export const RUNTIMES = [
     reflect: { unknown: "dsh-tools.md has no reflect row and names no folder DeepSeek Harness loads project skills from" },
     // Skills-only: the filesystem provider reads the shared tree; no native
     // plugin manifest or host package dependencies are needed.
+    hookSources: () => [],
   },
   {
     name: "OpenCode 2",
@@ -245,6 +258,7 @@ export const RUNTIMES = [
     },
     manifest: "package.json",
     validate: ({ manifest, pathExists }) => validateOpenCodePackage(manifest, { pathExists }),
+    hookSources: (manifest) => [fromRepoRoot(manifest.exports["./server"])],
   },
   {
     name: "Vibe",
@@ -265,6 +279,7 @@ export const RUNTIMES = [
     // routing hook and one subagent document per Claude agent.
     manifest: `${PLUGIN}/vibe/plugin.json`,
     validate: validateVibeBuild,
+    hookSources: (manifest) => Object.keys(manifest.extensions ?? {}).map((extension) => `vibe/${extension}/hooks.toml`),
   },
 ].map((runtime) => ({
   ...runtime,
@@ -913,17 +928,21 @@ export function windowsSessionStart(subject, read) {
 
 const reason = (value) => typeof value === "string" && value.trim() !== "";
 
-function hooksFilesOf(subject, read) {
-  if (!subject.hooks) return undefined;
-  let manifest;
+// A path in a repository-root manifest, made relative to the plugin root.
+const fromRepoRoot = (file) => posix.relative(PLUGIN, file);
+
+// The files, relative to the plugin root, that `subject`'s runtime loads a
+// hook from, by its `hooks` or `hookSources` reader. Undefined when the
+// manifest does not parse or lacks what the reader looks for: the packaging
+// check reports that, once.
+function hookSourcesOf(subject, read) {
   try {
-    manifest = JSON.parse(read(subject.manifest));
+    const manifest = subject.manifest === undefined ? undefined : JSON.parse(read(subject.manifest));
+    const files = (subject.hooks ?? subject.hookSources)(manifest);
+    return files.filter((file) => typeof file === "string").map((file) => file.replace(/^\.\//, ""));
   } catch {
     return undefined;
   }
-  if (typeof manifest !== "object" || !manifest) return undefined;
-  const files = subject.hooks(manifest).filter((file) => typeof file === "string");
-  return files.length ? files.map((file) => file.replace(/^\.\//, "")) : undefined;
 }
 
 // What `subject` (a RUNTIMES row or CLAUDE_CODE) leaves out of its declared
@@ -957,11 +976,18 @@ export function obligationFaults(subject, { read, exists }) {
         }
       }
     }
-    // A row that names hooks files through its manifest declares the form of
-    // one of them. A manifest that does not parse is the packaging check's to
-    // report, once, so it is not a fault here.
-    const named = hooksFilesOf(subject, read);
-    if (named && !named.includes(hook.file)) fail("windowsHook", `names ${hook.file}, not a hooks file of ${subject.manifest} (${named.join(", ")})`);
+    // The declared file is one the runtime loads a hook from, and "none" is
+    // declared only where it loads none.
+    if (typeof (subject.hooks ?? subject.hookSources) !== "function") {
+      fail("hookSources", `must list the files ${subject.name} loads a hook from, or [] for none`);
+    } else {
+      const sources = hookSourcesOf(subject, read);
+      if (sources && hook.form === "none" && sources.length) {
+        fail("windowsHook", `declares "none", but ${subject.name} loads a hook from ${sources.join(", ")}`);
+      } else if (sources && typeof hook.file === "string" && !sources.includes(hook.file)) {
+        fail("windowsHook", `names ${hook.file}, not a hook source of ${subject.name} (${sources.join(", ") || "it loads none"})`);
+      }
+    }
   }
 
   const readers = subject.sheetReaders;

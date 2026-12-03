@@ -1,15 +1,19 @@
 // A stand-in for `gh` that watch-pr's GhGitHubReader spawns from PATH.
 //
-// Replay (WATCH_REPLAY_FIXTURE names a fixture): answers each request from
-// the fixture and exits 1 for a request the fixture does not hold, so a
-// changed read fails the replay and never reaches GitHub.
+// Replay ({ fixture }): answers each request from the fixture and exits 1 for
+// a request the fixture does not hold, so a changed read fails the replay and
+// never reaches GitHub.
 //
-// Record (WATCH_REPLAY_GH names the real gh, WATCH_REPLAY_LOG a file): passes
-// a read through to GitHub and appends the answer to the log. It refuses
-// every request that is not one of READS, so a recording cannot change
-// anything on GitHub.
+// Record ({ gh, log }): passes a read through to the real gh and appends the
+// answer to the log. It refuses every request that is not one of READS, so a
+// recording cannot change anything on GitHub.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
+
+/** Replay a fixture, or record the real gh's answers into a log. */
+export type Transport =
+  | { readonly fixture: string }
+  | { readonly gh: string; readonly log: string };
 
 export interface RecordedCall {
   readonly code: number;
@@ -22,10 +26,11 @@ export interface Fixture {
   readonly pr: string;
   readonly head: string;
   readonly recorded: string;
+  /** Each answer, under its request's name (see requestName). */
   readonly calls: Readonly<Record<string, RecordedCall>>;
 }
 export interface LoggedCall {
-  readonly key: string;
+  readonly request: string;
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -77,7 +82,7 @@ function operation(args: readonly string[]): string | null {
 // operation and variables, not its document, so a fixture stays small and a
 // reworded query still replays. A query that asks for a field the fixture
 // lacks fails watch-pr's own parse, which is the signal to record again.
-export function requestKey(args: readonly string[]): string {
+export function requestName(args: readonly string[]): string {
   if (args[0] !== "api" || args[1] !== "graphql") return args.join(" ");
   const variables = args.filter(
     (arg, index) =>
@@ -91,12 +96,12 @@ export const isRead = (args: readonly string[]): boolean =>
 
 function replay(args: readonly string[], fixture: string): number {
   const { calls } = JSON.parse(readFileSync(fixture, "utf8")) as Fixture;
-  const key = requestKey(args);
-  if (!Object.hasOwn(calls, key)) {
-    console.error(`replay: the fixture holds no answer for: ${key}`);
+  const request = requestName(args);
+  if (!Object.hasOwn(calls, request)) {
+    console.error(`replay: the fixture holds no answer for: ${request}`);
     return 1;
   }
-  const { code, json, stdout = "", stderr = "" } = calls[key];
+  const { code, json, stdout = "", stderr = "" } = calls[request];
   process.stdout.write(
     json === undefined ? stdout : `${JSON.stringify(json)}\n`
   );
@@ -117,7 +122,7 @@ function record(args: readonly string[], gh: string, log: string): number {
   });
   if (result.error) throw result.error;
   const call: LoggedCall = {
-    key: requestKey(args),
+    request: requestName(args),
     code: result.status ?? 1,
     stdout: result.stdout,
     stderr: result.stderr,
@@ -128,22 +133,12 @@ function record(args: readonly string[], gh: string, log: string): number {
   return call.code;
 }
 
-// The `gh` on PATH is a two-line script that calls this with its arguments
-// (see ghOnPath in harness.ts), so no path through a symlink decides whether
-// this file is the main module.
-export function main(
-  args: readonly string[],
-  env: Readonly<Record<string, string | undefined>>
-): number {
-  const {
-    WATCH_REPLAY_FIXTURE: fixture,
-    WATCH_REPLAY_GH: gh,
-    WATCH_REPLAY_LOG: log,
-  } = env;
-  if (fixture) return replay(args, fixture);
-  if (gh && log) return record(args, gh, log);
-  console.error(
-    "replay gh: set WATCH_REPLAY_FIXTURE to replay, or WATCH_REPLAY_GH and WATCH_REPLAY_LOG to record"
-  );
-  return 2;
+// The `gh` on PATH is a short script that calls this with its arguments and
+// the transport written into it (see ghOnPath in harness.ts). No environment
+// variable picks the mode, and no path through a symlink decides whether this
+// file is the main module.
+export function main(args: readonly string[], transport: Transport): number {
+  return "fixture" in transport
+    ? replay(args, transport.fixture)
+    : record(args, transport.gh, transport.log);
 }

@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import type { Transport } from "./gh.ts";
 import type { Pass } from "./watch.ts";
 
 export const REPLAY_DIR = import.meta.dir;
@@ -51,14 +52,14 @@ export interface Head {
 export const heads = (): readonly Head[] =>
   JSON.parse(readFileSync(join(REPLAY_DIR, "heads.json"), "utf8")) as Head[];
 
-// A `gh` for PATH that hands its arguments to gh.ts. Returns its directory.
-export function ghOnPath(dir: string): string {
-  const bin = join(dir, "bin");
+// A `gh` for PATH that hands its arguments to gh.ts, with the transport
+// written into it. Returns the directory to put on PATH.
+export function ghOnPath(bin: string, transport: Transport): string {
   mkdirSync(bin, { recursive: true });
   const gh = join(bin, "gh");
   writeFileSync(
     gh,
-    `#!${process.execPath}\nimport { main } from ${JSON.stringify(join(REPLAY_DIR, "gh.ts"))};\nprocess.exitCode = main(process.argv.slice(2), process.env);\n`
+    `#!${process.execPath}\nimport { main } from ${JSON.stringify(join(REPLAY_DIR, "gh.ts"))};\nprocess.exitCode = main(process.argv.slice(2), ${JSON.stringify(transport)});\n`
   );
   chmodSync(gh, 0o755);
   return bin;
@@ -66,9 +67,9 @@ export function ghOnPath(dir: string): string {
 
 const at = (value: unknown, ...path: readonly (string | number)[]): unknown =>
   path.reduce<unknown>(
-    (current, key) =>
+    (current, step) =>
       typeof current === "object" && current !== null
-        ? (current as Record<string | number, unknown>)[key]
+        ? (current as Record<string | number, unknown>)[step]
         : undefined,
     value
   );
@@ -108,24 +109,14 @@ export function outcomeOf(passes: {
   };
 }
 
-/** Replay a fixture, or record the real gh's answers into a log. */
-export type Transport =
-  | { readonly fixture: string }
-  | { readonly gh: string; readonly log: string };
-
-// Runs watch.ts over `head` with the stand-in `gh` in `bin` first on PATH.
+// Runs watch.ts over `head`. Given `bin`, the child gets one variable, a PATH
+// with that directory first, which is all a replay needs. Given none, the
+// child inherits this process's environment as it stands: a recording needs
+// gh's sign-in, and the recorder puts its stand-in first on its own PATH.
 export function runWatch(
   head: Pick<Head, "owner" | "repo" | "pr" | "head">,
-  bin: string,
-  transport: Transport
+  bin?: string
 ): { readonly status: Pass; readonly watch: Pass } {
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    PATH: `${bin}${delimiter}${process.env.PATH}`,
-    WATCH_REPLAY_FIXTURE: "fixture" in transport ? transport.fixture : "",
-    WATCH_REPLAY_GH: "gh" in transport ? transport.gh : "",
-    WATCH_REPLAY_LOG: "log" in transport ? transport.log : "",
-  };
   const result = spawnSync(
     process.execPath,
     [
@@ -139,7 +130,9 @@ export function runWatch(
       encoding: "utf8",
       timeout: 120_000,
       maxBuffer: 64 * 1024 * 1024,
-      env,
+      ...(bin === undefined
+        ? {}
+        : { env: { PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` } }),
     }
   );
   if (result.error) throw result.error;

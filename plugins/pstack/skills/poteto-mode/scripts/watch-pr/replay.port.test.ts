@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isRead, requestKey, type Fixture } from "./replay/gh.ts";
+import { isRead, requestName, type Fixture } from "./replay/gh.ts";
 import {
   fixturePath,
   ghOnPath,
@@ -26,13 +26,14 @@ import {
 } from "./replay/harness.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "watch-replay-"));
-const bin = ghOnPath(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const fixtureOf = (head: Head): Fixture =>
   JSON.parse(readFileSync(fixturePath(head.name), "utf8")) as Fixture;
 const replay = (head: Head, fixture = fixturePath(head.name)): Outcome =>
-  outcomeOf(runWatch(head, bin, { fixture }));
+  outcomeOf(
+    runWatch(head, ghOnPath(mkdtempSync(join(dir, "gh-")), { fixture }))
+  );
 const headNamed = (name: string): Head => {
   const head = heads().find((item) => item.name === name);
   if (head === undefined) throw new Error(`heads.json has no ${name}`);
@@ -83,8 +84,8 @@ describe("a recorded head with one fact changed", () => {
     () => {
       const head = headNamed("grafana-139602-cancelled-suites-beside-green");
       const fixture = fixtureOf(head);
-      const suitesKey = Object.keys(fixture.calls).find((key) =>
-        key.includes("/check-suites?")
+      const suitesKey = Object.keys(fixture.calls).find((name) =>
+        name.includes("/check-suites?")
       );
       if (suitesKey === undefined) throw new Error("no suites call recorded");
       const pages = fixture.calls[suitesKey].json as {
@@ -127,8 +128,8 @@ describe("a recorded head with one fact changed", () => {
     () => {
       const head = headNamed("octocat-hello-world-34-no-checks");
       const fixture = fixtureOf(head);
-      const checksKey = Object.keys(fixture.calls).find((key) =>
-        key.startsWith("pr checks ")
+      const checksKey = Object.keys(fixture.calls).find((name) =>
+        name.startsWith("pr checks ")
       );
       const { [checksKey ?? ""]: _dropped, ...rest } = fixture.calls;
       const changed = join(dir, "no-checks-answer.json");
@@ -205,16 +206,16 @@ describe("the stand-in gh", () => {
 
   it("refuses a write through the gh on PATH and runs nothing", () => {
     const cwd = mkdtempSync(join(dir, "refused-"));
+    // In place of the real gh: touch would leave files named after the
+    // arguments in the empty working directory if the stand-in ran it.
+    const bin = ghOnPath(mkdtempSync(join(dir, "gh-")), {
+      gh: "/usr/bin/touch",
+      log: join(cwd, "log"),
+    });
     const result = spawnSync(join(bin, "gh"), ["pr", "merge", "1"], {
       encoding: "utf8",
       cwd,
-      env: {
-        PATH: process.env.PATH,
-        // In place of the real gh: touch would leave files named after the
-        // arguments in the empty working directory if the stand-in ran it.
-        WATCH_REPLAY_GH: "/usr/bin/touch",
-        WATCH_REPLAY_LOG: join(cwd, "log"),
-      },
+      env: { PATH: process.env.PATH },
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
@@ -225,9 +226,9 @@ describe("the stand-in gh", () => {
 
   it("names a GraphQL request by its operation and variables, not its document", () => {
     expect(
-      requestKey(graphql("query PrCheckRollup($owner: String!) {\n  a\n}"))
+      requestName(graphql("query PrCheckRollup($owner: String!) {\n  a\n}"))
     ).toBe("graphql PrCheckRollup owner=o pr=1");
-    expect(requestKey(["pr", "checks", "1", "--repo", "o/r"])).toBe(
+    expect(requestName(["pr", "checks", "1", "--repo", "o/r"])).toBe(
       "pr checks 1 --repo o/r"
     );
   });

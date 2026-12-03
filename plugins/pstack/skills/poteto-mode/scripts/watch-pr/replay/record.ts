@@ -21,7 +21,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import type { Fixture, LoggedCall, RecordedCall } from "./gh.ts";
 import {
   fixturePath,
@@ -39,12 +39,12 @@ const isObject = (value: unknown): value is Json =>
 const pick = (value: unknown, keys: readonly string[]): Json =>
   Object.fromEntries(
     keys
-      .filter((key) => isObject(value) && key in value)
-      .map((key) => [key, (value as Json)[key]])
+      .filter((name) => isObject(value) && name in value)
+      .map((name) => [name, (value as Json)[name]])
   );
-const rows = (pages: unknown, key: string): Json[] =>
+const rows = (pages: unknown, name: string): Json[] =>
   (Array.isArray(pages) ? pages : []).flatMap((page) =>
-    isObject(page) && Array.isArray(page[key]) ? (page[key] as Json[]) : []
+    isObject(page) && Array.isArray(page[name]) ? (page[name] as Json[]) : []
   );
 
 const SUITE_FIELDS = [
@@ -86,12 +86,12 @@ const pruneRuns = (pages: unknown): unknown => [
 // "someone".
 const reviewBot = (login: string): boolean =>
   /bugbot/i.test(login) || login.toLowerCase() === "cursor";
-const anonymous = (key: string, item: unknown): unknown =>
+const anonymous = (name: string, item: unknown): unknown =>
   typeof item !== "string"
     ? withoutPeople(item)
-    : key === "body"
+    : name === "body"
       ? ""
-      : key === "login" && !reviewBot(item)
+      : name === "login" && !reviewBot(item)
         ? "someone"
         : item;
 const withoutPeople = (value: unknown): unknown =>
@@ -99,22 +99,22 @@ const withoutPeople = (value: unknown): unknown =>
     ? value.map(withoutPeople)
     : isObject(value)
       ? Object.fromEntries(
-          Object.entries(value).map(([key, item]) => [
-            key,
-            anonymous(key, item),
+          Object.entries(value).map(([name, item]) => [
+            name,
+            anonymous(name, item),
           ])
         )
       : value;
 
 // One answer, cut down to what watch-pr parses out of it.
-function prune(key: string, json: unknown): unknown {
-  if (key.startsWith("pr checks ") && Array.isArray(json))
+function prune(name: string, json: unknown): unknown {
+  if (name.startsWith("pr checks ") && Array.isArray(json))
     return json.map((check) =>
       pick(check, ["name", "state", "bucket", "workflow"])
     );
-  if (key.includes("/check-suites?")) return pruneSuites(json);
-  if (key.includes("/actions/runs?")) return pruneRuns(json);
-  if (key.startsWith("graphql ReviewThreads ")) return withoutPeople(json);
+  if (name.includes("/check-suites?")) return pruneSuites(json);
+  if (name.includes("/actions/runs?")) return pruneRuns(json);
+  if (name.startsWith("graphql ReviewThreads ")) return withoutPeople(json);
   return json;
 }
 
@@ -146,9 +146,9 @@ const tally = (names: readonly string[]): Record<string, number> =>
   );
 const dig = (value: unknown, ...path: readonly (string | number)[]): unknown =>
   path.reduce<unknown>(
-    (current, key) =>
+    (current, name) =>
       typeof current === "object" && current !== null
-        ? (current as Json)[key]
+        ? (current as Json)[name]
         : undefined,
     value
   );
@@ -160,7 +160,7 @@ function evidenceOf(
   calls: Readonly<Record<string, RecordedCall>>
 ): Json {
   const answer = (prefix: string): RecordedCall | undefined =>
-    calls[Object.keys(calls).find((key) => key.startsWith(prefix)) ?? ""];
+    calls[Object.keys(calls).find((name) => name.startsWith(prefix)) ?? ""];
   const facts = dig(
     answer("graphql PullRequestFacts ")?.json,
     "data",
@@ -301,10 +301,26 @@ function format(value: unknown, indent = ""): string {
   const items = Array.isArray(value)
     ? value.map((item) => format(item, inner))
     : Object.entries(value).map(
-        ([key, item]) => `${JSON.stringify(key)}: ${format(item, inner)}`
+        ([name, item]) => `${JSON.stringify(name)}: ${format(item, inner)}`
       );
   const [open, close] = Array.isArray(value) ? "[]" : "{}";
   return `${open}\n${items.map((item) => `${inner}${item}`).join(",\n")}\n${indent}${close}`;
+}
+
+// One live run of watch-pr with the recording gh first on PATH. The run keeps
+// this process's environment, which holds gh's sign-in.
+function recording(
+  bin: string,
+  transport: { readonly gh: string; readonly log: string },
+  head: Head
+): ReturnType<typeof runWatch> {
+  const path = process.env.PATH ?? "";
+  process.env.PATH = `${ghOnPath(bin, transport)}${delimiter}${path}`;
+  try {
+    return runWatch(head);
+  } finally {
+    process.env.PATH = path;
+  }
 }
 
 function recordHead(head: Head, gh: string): string[] {
@@ -313,8 +329,7 @@ function recordHead(head: Head, gh: string): string[] {
   try {
     const log = join(dir, "log.jsonl");
     writeFileSync(log, "");
-    const bin = ghOnPath(dir);
-    const live = outcomeOf(runWatch(head, bin, { gh, log }));
+    const live = outcomeOf(recording(join(dir, "record"), { gh, log }, head));
     const calls: Record<string, RecordedCall> = {};
     for (const line of readFileSync(log, "utf8").split("\n").filter(Boolean)) {
       const call = JSON.parse(line) as LoggedCall;
@@ -325,16 +340,16 @@ function recordHead(head: Head, gh: string): string[] {
           ? call.stdout === ""
             ? {}
             : { stdout: call.stdout }
-          : { json: prune(call.key, json) }),
+          : { json: prune(call.request, json) }),
         // gh's stderr matters only when it failed, and then by its first line.
         ...(call.code === 0
           ? {}
           : { stderr: `${call.stderr.trim().split("\n")[0]}\n` }),
       };
-      if (!(call.key in calls)) calls[call.key] = kept;
-      else if (JSON.stringify(calls[call.key]) !== JSON.stringify(kept))
+      if (!(call.request in calls)) calls[call.request] = kept;
+      else if (JSON.stringify(calls[call.request]) !== JSON.stringify(kept))
         problems.push(
-          `GitHub's answer changed while recording: ${call.key}: ${JSON.stringify(calls[call.key]).slice(0, 400)} then ${JSON.stringify(kept).slice(0, 400)}`
+          `GitHub's answer changed while recording: ${call.request}: ${JSON.stringify(calls[call.request]).slice(0, 400)} then ${JSON.stringify(kept).slice(0, 400)}`
         );
     }
     const evidence = evidenceOf(head, gh, calls);
@@ -353,7 +368,9 @@ function recordHead(head: Head, gh: string): string[] {
     };
     const candidate = join(dir, "fixture.json");
     writeFileSync(candidate, `${format(fixture)}\n`);
-    const replayed = outcomeOf(runWatch(head, bin, { fixture: candidate }));
+    const replayed = outcomeOf(
+      runWatch(head, ghOnPath(join(dir, "replay"), { fixture: candidate }))
+    );
     if (JSON.stringify(replayed) !== JSON.stringify(live))
       problems.push(
         `the cut-down fixture replays to ${JSON.stringify(replayed)}, not to the live verdict`

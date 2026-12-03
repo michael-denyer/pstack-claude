@@ -452,6 +452,15 @@ test("every row that declares a Windows command runs the sheet cases here", () =
   expect(sheetReadersIn(TESTS).map((reader) => reader.runtime).sort()).toEqual(declared);
 });
 
+// The suites below run on Windows only, so this reads each command where a
+// pull request from any platform runs: a hook source that drops or moves the
+// Windows command fails here.
+test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))("%s: the hook source holds the %s command", (name) => {
+  const words = [windowsCommand(name)].flat();
+  expect(words.length).toBeGreaterThan(0);
+  expect(words.filter((word) => typeof word !== "string" || word.trim() === "")).toEqual([]);
+});
+
 for (const { runtime, file } of sheetReadersIn(TESTS)) {
   describe.skipIf(process.platform !== "win32" && !required)(`Windows ${runtime} SessionStart hook, through ${file.split("/").at(-1)}`, () => {
     for (const { name, sheet, off } of sheetCasesFor(runtime, file, TESTS)) {

@@ -53,6 +53,7 @@ describe("declared obligations", () => {
       "Claude Code: windowsHook",
       "Muse: reflect",
       "MiniMax Code: windowsHook",
+      "Kimi Code CLI: reflect",
       "Grok Build: reflect",
       "DeepSeek Harness: reflect",
       "OpenCode 2: reflect",
@@ -163,6 +164,16 @@ describe("a declared sheet reader or reflect folder the tree does not carry", ()
     ["words the mapping does not say", { folder: "`.codex/skills/`", stated: "Codex loads `.codex/skills/` in the repository" }, /^Codex: reflect .*codex-tools\.md does not say "Codex loads `\.codex\/skills\/` in the repository"$/],
   ])("fails %s", (_, reflect, fault) => {
     expect(faultsOf("Codex", { reflect })).toEqual([expect.stringMatching(fault)]);
+  });
+
+  // Kimi's mapping names folders for project skills and has no reflect row,
+  // so nothing there has looked at reflect. Its words do not make a folder.
+  test("fails a folder taken from a mapping file with no reflect row", () => {
+    const { tools } = row("Kimi Code CLI");
+    const reflect = { folder: "`.kimi-code/skills/`", stated: "Kimi loads project skills from `.kimi-code/skills/` and `.agents/skills/`" };
+    expect(faultsOf("Kimi Code CLI", { reflect })).toEqual([
+      `Kimi Code CLI: reflect declares a folder, but ${tools} has no reflect row: declare { unknown: <why> } until it has one`,
+    ]);
   });
 
   test("fails a folder its mapping file stops stating", () => {

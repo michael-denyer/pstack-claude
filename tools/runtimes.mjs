@@ -38,7 +38,8 @@ import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 //   code reads the sheet.
 // - `reflect`: the folder the runtime loads a project skill from, where
 //   `reflect` must copy an edited pstack skill, with the words of the mapping
-//   file that state it.
+//   file that state it. Only a mapping file with a `reflect` row can state
+//   one: a file without the row has not looked at reflect on its runtime.
 // A fact this repository does not establish is declared as unknown, with the
 // reason, and `bun tools/generate.mjs --check` lists it. No row guesses.
 const SESSION_START_SH = `${PLUGIN}/hooks/session-start.sh`;
@@ -199,7 +200,11 @@ export const RUNTIMES = [
     modelNames: kimiModelNamesSection,
     windowsHook: { form: "none", why: "no hook: kimi.plugin.json's systemPromptPath loads hooks/kimi-instructions.md as text" },
     sheetReaders: { none: "no code reads the sheet: kimi-tools.md tells the agent to read it before a role-model skill" },
-    reflect: { folder: "`.kimi-code/skills/`", stated: "Kimi loads project skills from `.kimi-code/skills/` and `.agents/skills/`" },
+    reflect: {
+      unknown:
+        "kimi-tools.md has no reflect row: its tool table names `.kimi-code/skills/` and `.agents/skills/` for project " +
+        "skills, and nobody has checked that Kimi loads a reflect copy placed there",
+    },
     manifest: "kimi.plugin.json",
     validate: ({ manifest, pathExists }) => validateKimiManifest(manifest, { pathExists }),
   },
@@ -950,6 +955,8 @@ export function obligationFaults(subject, { read, exists }) {
     const doc = reflect.doc ?? subject.tools;
     if (!reason(reflect.stated) || !reflect.stated.includes(reflect.folder)) fail("reflect", `stated must quote the words of ${doc} that name ${reflect.folder}`);
     else if (!exists(doc) || !read(doc).includes(reflect.stated)) fail("reflect", `${doc} does not say "${reflect.stated}"`);
+    else if (reflect.doc === undefined && !read(doc).split("\n").some((line) => line.startsWith("| `reflect` |")))
+      fail("reflect", `declares a folder, but ${doc} has no reflect row: declare { unknown: <why> } until it has one`);
   }
   return faults;
 }

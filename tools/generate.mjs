@@ -109,7 +109,7 @@ export function stampVersion(text, version, file) {
 // A fence opens at three or more
 // backticks or tildes indented at most three spaces, and closes at the next
 // line that holds nothing but at least as many of the same character.
-function* markdownBlocks(lines) {
+export function* markdownBlocks(lines) {
   for (let i = 0; i < lines.length; i++) {
     const start = i;
     const line = lines[i];

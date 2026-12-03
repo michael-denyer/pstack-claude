@@ -38,6 +38,13 @@ describe("parseFragment", () => {
     expect(parseFragment("a.md", "Run:\n\n```shell\n# check\nbun test\n```\n").body).toContain("# check");
   });
 
+  // A --- line after a list item is a thematic break, and one after a code block underlines nothing.
+  test("passes a horizontal rule after a list or a code block", () => {
+    for (const text of ["- one\n- two\n---\n\nMore.", "1. one\n---\n\nMore.", "Run:\n```shell\nbun test\n```\n---\n\nMore."]) {
+      expect(() => parseFragment("a.md", text)).not.toThrow();
+    }
+  });
+
   for (const [why, name, text, message] of [
     ["a name that is not a slug", "My Change.md", "Text.", "name a fragment"],
     ["a file that is not Markdown", "change.txt", "Text.", "name a fragment"],
@@ -55,6 +62,8 @@ describe("parseFragment", () => {
     ["a code fence left open", "a.md", "Run:\n\n```shell\nbun test\n", "left open"],
     // The credit lands on the last line, and a closing fence with text after it closes nothing.
     ["a credited fragment that ends in a code block", "a.md", "---\nauthor: x\npr: 5\n---\nRun:\n\n```shell\nbun test\n```\n", "left open"],
+    // The credit on a reference definition's line makes it plain text, and the link it served breaks.
+    ["a credited fragment that ends in a link reference definition", "a.md", "---\nauthor: x\npr: 5\n---\nSee [the map][m].\n\n[m]: ../plugins/a.md\n", "link reference definition"],
   ]) {
     test(`rejects ${why}`, () => {
       expect(() => parseFragment(name, text)).toThrow(message);
@@ -99,6 +108,12 @@ describe("foldChangelog", () => {
     const linked = [{ name: "l.md", body: "See [the map](../plugins/pstack/a.md) and [a page](https://x.test/../y).\n\n[ref]: ../docs/b.md", authors: [] }];
     const out = foldChangelog(CHANGELOG, { version: "0.9.174", title: "Links", fragments: linked, repoUrl: URL_ });
     expect(out).toContain("See [the map](plugins/pstack/a.md) and [a page](https://x.test/../y).\n\n[ref]: docs/b.md\n");
+  });
+
+  test("leaves a ../ link inside inline code or a code block as written", () => {
+    const shown = "Write `[map](../plugins/x.md)` in a fragment.\n\n```md\n[map](../plugins/x.md)\n[ref]: ../plugins/x.md\n```\n\nSee [the map](../plugins/a.md).";
+    const out = foldChangelog(CHANGELOG, { version: "0.9.174", title: "Shown", fragments: [{ name: "s.md", body: shown, authors: [] }], repoUrl: URL_ });
+    expect(out).toContain(shown.replace("(../plugins/a.md)", "(plugins/a.md)"));
   });
 
   test("refuses no fragments, no title, and a credit with no pull request", () => {

@@ -30,7 +30,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseFrontmatter, proseLines, versionHeadings } from "./generate.mjs";
+import { markdownBlocks, parseFrontmatter, versionHeadings } from "./generate.mjs";
 import { isMain } from "./plugin.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -65,10 +65,12 @@ export function parseFragment(name, text) {
   if (!body) throw new Error(`${FRAGMENTS}/${name}: the fragment has no text`);
   // A heading would split the release entry, and a version heading would
   // start a release of its own. A "# comment" in a code block is not one.
-  // A line of = or - under a line of text is a setext heading.
-  const prose = proseLines(body);
-  const setext = (line, i) => i > 0 && prose[i - 1].trim() !== "" && /^ {0,3}(=+|-+)\s*$/.test(line);
-  if (prose.some((line, i) => /^ {0,3}#{1,6}(\s|$)/.test(line) || setext(line, i))) {
+  // A line of = or - under a paragraph line is a setext heading; under a list
+  // item or a code block it is not.
+  const blocks = [...markdownBlocks(body.split("\n"))];
+  const paragraph = (block) => block !== undefined && block.close === undefined && block.line.trim() !== "" && !/^ {0,3}([-+*]|\d{1,9}[.)])(\s|$)/.test(block.line);
+  const heading = (block, i) => block.close === undefined && (/^ {0,3}#{1,6}(\s|$)/.test(block.line) || (/^ {0,3}(=+|-+)\s*$/.test(block.line) && paragraph(blocks[i - 1])));
+  if (blocks.some(heading)) {
     throw new Error(`${FRAGMENTS}/${name}: a fragment holds paragraphs, not headings; fold writes the release heading`);
   }
   // The fold appends a credit to the last line and older entries after the
@@ -76,6 +78,10 @@ export function parseFragment(name, text) {
   const after = "## 0.0.0 - the next entry";
   if (!versionHeadings(`${body}${authors.length ? " Thanks to @x." : ""}\n\n${after}`).includes(after)) {
     throw new Error(`${FRAGMENTS}/${name}: a code block is left open; close it, and end a credited fragment with a sentence, not a code block`);
+  }
+  // The credit on a reference definition's line would make it plain text.
+  if (authors.length && /^ {0,3}\[[^\]]+\]:/.test(body.split("\n").at(-1))) {
+    throw new Error(`${FRAGMENTS}/${name}: end a credited fragment with a sentence, not a link reference definition`);
   }
   return { name, body, authors, pr: data.pr };
 }
@@ -93,6 +99,15 @@ export function nextVersion(current, requested) {
 
 const compareVersions = (a, b) => a.map((part, i) => part - b[i]).find((d) => d !== 0) ?? 0;
 
+// A line's ../ link targets outside inline code, made to resolve from the
+// repository root.
+const fromRoot = (line) =>
+  line
+    .replace(/^( {0,3}\[[^\]]+\]:[ \t]*)\.\.\//, "$1")
+    .split(/(`+[^`]*`+)/)
+    .map((part, i) => (i % 2 ? part : part.replace(/\]\(\.\.\//g, "](")))
+    .join("");
+
 // The CHANGES.md text with a new release entry above the newest one. Each
 // fragment is one or more paragraphs; a credited fragment ends with the credit
 // line the changelog has always used.
@@ -101,8 +116,10 @@ export function foldChangelog(changelog, { version, title, fragments, repoUrl })
   if (!fragments.length) throw new Error(`no fragments in ${FRAGMENTS}/ to fold`);
   const paragraphs = fragments.map(({ name, body: written, authors, pr }) => {
     // A fragment links from changes/, as the link check reads it there; the
-    // entry links from the repository root.
-    const body = written.replace(/\]\(\.\.\//g, "](").replace(/^( {0,3}\[[^\]]+\]:[ \t]*)\.\.\//gm, "$1");
+    // entry links from the repository root. Code keeps a link as written.
+    const lines = written.split("\n");
+    for (const { start, close } of markdownBlocks(lines)) if (close === undefined) lines[start] = fromRoot(lines[start]);
+    const body = lines.join("\n");
     if (!authors.length) return body;
     if (!pr) throw new Error(`${FRAGMENTS}/${name}: credits ${authors.join(", ")} but no pull request is known; set pr: in its frontmatter`);
     const names = new Intl.ListFormat("en", { type: "conjunction" }).format(authors.map((author) => `@${author}`));

@@ -3,8 +3,9 @@
 // drift, and the CLI runs end to end against stub harness binaries in a
 // throwaway HOME.
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -413,9 +414,79 @@ describe("open-pstack CLI", () => {
     rmSync(vibeHome, { recursive: true, force: true });
   });
 
+  // Vibe expands a leading ~ in VIBE_HOME and resolves any other relative value
+  // against its own working directory, which the installer cannot know, so it
+  // installs under ~/.vibe and says so.
+  run("--only vibe expands ~ in VIBE_HOME and warns when it ignores a relative one", () => {
+    const absolute = join(tmpdir(), "vibe-home");
+    for (const [value, home, warned] of [
+      ["relative/vibe", ".vibe", true],
+      ["~/vibe", "vibe", false],
+      ["~/.vibe", ".vibe", false],
+      ["", ".vibe", false],
+      [absolute, null, false],
+    ]) {
+      const s = sandbox({}, { VIBE_HOME: value });
+      const r = s.open("--only", "vibe", "--dry-run");
+      expect(r.code).toBe(0);
+      expect(r.out).toContain(`-> ${join(home === null ? absolute : join(s.home, home), "plugins", "pstack")}\n`);
+      expect(r.out.includes("warning:")).toBe(warned);
+      if (warned) expect(r.out).toContain(`warning: VIBE_HOME "${value}" is not an absolute path`);
+    }
+  });
+
+  // A run whose renames both failed keeps the old copy in its staging folder,
+  // since that copy is the only one left, so a failed run removes nothing. A
+  // run still copying keeps its folder, and so does another destination.
+  run("a successful staging run removes only the staging folders earlier runs of the same destination left", () => {
+    const s = sandbox();
+    const source = join(s.root, "source");
+    mkdirSync(source);
+    writeFileSync(join(source, "plugin.json"), "{}");
+    const parent = join(s.root, "plugins");
+    const dest = join(parent, "pstack");
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    const live = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+    try {
+      const kept = join(parent, `.pstack-stage-${dead}-pstack-kept01`, "old");
+      const stays = [`.pstack-stage-${live.pid}-pstack-live01`, `.pstack-stage-${dead}-pstack-agy-other1`, "other-plugin"];
+      for (const dir of [kept, join(parent, ".pstack-stage-legacy", "new"), ...stays.map((name) => join(parent, name, "new"))]) {
+        mkdirSync(dir, { recursive: true });
+      }
+      const step = { kind: "stage", from: source, to: dest };
+      expect(execute({ ...step, from: join(s.root, "missing") }, {}).ok).toBe(false);
+      expect(existsSync(kept)).toBe(true);
+      expect(execute(step, {})).toEqual({ ok: true });
+      expect(readdirSync(parent).sort()).toEqual([...stays, "pstack"].sort());
+    } finally {
+      live.kill();
+    }
+  });
+
+  // A staging folder that cannot be removed must not fail the install.
+  test.skipIf(onWindows || process.getuid?.() === 0)("a staging folder it cannot remove is reported and the install goes on", () => {
+    const vibeHome = join(tmpdir(), `open-pstack-locked-vibe-${process.pid}`);
+    const s = sandbox({}, { VIBE_HOME: vibeHome });
+    const locked = [join(s.xdg, "open-pstack"), join(vibeHome, "plugins")].map((parent) => join(parent, ".pstack-stage-locked", "new"));
+    for (const dir of locked) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "plugin.json"), "{}");
+      chmodSync(dir, 0o555);
+    }
+    try {
+      const r = s.open("--only", "vibe");
+      expect(r.code).toBe(0);
+      for (const dir of locked) expect(r.out).toContain(`could not remove ${dirname(dir)}`);
+      expect(existsSync(join(vibeHome, "plugins", "pstack", "plugin.json"))).toBe(true);
+    } finally {
+      for (const dir of locked) chmodSync(dir, 0o755);
+      rmSync(vibeHome, { recursive: true, force: true });
+    }
+  });
+
   // Vibe loads every directory in its plugins folder and drops all plugins that
   // share a name, so a copy left by an interrupted run must not look like one.
-  test.skipIf(onWindows)("a killed staging run leaves nothing that holds a manifest beside the destination", () => {
+  test.skipIf(onWindows)("a killed staging run leaves nothing that holds a manifest, and the next run removes it", () => {
     const s = sandbox();
     const source = join(s.root, "source");
     mkdirSync(join(source, ".claude-plugin"), { recursive: true });
@@ -437,6 +508,8 @@ describe("open-pstack CLI", () => {
       expect(existsSync(join(parent, entry, "plugin.json"))).toBe(false);
       expect(existsSync(join(parent, entry, ".claude-plugin"))).toBe(false);
     }
+    expect(execute({ kind: "stage", from: source, to: dest }, {})).toEqual({ ok: true });
+    expect(readdirSync(parent)).toEqual(["pstack"]);
   });
 
   run("a staging failure exits 1 and leaves no partial copy", () => {

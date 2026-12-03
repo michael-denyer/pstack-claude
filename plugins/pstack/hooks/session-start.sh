@@ -55,10 +55,13 @@ case "$runtime" in
   vibe)
     # Vibe sets PLUGIN_ROOT for a plugin hook and runs it in the plugin root.
     : "${PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
-    # Vibe reads $VIBE_HOME when it is set. The hook runs in the plugin root, so
-    # a relative value would name another directory than Vibe's; ignore it.
+    # Vibe reads $VIBE_HOME when it is set and expands a leading ~. The hook
+    # runs in the plugin root, so any other relative value would name another
+    # directory than Vibe's; ignore it. Under Git Bash on Windows an absolute
+    # value starts with a drive letter.
     case "${VIBE_HOME:-}" in
-      /*) sheet="$VIBE_HOME/pstack-models.md" ;;
+      /* | [A-Za-z]:[\\/]*) sheet="$VIBE_HOME/pstack-models.md" ;;
+      "~" | "~"/*) sheet="$HOME${VIBE_HOME#?}/pstack-models.md" ;;
       *) sheet="$HOME/.vibe/pstack-models.md" ;;
     esac
     reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"

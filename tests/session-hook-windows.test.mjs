@@ -68,10 +68,11 @@ const required = process.env.PSTACK_REQUIRE_WINDOWS_HOOK === "1";
 
 describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity SessionStart hook", () => {
   test.each([
-    ["injects the mandate", undefined, undefined, false],
-    ["honors the environment opt-out", "off", undefined, true],
-    ["honors the sheet opt-out", undefined, Buffer.from("\ufeffsession hook: off\r\n", "utf16le"), true],
-  ])("%s with only Git cmd on PATH", (_, sessionHook, sheet, off) => {
+    ["injects the mandate", undefined, undefined, false, []],
+    ["injects saved role lines", undefined, "bug-fix: pro\r\ninterrogate reviewers: flash_lite, inherit\r\n", false, ["bug-fix: pro", "interrogate reviewers: flash_lite, inherit"]],
+    ["honors the environment opt-out", "off", undefined, true, []],
+    ["honors the sheet opt-out", undefined, Buffer.from("\ufeffsession hook: off\r\n", "utf16le"), true, []],
+  ])("%s with only Git cmd on PATH", (_, sessionHook, sheet, off, roles) => {
     const fixture = mkdtempSync(join(tmpdir(), "pstack windows agy "));
     const gitCmd = join(process.env.ProgramFiles, "Git", "cmd");
     const plugin = join(fixture, "plugin with spaces");
@@ -98,7 +99,9 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
       });
       if (result.error) throw result.error;
       expect({ status: result.status, err: result.stderr }).toEqual({ status: 0, err: "" });
-      const text = readFileSync(join(plugin, "hooks/session-start-agy.md"), "utf8").trimEnd();
+      const mandate = readFileSync(join(plugin, "hooks/session-start-agy.md"), "utf8").trimEnd();
+      const note = readFileSync(join(plugin, "hooks/session-start-agy-sheet.md"), "utf8").trimEnd();
+      const text = roles.length ? `${mandate}\n\n${note}\n${roles.join("\n")}` : mandate;
       expect(JSON.parse(result.stdout)).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
     } finally {
       rmSync(fixture, { recursive: true, force: true });

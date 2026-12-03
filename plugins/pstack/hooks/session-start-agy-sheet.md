@@ -1,0 +1,1 @@
+These are the user's saved pstack model choices from the Antigravity model sheet. Each role line is an explicit model instruction for `invoke_subagent`'s `Model` parameter; `inherit`, `inherit-parent`, or `auto` omits `Model` so the subagent uses the parent session's active model. Use these instead of reading the sheet:

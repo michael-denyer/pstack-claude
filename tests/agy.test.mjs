@@ -62,6 +62,13 @@ describe("agy-tools.md Model names", () => {
   test("is the section the mapping file carries", () => {
     expect(mapping).toContain(section);
   });
+
+  test("keeps agents off the protected model sheet and defaults panels to inherit", () => {
+    expect(section).toContain("system protection boundary");
+    expect(section).toContain("do not read or write it directly");
+    expect(section).toContain("omit `Model`");
+    expect(section).toContain("Do not fan out across `pro`, `flash`, and `flash_lite`");
+  });
 });
 
 describe("agy-tools.md task tracking", () => {

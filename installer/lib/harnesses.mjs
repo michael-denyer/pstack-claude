@@ -122,19 +122,27 @@ export const HARNESSES = [
     // Vibe's native plugin format needs its manifest at the plugin root, so the
     // build under vibe/ is copied there after the shared tree.
     // Vibe loads user plugins from $VIBE_HOME/plugins when VIBE_HOME is set. A
-    // relative value is ignored, since Vibe resolves it against its own
-    // working directory and this one may differ.
-    steps: ({ home, env, pluginDir }) => [
-      {
-        kind: "stage",
-        from: pluginDir,
-        to: join(isAbsolute(env.VIBE_HOME ?? "") ? env.VIBE_HOME : join(home, ".vibe"), "plugins", "pstack"),
-        add: [
-          { from: "vibe/plugin.json", to: "plugin.json" },
-          { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },
-        ],
-      },
-    ],
+    // relative value is ignored, with a warning, since Vibe resolves it against
+    // its own working directory and this one may differ.
+    steps: ({ home, env, pluginDir }) => {
+      const vibeHome = env.VIBE_HOME ?? "";
+      const ignored = vibeHome !== "" && !isAbsolute(vibeHome);
+      const to = join(isAbsolute(vibeHome) ? vibeHome : join(home, ".vibe"), "plugins", "pstack");
+      return [
+        {
+          kind: "stage",
+          from: pluginDir,
+          to,
+          add: [
+            { from: "vibe/plugin.json", to: "plugin.json" },
+            { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },
+          ],
+          ...(ignored && {
+            warning: `VIBE_HOME "${vibeHome}" is not an absolute path, so pstack goes to ${to}, where Vibe does not look while VIBE_HOME is set. Set VIBE_HOME to an absolute path and run again.`,
+          }),
+        },
+      ];
+    },
   },
   {
     id: "agy",

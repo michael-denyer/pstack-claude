@@ -190,7 +190,7 @@ export async function main(argv) {
   if (needsBundle) {
     console.log(`\nStaging the bundled plugin at ${ctx.pluginDir}`);
     try {
-      stagePlugin(source, ctx.pluginDir);
+      for (const warning of stagePlugin(source, ctx.pluginDir)) console.log(`  ${warning}`);
     } catch (error) {
       console.error(`Could not stage the plugin at ${ctx.pluginDir}: ${error.message}`);
       return 1;

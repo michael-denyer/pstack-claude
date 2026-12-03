@@ -109,6 +109,42 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
   });
 });
 
+// On Windows, Vibe runs a hook's command in the session's shell. Under Git Bash
+// VIBE_HOME holds a drive-letter path, and a hook that ignored it would find no
+// sheet in the user's home and inject the mandate.
+describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe SessionStart hook", () => {
+  test.each([["backslashes", "\\"], ["forward slashes", "/"]])("reads the sheet from a drive-letter VIBE_HOME written with %s", (_, slash) => {
+    const fixture = mkdtempSync(join(tmpdir(), "pstack windows vibe "));
+    const git = join(process.env.ProgramFiles, "Git");
+    const plugin = join(fixture, "plugin with spaces");
+    const home = join(fixture, "user profile");
+    const vibeHome = join(fixture, "vibe home");
+    try {
+      cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
+      cpSync(join(pluginRoot, "skills", "setup-pstack", "scripts"), join(plugin, "skills", "setup-pstack", "scripts"), { recursive: true });
+      mkdirSync(vibeHome, { recursive: true });
+      writeSheet(join(vibeHome, "pstack-models.md"), "session hook: off\n");
+      const command = Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command;
+      expect(vibeHome).toMatch(/^[A-Za-z]:\\/);
+      const result = spawnSync(join(git, "bin", "bash.exe"), ["-c", command], {
+        cwd: plugin,
+        env: {
+          ...windowsHookEnv(fixture, home),
+          PATH: `${join(git, "usr", "bin")};${join(process.env.SystemRoot, "System32")}`,
+          HOME: home,
+          PLUGIN_ROOT: plugin,
+          VIBE_HOME: vibeHome.replaceAll("\\", slash),
+        },
+        encoding: "utf8",
+      });
+      if (result.error) throw result.error;
+      expect({ status: result.status, out: result.stdout, err: result.stderr }).toEqual({ status: 0, out: "", err: "" });
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
   test("injects the shared context without a sheet or Bash", () => {
     expect(runHook()).toEqual({ status: 0, out: mandate, err: "" });

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +30,8 @@ export const stableDir = ({ home, env }) =>
 export const withoutNodeModules = (root) => (src) =>
   !relative(root, src).split(sep).includes("node_modules");
 
+const SCRATCH_PREFIX = ".pstack-stage-";
+
 // Copy into a scratch directory beside the destination, then swap, so a rerun
 // converges and a crash leaves the previous copy whole. The scratch directory
 // holds the fresh and old copies one level down, so its own root carries no
@@ -38,12 +40,13 @@ export const withoutNodeModules = (root) => (src) =>
 // pstack. `exclude` names top-level entries only, so a nested
 // directory of the same name is still copied. `add` copies entries from the
 // source into the fresh copy after it, which is how a runtime whose manifest
-// must sit at the plugin root gets one.
+// must sit at the plugin root gets one. Returns the warnings from removing the
+// scratch directories earlier runs left.
 export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
   const keep = withoutNodeModules(source);
   const filter = (src) => keep(src) && !exclude.includes(relative(source, src).split(sep)[0]);
   mkdirSync(dirname(dest), { recursive: true });
-  const scratch = mkdtempSync(join(dirname(dest), ".pstack-stage-"));
+  const scratch = mkdtempSync(join(dirname(dest), SCRATCH_PREFIX));
   const fresh = join(scratch, "new");
   const old = join(scratch, "old");
   try {
@@ -62,4 +65,25 @@ export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
     // When neither rename put a copy back at dest, the old copy is the only one left.
     if (entryExists(dest) || !entryExists(old)) rmSync(scratch, { recursive: true, force: true });
   }
+  return removeEarlierScratch(dirname(dest));
+}
+
+// A killed run leaves its scratch directory beside dest, and a run whose
+// renames both failed leaves one holding the old copy. Once dest holds a fresh
+// copy neither is needed. The scratch directory of an installer running at the
+// same time matches too; removing it fails that run, and a rerun repairs it. A
+// directory that cannot be removed gives a warning, not an error, so it never
+// fails an install that worked.
+function removeEarlierScratch(parent) {
+  const warnings = [];
+  for (const name of readdirSync(parent)) {
+    if (!name.startsWith(SCRATCH_PREFIX)) continue;
+    const path = join(parent, name);
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch (error) {
+      warnings.push(`could not remove ${path}: ${error.code ?? error.message}`);
+    }
+  }
+  return warnings;
 }

@@ -52,8 +52,14 @@ case "$runtime" in
     sheet="${XDG_CONFIG_HOME:-$HOME/.config}/muse/pstack-models.md"
     reader="${MUSE_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
+  vibe)
+    # Vibe sets PLUGIN_ROOT for a plugin hook and runs it in the plugin root.
+    : "${PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
+    sheet="$HOME/.vibe/pstack-models.md"
+    reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
+    ;;
   *)
-    echo "session-start.sh: unknown runtime '${1:-}' (expected agy, claude, codex, copilot, or muse)" >&2
+    echo "session-start.sh: unknown runtime '${1:-}' (expected agy, claude, codex, copilot, muse, or vibe)" >&2
     exit 2
     ;;
 esac
@@ -96,6 +102,14 @@ if [ "$runtime" = muse ]; then
   printf '%s\n' "$normalized" | PSTACK_HOOKS="${MUSE_PLUGIN_ROOT}/hooks" LC_ALL=C awk -v found="$found" \
     -f "${MUSE_PLUGIN_ROOT}/skills/setup-pstack/scripts/sheet.awk" \
     -f "${MUSE_PLUGIN_ROOT}/hooks/muse-context.awk"
+  exit 0
+fi
+
+# Vibe reads stdout as one JSON object and adds
+# hook_specific_output.additional_context to the session's next user message.
+if [ "$runtime" = vibe ]; then
+  LC_ALL=C awk -f "${PLUGIN_ROOT}/hooks/json.awk" -f "${PLUGIN_ROOT}/hooks/vibe-context.awk" \
+    "${PLUGIN_ROOT}/hooks/session-start-context.md"
   exit 0
 fi
 

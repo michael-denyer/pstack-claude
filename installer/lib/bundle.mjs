@@ -32,8 +32,10 @@ export const withoutNodeModules = (root) => (src) =>
 
 // Copy to a sibling, then swap, so a rerun converges and a crash leaves the
 // previous copy whole. `exclude` names top-level entries only, so a nested
-// directory of the same name is still copied.
-export function stagePlugin(source, dest, { exclude = [] } = {}) {
+// directory of the same name is still copied. `add` copies entries from the
+// source into the fresh copy after it, which is how a runtime whose manifest
+// must sit at the plugin root gets one.
+export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
   const keep = withoutNodeModules(source);
   const filter = (src) => keep(src) && !exclude.includes(relative(source, src).split(sep)[0]);
   mkdirSync(dirname(dest), { recursive: true });
@@ -42,6 +44,11 @@ export function stagePlugin(source, dest, { exclude = [] } = {}) {
   rmSync(fresh, { recursive: true, force: true });
   try {
     cpSync(source, fresh, { recursive: true, filter });
+    for (const { from, to } of add) {
+      const entry = join(source, from);
+      mkdirSync(dirname(join(fresh, to)), { recursive: true });
+      cpSync(entry, join(fresh, to), { recursive: true, filter: withoutNodeModules(entry) });
+    }
     if (entryExists(dest)) renameSync(dest, old);
     renameSync(fresh, dest);
   } catch (error) {

@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.170 - Vibe support
+
+Vibe loads pstack as a native plugin: the skills as `pstack:<name>`, the poteto-mode mandate through a `session_start` hook, and the four bundled agents as subagent configurations. The new mapping translates Claude tools, subagents, transcripts, and model roles, and `open-pstack` stages the plugin into `~/.vibe/plugins/`.
+
 ## 0.9.169 - Link each PR action to its original comment
 
 `get-pr-comments` supplies a clickable source for each action and open question, including requests made in replies or review summaries.

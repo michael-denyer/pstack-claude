@@ -98,6 +98,16 @@ const runtimes = {
     sheetDir: ".minimax",
     env: (sheetRoot) => ({ MINIMAX_PLUGIN_ROOT: pluginRoot, MINIMAX_DATA_DIR: join(sheetRoot, "..", "minimax-data") }),
   },
+  // Vibe's native plugin hook runs the script through sh, because Vibe's
+  // session staging does not keep the executable bit.
+  vibe: {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: ".vibe",
+    env: () => ({ PLUGIN_ROOT: pluginRoot }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
 };
 
 function runHook(runtime, sheet, command, extraEnv = {}) {
@@ -158,7 +168,7 @@ describe("SessionStart hook", () => {
       const r = runHook("claude", null, `"\${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" ${arg}`);
       expect(r.status).not.toBe(0);
       expect(r.out).toBe("");
-      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, or muse)`]);
+      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, muse, or vibe)`]);
     });
   }
 

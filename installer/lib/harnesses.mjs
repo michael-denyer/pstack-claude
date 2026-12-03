@@ -115,6 +115,25 @@ export const HARNESSES = [
     steps: () => [run("opencode", "plugin", "add", `github:${REPO}#main`)],
   },
   {
+    id: "vibe",
+    name: "Vibe",
+    bin: "vibe",
+    needsBundle: true,
+    // Vibe's native plugin format needs its manifest at the plugin root, so the
+    // build under vibe/ is copied there after the shared tree.
+    steps: ({ home, pluginDir }) => [
+      {
+        kind: "stage",
+        from: pluginDir,
+        to: join(home, ".vibe", "plugins", "pstack"),
+        add: [
+          { from: "vibe/plugin.json", to: "plugin.json" },
+          { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },
+        ],
+      },
+    ],
+  },
+  {
     id: "agy",
     name: "Antigravity (agy)",
     bin: "agy",

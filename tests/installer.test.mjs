@@ -65,7 +65,7 @@ const sections = readmeCommands();
 const ctx = { home: "/home/u", env: {}, platform: "linux", pluginDir: PLUGIN_DIR };
 
 describe("registry matches the README recipes", () => {
-  const withBin = HARNESSES.filter((h) => h.bin && h.id !== "minimax" && h.id !== "kimi");
+  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe"].includes(h.id));
   for (const harness of withBin) {
     test(`${harness.id} runs the README commands`, () => {
       // Claude Code's README uses the in-session /plugin form of the same commands.
@@ -112,6 +112,22 @@ describe("registry matches the README recipes", () => {
     expect(step).toEqual({ kind: "copy", from: PLUGIN_DIR, to: join("/home/u", ".minimax", "plugins", "pstack") });
     const [moved] = minimax.steps({ ...ctx, env: { MINIMAX_DATA_DIR: "/data" } });
     expect(moved.to).toBe(join("/data", "plugins", "pstack"));
+  });
+
+  test("vibe stages the plugin and copies the native build to its root", () => {
+    const vibe = HARNESSES.find((h) => h.id === "vibe");
+    expect(readme).toContain("cp plugins/pstack/vibe/plugin.json ~/.vibe/plugins/pstack/plugin.json");
+    expect(readme).toContain("cp -R plugins/pstack/vibe/ai.mistral.vibe ~/.vibe/plugins/pstack/ai.mistral.vibe");
+    const [step] = vibe.steps({ ...ctx, env: {} });
+    expect(step).toEqual({
+      kind: "stage",
+      from: PLUGIN_DIR,
+      to: join("/home/u", ".vibe", "plugins", "pstack"),
+      add: [
+        { from: "vibe/plugin.json", to: "plugin.json" },
+        { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },
+      ],
+    });
   });
 
   test("skills links each skill dir into ~/.agents/skills", () => {
@@ -174,7 +190,7 @@ function writeStubs(root, bin, log, exitCodes) {
       `process.exit(Number(code));\n`,
   );
   const node = nodePath();
-  for (const name of ["claude", "codex", "pi", "copilot", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy"]) {
+  for (const name of ["claude", "codex", "pi", "copilot", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy", "vibe"]) {
     const code = exitCodes[name] ?? 0;
     if (onWindows) {
       const forward = name === "muse" ? `"%~1" "%~2" "%~3"` : "%*";
@@ -241,6 +257,9 @@ describe("open-pstack CLI", () => {
     expect(existsSync(join(s.staged, "agents", "poteto-agent.md"))).toBe(true);
     expect(existsSync(join(s.minimax, "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(s.minimax, "plugins", "pstack", "agents", "poteto-agent.md"))).toBe(true);
+    expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", "ai.mistral.vibe", "hooks.toml"))).toBe(true);
     expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
     expect(existsSync(join(`${s.staged}-agy`, ".antigravity-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);

@@ -54,6 +54,7 @@ jobs:
               bun tools/release.mjs check 'HEAD^1' --no-release ;;
           esac
       - name: Tool and invariant fixture tests
+        if: ${{ !cancelled() }}
         run: bun test tests/
 
   windows-hooks:

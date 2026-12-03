@@ -13,7 +13,8 @@
 //
 // A fixture is written only when all of these hold, and the script exits 1
 // otherwise:
-// - GitHub still reports the recorded head, and no answer changed mid-run.
+// - No answer changed mid-run. Nothing checks that the PR's head is still
+//   the recorded one, so refresh a head only while its PR is unchanged.
 // - The evidence shows the head's `property`, the reason it is in the corpus.
 // - The cut-down fixture replays to the verdict the live run gave.
 // It then says whether that verdict is the `expected` one. When it is not,

@@ -12,7 +12,7 @@
 //     Fail when the working tree, compared with the commit <base>, edits
 //     VERSION or adds a CHANGES.md release heading without being a whole fold,
 //     or holds a fragment fold would refuse. --no-release fails any VERSION
-//     change. CI runs it on every pull request and push, against HEAD^1, the
+//     change. CI runs it on every pull request and push to main, against HEAD^1, the
 //     base the merge commit was made from, with --no-release for an author
 //     who cannot push here. Locally, pass the merge base: a branch behind a
 //     release compared with the new tip reads as lowering VERSION.
@@ -51,9 +51,10 @@ export function parseFragment(name, text) {
   const data = parsed.data ?? {};
   const unknown = Object.keys(data).filter((key) => !KEYS.has(key));
   if (unknown.length) throw new Error(`${FRAGMENTS}/${name}: unknown frontmatter ${unknown.join(", ")}; a fragment takes author and pr`);
-  const authors = (data.author === undefined ? [] : [data.author].flat()).map((author) => String(author).replace(/^@/, ""));
+  // An empty `author:` is YAML null, which would otherwise credit "@null".
+  const authors = (data.author === undefined ? [] : [data.author].flat()).map((author) => (author === null ? "" : String(author).replace(/^@/, "")));
   const bad = authors.filter((author) => !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(author));
-  if (bad.length) throw new Error(`${FRAGMENTS}/${name}: author ${bad.join(", ")} is not a GitHub handle`);
+  if (bad.length) throw new Error(`${FRAGMENTS}/${name}: author ${bad.map((author) => author || "(empty)").join(", ")} is not a GitHub handle`);
   if (data.pr !== undefined && !(Number.isInteger(data.pr) && data.pr > 0)) {
     throw new Error(`${FRAGMENTS}/${name}: pr must be a pull request number, got ${JSON.stringify(data.pr)}`);
   }
@@ -64,8 +65,17 @@ export function parseFragment(name, text) {
   if (!body) throw new Error(`${FRAGMENTS}/${name}: the fragment has no text`);
   // A heading would split the release entry, and a version heading would
   // start a release of its own. A "# comment" in a code block is not one.
-  if (proseLines(body).some((line) => /^ {0,3}#{1,6}(\s|$)/.test(line))) {
+  // A line of = or - under a line of text is a setext heading.
+  const prose = proseLines(body);
+  const setext = (line, i) => i > 0 && prose[i - 1].trim() !== "" && /^ {0,3}(=+|-+)\s*$/.test(line);
+  if (prose.some((line, i) => /^ {0,3}#{1,6}(\s|$)/.test(line) || setext(line, i))) {
     throw new Error(`${FRAGMENTS}/${name}: a fragment holds paragraphs, not headings; fold writes the release heading`);
+  }
+  // The fold appends a credit to the last line and older entries after the
+  // fragment; both have to stay outside any code block.
+  const after = "## 0.0.0 - the next entry";
+  if (!versionHeadings(`${body}${authors.length ? " Thanks to @x." : ""}\n\n${after}`).includes(after)) {
+    throw new Error(`${FRAGMENTS}/${name}: a code block is left open; close it, and end a credited fragment with a sentence, not a code block`);
   }
   return { name, body, authors, pr: data.pr };
 }

@@ -784,7 +784,7 @@ function main() {
     for (const c of report.conflicts) {
       if (c.reason === "removed-upstream") console.log(`  now port-only: ${spec.localPath}/${c.rel}`);
     }
-    console.log("next: resolve the conflict markers, review the diff, write the CHANGES.md entry from this report (name each now port-only file), run bun tools/generate.mjs (it fails while a marker remains)");
+    console.log("next: resolve the conflict markers, review the diff, write the changes/ fragment from this report (name each now port-only file), run bun tools/generate.mjs (it fails while a marker remains)");
   });
 }
 

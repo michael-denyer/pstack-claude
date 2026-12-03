@@ -48,6 +48,13 @@ describe("parseFragment", () => {
     ["no text", "a.md", "---\nauthor: x\n---\n\n", "has no text"],
     ["a release heading", "a.md", "## 0.9.174 - Mine\n\nText.", "not headings"],
     ["any other heading", "a.md", "Text.\n\n### Details\n\nMore.", "not headings"],
+    ["a setext heading", "a.md", "Release notes\n=============\n\nText.", "not headings"],
+    ["a setext heading underlined with dashes", "a.md", "Text.\n\nDetails\n---\n\nMore.", "not headings"],
+    ["an empty author", "a.md", "---\nauthor:\npr: 5\n---\nText.", "is not a GitHub handle"],
+    // An open fence would hold every older entry inside the new one.
+    ["a code fence left open", "a.md", "Run:\n\n```shell\nbun test\n", "left open"],
+    // The credit lands on the last line, and a closing fence with text after it closes nothing.
+    ["a credited fragment that ends in a code block", "a.md", "---\nauthor: x\npr: 5\n---\nRun:\n\n```shell\nbun test\n```\n", "left open"],
   ]) {
     test(`rejects ${why}`, () => {
       expect(() => parseFragment(name, text)).toThrow(message);
@@ -226,6 +233,11 @@ describe("CI's release check step", () => {
   test("the job fetches the first parent the step compares with", () => {
     expect(steps[0].with["fetch-depth"]).toBe(2);
     expect(step.env).toEqual({ EVENT: "${{ github.event_name }}", ASSOCIATION: "${{ github.event.pull_request.author_association }}" });
+  });
+
+  // A refused version bump should not also hide the test results.
+  test("every step after the release check runs when it fails", () => {
+    expect(steps.slice(steps.indexOf(step) + 1).map((entry) => [entry.name, entry.if])).toEqual([["Tool and invariant fixture tests", "${{ !cancelled() }}"]]);
   });
 
   test.skipIf(process.platform === "win32").each([

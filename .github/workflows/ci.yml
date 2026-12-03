@@ -505,5 +505,8 @@ jobs:
       - name: Install the copy of Pi the tests load
         run: bun install --frozen-lockfile
         working-directory: plugins
+      # The state census builds submodules, sparse checkouts, and stopped
+      # rebases. It runs here and on Linux with the rest of tests/, and has
+      # not been run on Windows.
       - name: Test the worktree audit
-        run: bun test --timeout 30000 tests/worktree-audit.test.mjs
+        run: bun test --timeout 30000 tests/worktree-audit.test.mjs tests/worktree-audit-census.test.mjs

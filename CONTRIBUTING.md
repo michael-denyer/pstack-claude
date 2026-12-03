@@ -101,6 +101,8 @@ The scripts use Prettier 3.6.2 at upstream's settings in `.prettierrc.json`, CI 
 bun watch-pr/live-merge-safety.mjs --live-disposable
 ```
 
+`tests/worktree-audit-census.test.mjs` builds one worktree for each state a worktree can be in, such as an edit to a skip-worktree file or a stopped rebase, and checks the audit's `DIRTY` cell and bucket for each. When you learn of a state it lacks, add a case, with the reason it is held or the reason it is safe.
+
 If you touched a workflow, audit it before pushing:
 
 ```shell

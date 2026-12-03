@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Read-only worktree prune audit. Classifies every git worktree by size, merge
-// state, uncommitted work, ignored files outside build and cache directories,
+// state, uncommitted work, edits that `git status` is told to overlook, ignored
+// files outside build and cache directories,
 // commits only its HEAD reflog reaches, remote/PR state, and the most recent chat that
 // operated in it, then prints a table sorted by size with a suggested bucket.
 // Never deletes anything; deletion stays a human-gated step in the playbook.
@@ -19,7 +20,7 @@
 // Every probe yields a Fact, { known: true, value } or { known: false }. A hold
 // bucket needs only its own fact; `safe` needs every fact known.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
@@ -56,7 +57,7 @@ export const DISPOSABLE = new Set([
 export function classify(facts) {
   const { locked, dirty, orphans, pr, recent, ancestry, head } = facts;
   if (locked.known && locked.value !== null) return "hold-locked";
-  if (dirty.known && dirty.value.wip > 0) return "hold-wip";
+  if (dirty.known && (dirty.value.wip > 0 || dirty.value.hidden > 0)) return "hold-wip";
   if (dirty.known && dirty.value.untracked > 0) return "hold-untracked";
   if (orphans.known && orphans.value > 0) return "hold-reflog";
   if (dirty.known && dirty.value.ignored > 0) return "hold-ignored";
@@ -296,7 +297,50 @@ function dirtyState(path) {
       "git ls-files --others --ignored --exclude-standard --directory --no-empty-directory -z");
     ignored += nested.split("\0").filter((name) => name && keepIgnored(name)).length;
   }
-  return { wip: lines.length - untracked - ignoredLines.length, untracked, ignored };
+  let hidden = hiddenEdits(path);
+  if (statSync(join(path, ".gitmodules"), { throwIfNoEntry: false })) {
+    const nested = git(path, "submodule", "foreach", "--quiet", "--recursive", "git rev-parse --show-toplevel");
+    for (const submodule of nested.split("\n").filter(Boolean)) hidden += hiddenEdits(submodule);
+  }
+  return { wip: lines.length - untracked - ignoredLines.length, untracked, ignored, hidden };
+}
+
+const gitInput = (cwd, input, ...args) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: Infinity });
+
+// One `git ls-files -v -s -z` record: tag, mode, blob, stage, then the path.
+const INDEX_ENTRY = /^(\S) (\d+) ([0-9a-f]+) \d\t([\s\S]+)$/;
+
+// `git status` reports nothing for an index entry flagged skip-worktree or
+// assume-unchanged, in a sparse checkout or out of one, and `git worktree
+// remove` then deletes the tree without asking for --force. Counts the flagged
+// entries whose file on disk differs from the index. A flagged entry with no
+// file on disk, as outside a sparse checkout's cone, holds nothing. Reads only:
+// the flags stay as the user set them.
+function hiddenEdits(path) {
+  const flagged = git(path, "ls-files", "-v", "-s", "-z").split("\0")
+    .map((entry) => INDEX_ENTRY.exec(entry))
+    // `S` is skip-worktree and a lowercase tag is assume-unchanged. A gitlink is the submodule's own tree.
+    .filter((entry) => entry && (entry[1] === "S" || entry[1] !== entry[1].toUpperCase()) && entry[2] !== "160000")
+    .map(([, , mode, sha, name]) => ({ mode, sha, name, stat: lstatSync(join(path, name), { throwIfNoEntry: false }) }))
+    .filter((entry) => entry.stat);
+  let hidden = 0;
+  const files = [];
+  for (const entry of flagged) {
+    if (entry.mode === "120000") {
+      // A checkout without symlink support holds the link's target as a file's text.
+      const full = join(path, entry.name);
+      const target = entry.stat.isSymbolicLink() ? readlinkSync(full) : entry.stat.isFile() ? readFileSync(full) : null;
+      if (target === null || gitInput(path, target, "hash-object", "--stdin", "--no-filters").trim() !== entry.sha) hidden += 1;
+    } else if (entry.stat.isFile()) files.push(entry);
+    else hidden += 1;
+  }
+  if (files.length === 0) return hidden;
+  // One path per line, so a name with a newline in it cannot be asked about.
+  if (files.some((entry) => entry.name.includes("\n"))) throw new Error("a flagged path contains a newline");
+  const hashes = gitInput(path, `${files.map((entry) => entry.name).join("\n")}\n`, "hash-object", "--stdin-paths").trim().split("\n");
+  if (hashes.length !== files.length) throw new Error("git hash-object answered for a different number of paths");
+  return hidden + files.filter((entry, index) => hashes[index] !== entry.sha).length;
 }
 
 // Counts commits that only this worktree's HEAD reflog reaches, which
@@ -343,9 +387,10 @@ function sizeKey(label) {
   return Number(match[1]) * 1024 ** (match[2] ? "KMGTPE".indexOf(match[2]) + 1 : 0);
 }
 
-function dirtyLabel({ wip, untracked, ignored }, orphans) {
+function dirtyLabel({ wip, untracked, ignored, hidden }, orphans) {
   return [
     wip > 0 && `wip:${wip}`,
+    hidden > 0 && `hidden:${hidden}`,
     untracked > 0 && `untracked:${untracked}`,
     ignored > 0 && `ignored:${ignored}`,
     orphans.known && orphans.value > 0 && `reflog:${orphans.value}`,

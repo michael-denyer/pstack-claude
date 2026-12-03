@@ -101,6 +101,12 @@ The scripts use Prettier 3.6.2 at upstream's settings in `.prettierrc.json`, CI 
 bun watch-pr/live-merge-safety.mjs --live-disposable
 ```
 
+`watch-pr/replay.port.test.ts` replays GitHub's recorded answers for real pull request heads through the CLI and checks the verdict for each. `watch-pr/replay/heads.json` lists the heads, each with its expected verdict and the reasoning, set by hand from the `evidence` in its fixture. To refresh the fixtures, or after adding a head, run the recorder from the same directory. It reads GitHub through `gh`, passes on reads only, and exits 1 when a head has moved on or its verdict is no longer the expected one:
+
+```shell
+bun watch-pr/replay/record.ts
+```
+
 `tests/worktree-audit-census.test.mjs` builds one worktree for each state a worktree can be in, such as an edit to a skip-worktree file or a stopped rebase, and checks the audit's `DIRTY` cell and bucket for each. When you learn of a state it lacks, add a case, with the reason it is held or the reason it is safe.
 
 If you touched a workflow, audit it before pushing:

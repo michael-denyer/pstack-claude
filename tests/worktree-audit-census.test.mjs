@@ -354,6 +354,22 @@ const STATES = [
     dirty: "autostash:1",
     bucket: "hold-wip",
   },
+  {
+    name: "submodule-rebase-autostash",
+    why: "A stopped autostash rebase inside a submodule keeps the edit in the submodule's git directory. Both statuses are clean.",
+    build: (path) => {
+      withSubmodule(path);
+      write(path, "sub/lib.txt", "uncommitted\n");
+      expect(() => git(join(path, "sub"), "rebase", "--autostash", "--exec", "false", "HEAD~1")).toThrow();
+    },
+    fact: (path) => {
+      expect(status(path)).toBe("");
+      expect(status(join(path, "sub"))).toBe("");
+      expect(existsSync(join(git(join(path, "sub"), "rev-parse", "--absolute-git-dir"), "rebase-merge", "autostash"))).toBe(true);
+    },
+    dirty: "autostash:1",
+    bucket: "hold-wip",
+  },
 ];
 
 describe("worktree state census", () => {
@@ -381,6 +397,35 @@ describe("worktree state census", () => {
     expect(read(path, "a.txt")).toBe("edited\n");
     git(fixture.repo, "worktree", "remove", path);
     expect(existsSync(path)).toBe(false);
+  });
+
+  // The reftable backend keeps MERGE_AUTOSTASH in its tables, so no file in
+  // the git directory names the stash. Git before 2.45 has no reftable.
+  const [major, minor] = git(tmpdir(), "--version").match(/(\d+)\.(\d+)/).slice(1).map(Number);
+  test.skipIf(major < 2 || (major === 2 && minor < 45))("a stopped merge --autostash in a reftable repository", () => {
+    const root = join(fixture.root, "reftable");
+    const seed = join(root, "seed");
+    execFileSync("git", ["init", "--initial-branch=main", "--ref-format=reftable", seed], { stdio: "ignore" });
+    commit(seed, "a.txt", "a\n");
+    const repo = join(root, "repo");
+    execFileSync("git", ["clone", "--bare", "--ref-format=reftable", seed, join(root, "remote.git")], { stdio: "ignore" });
+    execFileSync("git", ["clone", "--ref-format=reftable", join(root, "remote.git"), repo], { stdio: "ignore" });
+    const path = join(root, "merging");
+    git(repo, "worktree", "add", "-b", "merging", path);
+    git(path, "checkout", "-b", "other");
+    commit(path, "a.txt", "theirs\n");
+    git(path, "checkout", "merging");
+    commit(path, "a.txt", "ours\n");
+    write(path, "b.txt", "uncommitted\n");
+    git(path, "add", "b.txt");
+    expect(() => git(path, "merge", "--autostash", "other")).toThrow();
+    expect(status(path)).toBe("UU a.txt");
+    expect(existsSync(join(git(path, "rev-parse", "--absolute-git-dir"), "MERGE_AUTOSTASH"))).toBe(false);
+    git(path, "rev-parse", "--verify", "MERGE_AUTOSTASH");
+
+    const table = audit({ repo, transcripts: [fixture.transcripts], gh: () => "[]", warn: () => {} });
+    const row = table.trimEnd().split("\n").slice(1).map((line) => line.split("\t")).find((cells) => cells.at(-1) === path.replaceAll(sep, "/"));
+    expect([row[3], row[7]]).toEqual(["wip:1,autostash:1", "hold-wip"]);
   });
 
   test("the audit leaves the flags and the files as it found them", () => {

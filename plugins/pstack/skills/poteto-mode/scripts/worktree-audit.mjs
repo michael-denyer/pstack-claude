@@ -298,11 +298,15 @@ function dirtyState(path) {
     ignored += nested.split("\0").filter((name) => name && keepIgnored(name)).length;
   }
   let hidden = hiddenEdits(path);
+  let autostash = autostashes(path);
   if (statSync(join(path, ".gitmodules"), { throwIfNoEntry: false })) {
     const nested = git(path, "submodule", "foreach", "--quiet", "--recursive", "git rev-parse --show-toplevel");
-    for (const submodule of nested.split("\n").filter(Boolean)) hidden += hiddenEdits(submodule);
+    for (const submodule of nested.split("\n").filter(Boolean)) {
+      hidden += hiddenEdits(submodule);
+      autostash += autostashes(submodule);
+    }
   }
-  return { wip: lines.length - untracked - ignoredLines.length, untracked, ignored, hidden, autostash: autostashes(path) };
+  return { wip: lines.length - untracked - ignoredLines.length, untracked, ignored, hidden, autostash };
 }
 
 const gitInput = (cwd, input, ...args) =>
@@ -343,13 +347,23 @@ function hiddenEdits(path) {
   return hidden + files.filter((entry, index) => hashes[index] !== entry.sha).length;
 }
 
-// An interrupted `rebase --autostash` or `merge --autostash` keeps the stashed
-// edits as a commit named only by a file in this worktree's git directory, so
-// status is clean while they wait. Counts those files.
+// An interrupted `rebase --autostash` keeps the stashed edits as a commit named
+// only by a file in this worktree's git directory, and an interrupted
+// `merge --autostash` by the MERGE_AUTOSTASH ref, which the reftable backend
+// keeps in its tables rather than as a file. Status is clean while they wait.
+// Counts them.
 function autostashes(path) {
-  const stashes = ["rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH"];
-  return git(path, "rev-parse", ...stashes.flatMap((name) => ["--git-path", name])).split("\n").filter(Boolean)
+  const stashes = ["rebase-merge/autostash", "rebase-apply/autostash"];
+  const files = git(path, "rev-parse", ...stashes.flatMap((name) => ["--git-path", name])).split("\n").filter(Boolean)
     .filter((stash) => statSync(resolve(path, stash), { throwIfNoEntry: false })).length;
+  try {
+    git(path, "rev-parse", "--verify", "MERGE_AUTOSTASH");
+    return files + 1;
+  } catch (error) {
+    // rev-parse --verify exits 128 for a name that resolves to nothing.
+    if (error.status === 128) return files;
+    throw error;
+  }
 }
 
 // Counts commits that only this worktree's HEAD reflog reaches, which

@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.170 - Restore upstream skill workflows
+
+Restore the previous port instructions for get-pr-comments, what-did-i-get-done, fix-ci, and blast-radius. This reverses the skill changes in #614, #615, #616, #617, and #620. The six fixes documented in 0.9.166 are still included.
+
 ## 0.9.169 - Link each PR action to its original comment
 
 `get-pr-comments` supplies a clickable source for each action and open question, including requests made in replies or review summaries.

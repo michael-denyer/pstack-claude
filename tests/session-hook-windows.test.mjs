@@ -5,28 +5,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RUNTIMES, sheetReadersIn } from "../tools/runtimes.mjs";
+import { RUNTIMES, sheetReadersIn, WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/runtimes.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const TESTS = "tests/session-hook-windows.test.mjs";
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
 
-// The forms of RUNTIMES' `windowsHook` that give Windows a command of its own
-// to run. A `module` hook runs in the runtime's process, and a row with form
-// `none` or `unknown` has no Windows command to run here.
-const COMMAND_FORMS = ["commandWindows", "powershell", "powershell-argv", "polyglot"];
-const rowsWithWindowsCommand = RUNTIMES.filter((row) => COMMAND_FORMS.includes(row.windowsHook.form));
+const rowsWithWindowsCommand = RUNTIMES.filter((row) => WINDOWS_COMMAND_FORMS.includes(row.windowsHook.form));
 
-// The SessionStart command a row's declared Windows form runs, read from the
-// hook source the row names: a string for a shell form, an argv for Muse.
-function windowsCommand(name) {
-  const { form, file } = RUNTIMES.find((row) => row.name === name).windowsHook;
-  const source = JSON.parse(readFileSync(join(pluginRoot, file), "utf8"));
-  if (form === "commandWindows" || form === "powershell") return source.hooks.SessionStart[0].hooks[0][form];
-  if (form === "powershell-argv") return source.capabilities.hooks.find((hook) => /^powershell/i.test(hook.command[0])).command;
-  if (form === "polyglot") return Object.values(source)[0].SessionStart[0].command;
-  throw new Error(`${name} declares windowsHook form "${form}", which has no command to run`);
-}
+// The SessionStart command a row's declared Windows form runs, through the
+// same reader the obligation check in generate.mjs uses.
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const windowsCommand = (name) =>
+  windowsSessionStart(
+    RUNTIMES.find((row) => row.name === name),
+    (file) => readFileSync(join(repoRoot, file), "utf8"),
+  );
 
 const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
 
@@ -456,10 +450,8 @@ test("every row that declares a Windows command runs the sheet cases here", () =
 // pull request from any platform runs: a hook source that drops or moves the
 // Windows command fails here.
 test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))("%s: the hook source holds the %s command", (name) => {
-  // toEqual counts [undefined] equal to [], so each word is named.
-  const words = [windowsCommand(name)].flat().map((word) => (typeof word === "string" && word.trim() !== "" ? "a word" : `not a word: ${word}`));
-  expect(words.length).toBeGreaterThan(0);
-  expect(words).toEqual(words.map(() => "a word"));
+  // The reader throws on a missing command, an empty argv, or a word that is not a string.
+  expect(() => windowsCommand(name)).not.toThrow();
 });
 
 for (const { runtime, file } of sheetReadersIn(TESTS)) {

@@ -98,6 +98,18 @@ describe("a declared Windows hook form the hook source lacks", () => {
     for (const line of faults) expect(line).toMatch(fault);
   });
 
+  // The form check passes an argv that starts powershell.exe; the command
+  // reader the Windows hook tests share is what fails an empty word in it.
+  test("fails a SessionStart command with an empty word, which the form check alone passes", () => {
+    const over = edited(museManifest, (text) => {
+      const manifest = JSON.parse(text);
+      const hook = manifest.capabilities.hooks.find((each) => /^powershell/i.test(each.command[0]));
+      hook.command = [hook.command[0], ""];
+      return JSON.stringify(manifest);
+    });
+    expect(faultsOf("Muse", {}, over)).toEqual([`Muse: windowsHook declares "powershell-argv", but ${museManifest} has no SessionStart command for the "powershell-argv" form`]);
+  });
+
   test("every form that reads a hooks file has a case above, or is covered below", () => {
     expect(Object.keys(WINDOWS_HOOK_FORMS).sort()).toEqual(["commandWindows", "module", "none", "polyglot", "powershell", "powershell-argv", "unknown"]);
   });

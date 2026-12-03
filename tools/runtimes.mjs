@@ -880,6 +880,32 @@ export const WINDOWS_HOOK_FORMS = {
   unknown: (text) => (/commandWindows|powershell|2>NUL/i.test(text) ? ["carries a Windows form, so its Windows hook is no longer unknown"] : []),
 };
 
+// The SessionStart command each form gives Windows to run, from the parsed
+// hook source: a string for a shell form, an argv for Muse. A `module` hook
+// runs in the runtime's process, and `none` and `unknown` have no command.
+const WINDOWS_STARTS = {
+  commandWindows: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.commandWindows,
+  powershell: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.powershell,
+  "powershell-argv": (source) =>
+    source.capabilities?.hooks?.find((hook) => Array.isArray(hook.command) && /^powershell(?:\.exe)?$/i.test(hook.command[0]))?.command,
+  polyglot: (source) => Object.values(source).find((group) => group?.SessionStart)?.SessionStart[0]?.command,
+};
+export const WINDOWS_COMMAND_FORMS = Object.keys(WINDOWS_STARTS);
+
+// The SessionStart command `subject`'s declared Windows form runs, read from
+// the file the row names. The obligation check and the Windows hook tests both
+// read it here, so a source they disagree on cannot pass one and fail the other.
+export function windowsSessionStart(subject, read) {
+  const { form, file } = subject.windowsHook;
+  if (!Object.hasOwn(WINDOWS_STARTS, form)) throw new Error(`${subject.name} declares windowsHook form "${form}", which has no command to run`);
+  const command = WINDOWS_STARTS[form](JSON.parse(read(`${PLUGIN}/${file}`)));
+  const words = [command].flat();
+  if (!words.length || words.some((word) => typeof word !== "string" || !word.trim())) {
+    throw new Error(`${PLUGIN}/${file} has no SessionStart command for the "${form}" form`);
+  }
+  return command;
+}
+
 const reason = (value) => typeof value === "string" && value.trim() !== "";
 
 function hooksFilesOf(subject, read) {
@@ -912,7 +938,17 @@ export function obligationFaults(subject, { read, exists }) {
     } else if (hook.form !== "none") {
       const file = `${PLUGIN}/${hook.file}`;
       if (!exists(file)) fail("windowsHook", `names ${file}, which does not exist`);
-      else for (const lack of WINDOWS_HOOK_FORMS[hook.form](read(file), hook)) fail("windowsHook", `declares "${hook.form}", but ${file} ${lack}`);
+      else {
+        const lacks = WINDOWS_HOOK_FORMS[hook.form](read(file), hook);
+        for (const lack of lacks) fail("windowsHook", `declares "${hook.form}", but ${file} ${lack}`);
+        if (!lacks.length && WINDOWS_COMMAND_FORMS.includes(hook.form)) {
+          try {
+            windowsSessionStart(subject, read);
+          } catch (error) {
+            fail("windowsHook", `declares "${hook.form}", but ${error.message}`);
+          }
+        }
+      }
     }
     // A row that names hooks files through its manifest declares the form of
     // one of them. A manifest that does not parse is the packaging check's to

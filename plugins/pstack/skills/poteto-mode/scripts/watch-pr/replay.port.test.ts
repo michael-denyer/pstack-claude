@@ -19,6 +19,7 @@ import {
   fixturePath,
   ghOnPath,
   heads,
+  movedHead,
   outcomeOf,
   runWatch,
   type Head,
@@ -51,8 +52,36 @@ describe("the recorded heads", () => {
         pr: `${head.owner}/${head.repo}#${head.pr}`,
         head: head.head,
       });
+      expect(movedHead(head, fixture.calls)).toBeNull();
       expect(head.because.length).toBeGreaterThan(200);
     }
+  });
+
+  // record.ts refuses to write a fixture whose answers came from a newer head.
+  it("are told apart from a recording GitHub answered for another head", () => {
+    const head = headNamed("grafana-139612-cancelled-check-beside-green");
+    const { calls } = fixtureOf(head);
+    const factsKey = Object.keys(calls).find((name) =>
+      name.startsWith("graphql PullRequestFacts ")
+    );
+    if (factsKey === undefined) throw new Error("no PullRequestFacts call");
+    const newer = "0".repeat(40);
+    const moved = {
+      ...calls,
+      [factsKey]: {
+        code: 0,
+        json: {
+          data: { repository: { pullRequest: { headRefOid: newer } } },
+        },
+      },
+    };
+    expect(movedHead(head, moved)).toBe(
+      `GitHub answered for head ${newer}, not ${head.head}, so the pull request has moved on. Pick another head for heads.json`
+    );
+    const { [factsKey]: _dropped, ...unanswered } = calls;
+    expect(movedHead(head, unanswered)).toBe(
+      `no PullRequestFacts answer names a head, so nothing shows the recording is of ${head.head}`
+    );
   });
 
   it("include a head with cancelled suites beside green checks and a head with no checks", () => {

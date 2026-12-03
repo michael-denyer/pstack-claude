@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import type { Transport } from "./gh.ts";
+import type { RecordedCall, Transport } from "./gh.ts";
 import type { Pass } from "./watch.ts";
 
 export const REPLAY_DIR = import.meta.dir;
@@ -78,6 +78,29 @@ export const dig = (
   );
 const kindOf = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
+
+// Why a recording is not of `head`, or null when it is: GitHub's
+// PullRequestFacts answer names the PR's head at the time of the read, which
+// is a newer one once the PR has moved on.
+export function movedHead(
+  head: Pick<Head, "head">,
+  calls: Readonly<Record<string, RecordedCall>>
+): string | null {
+  const facts = Object.keys(calls).find((name) =>
+    name.startsWith("graphql PullRequestFacts ")
+  );
+  const answered = dig(
+    facts === undefined ? undefined : calls[facts].json,
+    "data",
+    "repository",
+    "pullRequest",
+    "headRefOid"
+  );
+  if (answered === head.head) return null;
+  return typeof answered === "string"
+    ? `GitHub answered for head ${answered}, not ${head.head}, so the pull request has moved on. Pick another head for heads.json`
+    : `no PullRequestFacts answer names a head, so nothing shows the recording is of ${head.head}`;
+}
 
 const failedChecks = (value: unknown): string[] =>
   (Array.isArray(value) ? value : [])

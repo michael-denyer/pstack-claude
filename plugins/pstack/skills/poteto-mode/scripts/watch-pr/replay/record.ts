@@ -13,8 +13,8 @@
 //
 // A fixture is written only when all of these hold, and the script exits 1
 // otherwise:
-// - No answer changed mid-run. Nothing checks that the PR's head is still
-//   the recorded one, so refresh a head only while its PR is unchanged.
+// - No answer changed mid-run.
+// - GitHub's answer names the recorded head as the PR's head (movedHead).
 // - The evidence shows the head's `property`, the reason it is in the corpus.
 // - The cut-down fixture replays to the verdict the live run gave.
 // It then says whether that verdict is the `expected` one. When it is not,
@@ -29,6 +29,7 @@ import {
   fixturePath,
   ghOnPath,
   heads,
+  movedHead,
   outcomeOf,
   runWatch,
   type Head,
@@ -346,6 +347,8 @@ function recordHead(head: Head, gh: string): string[] {
           `GitHub's answer changed while recording: ${call.request}: ${JSON.stringify(calls[call.request]).slice(0, 400)} then ${JSON.stringify(kept).slice(0, 400)}`
         );
     }
+    const moved = movedHead(head, calls);
+    if (moved !== null) problems.push(moved);
     const evidence = evidenceOf(head, gh, calls);
     console.log(`${head.name}: evidence\n${format(evidence, "  ")}`);
     console.log(`${head.name}: watch-pr decided ${JSON.stringify(live)}`);

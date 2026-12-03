@@ -50,7 +50,7 @@
         "failed": ["CANCELLED: Build ${{ matrix.target }} frontend"]
       }
     },
-    "because": "gh pr checks lists one cancelled check among the passing and skipped ones: a Bundle size job cancelled before its matrix expanded, so its name matches no later check and gh keeps it. watch-pr counts every listed check that did not pass, skip, or stay in flight as failed, so the verdict is a failing-checks blocker that names it. The read stops there and never reaches the suites, where five workflows that failed to start would block as well. Open question, pinned here and not decided: Bundle size ran again on the same head and succeeded, and GitHub's rollup is SUCCESS, so this check belongs to a replaced run, which the suite rule ignores."
+    "because": "gh pr checks lists one cancelled check among the passing and skipped ones: a Bundle size job cancelled before its matrix expanded, so its name matches no later check and gh keeps it. This answer was recorded before the recorder kept each check's link, so the check names no run. watch-pr drops a cancelled check only when its link names a run that a later run of the same workflow and event on the head replaced, so here the check stays failed and the verdict is a failing-checks blocker that names it. The read stops there and never reaches the suites, where five workflows that failed to start would block as well. On 2026-12-03 the live answer carried the link to run 47100668579, which run 47139247402 of the same workflow and event replaced with a success, so a live read drops the check and goes on to the suites. The PR has since merged, so this fixture can't be refreshed to show that."
   },
   {
     "name": "grafana-139606-approval-gated",

@@ -780,17 +780,20 @@ export class GhGitHubReader implements T.GitHubReader {
       expectedApps
     );
     if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
-    const workflowPages = await this.runJson([
+    const workflowPages = await this.workflowRunPages(context, head);
+    return mergeWorkflowRunChecks(
+      parsed,
+      resolveWorkflowRunChecks(workflowPages, parsed, head)
+    );
+  }
+  workflowRunPages(context: T.PrContext, head: string): Promise<unknown> {
+    return this.runJson([
       "gh",
       "api",
       "--paginate",
       "--slurp",
       `repos/${context.owner}/${context.repo}/actions/runs?head_sha=${head}&per_page=100`,
     ]);
-    return mergeWorkflowRunChecks(
-      parsed,
-      resolveWorkflowRunChecks(workflowPages, parsed, head)
-    );
   }
 }
 

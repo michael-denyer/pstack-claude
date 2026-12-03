@@ -113,7 +113,7 @@ const withoutPeople = (value: unknown): unknown =>
 function prune(name: string, json: unknown): unknown {
   if (name.startsWith("pr checks ") && Array.isArray(json))
     return json.map((check) =>
-      pick(check, ["name", "state", "bucket", "workflow"])
+      pick(check, ["name", "state", "bucket", "workflow", "link"])
     );
   if (name.includes("/check-suites?")) return pruneSuites(json);
   if (name.includes("/actions/runs?")) return pruneRuns(json);

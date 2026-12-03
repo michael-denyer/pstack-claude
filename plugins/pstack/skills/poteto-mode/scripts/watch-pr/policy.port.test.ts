@@ -11,6 +11,7 @@ import {
 import { fakeReader, failedCheck, pendingCheck } from "./fakes.test-helper.ts";
 import { unsettledSuiteChecks } from "./github.ts";
 import type {
+  Check,
   GitHubReader,
   NonEmpty,
   PollingOptions,
@@ -874,6 +875,142 @@ describe("check suites that no check read shows", () => {
       expect(
         await suiteReads({ fastPath: { kind: "checks", checks: [check] } })
       ).toEqual([]);
+  });
+});
+
+// grafana/grafana PR 139612 at 8c63a54b, read on 2026-12-03: gh pr checks
+// listed a Bundle size job cancelled before its matrix expanded, so no job of
+// the later, passing Bundle size run shares its name. Both runs are workflow
+// 342766777 on pull_request.
+describe("a cancelled check from a run a later run replaced", () => {
+  const head = "8c63a54b5334bc97775bbfcfe858424434ff2d1f";
+  const jobLink = (run: number, job: number) =>
+    `https://github.com/grafana/grafana/actions/runs/${run}/job/${job}`;
+  const cancelled = {
+    kind: "failed",
+    name: "Build ${{ matrix.target }} frontend",
+    reportedState: "CANCELLED",
+    description: "",
+    link: jobLink(47100668579, 144370325863),
+    workflow: "Bundle size",
+  } as const;
+  const rebuilt = {
+    kind: "passed",
+    name: "Build pr frontend",
+    reportedState: "SUCCESS",
+    description: "",
+    link: jobLink(47139247402, 144371788751),
+    workflow: "Bundle size",
+  } as const;
+  const run = (
+    id: number,
+    suite: number,
+    createdAt: string,
+    conclusion: string | null
+  ) => ({
+    id,
+    workflow_id: 342766777,
+    check_suite_id: suite,
+    event: "pull_request",
+    head_sha: head,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    created_at: createdAt,
+    name: "Bundle size",
+  });
+  const first = run(
+    47100668579,
+    127381116871,
+    "2026-12-03T11:56:06Z",
+    "cancelled"
+  );
+  const second = run(
+    47139247402,
+    127486757905,
+    "2026-12-03T15:29:54Z",
+    "success"
+  );
+  const read = async (
+    checks: readonly Check[],
+    workflowRuns: readonly unknown[]
+  ) => {
+    const reader = fakeReader({
+      facts: { headRefOid: head },
+      fastPath: { kind: "checks", checks: checks as [Check, ...Check[]] },
+      commitRollups: [{ oid: head, state: "SUCCESS" }],
+      workflowRuns,
+    });
+    const snapshot = await readSnapshot({
+      reader,
+      context: context(40),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    return { snapshot, calls: reader.calls };
+  };
+
+  it("drops it when a later run of the same workflow and event succeeded", async () => {
+    const { snapshot, calls } = await read(
+      [cancelled, rebuilt],
+      [second, first]
+    );
+    expect(snapshot).toMatchObject({ ci: { kind: "ci-clean" } });
+    expect(calls).toContain(`workflowRunPages:${head}`);
+    expect(calls).toContain(`unsettledSuites:${head}:reported`);
+  });
+
+  it("drops it when the later run is still running, whose own checks then decide", async () => {
+    const running = {
+      ...rebuilt,
+      kind: "pending",
+      reportedState: "IN_PROGRESS",
+    } as const;
+    const { snapshot } = await read(
+      [cancelled, running],
+      [{ ...second, status: "in_progress", conclusion: null }, first]
+    );
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-pending", pending: [running] },
+    });
+  });
+
+  it("keeps it failed when no later run replaced it", async () => {
+    for (const runs of [
+      [first],
+      [{ ...second, conclusion: "cancelled" }, first],
+      [{ ...second, event: "push" }, first],
+    ])
+      expect((await read([cancelled, rebuilt], runs)).snapshot).toMatchObject({
+        ci: { kind: "ci-failing", failed: [cancelled] },
+      });
+  });
+
+  it("keeps it failed when its run is not one of the head's runs", async () => {
+    const { snapshot } = await read([cancelled, rebuilt], [second]);
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-failing", failed: [cancelled] },
+    });
+  });
+
+  it("keeps it failed, and reads no runs, when its link names no run", async () => {
+    const unlinked = { ...cancelled, link: "" };
+    const { snapshot, calls } = await read(
+      [unlinked, rebuilt],
+      [second, first]
+    );
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-failing", failed: [unlinked] },
+    });
+    expect(calls.filter((call) => call.startsWith("workflowRunPages"))).toEqual(
+      []
+    );
+  });
+
+  it("reads no runs when no check was cancelled", async () => {
+    const { calls } = await read([rebuilt, failedCheck()], [second, first]);
+    expect(calls.filter((call) => call.startsWith("workflowRunPages"))).toEqual(
+      []
+    );
   });
 });
 

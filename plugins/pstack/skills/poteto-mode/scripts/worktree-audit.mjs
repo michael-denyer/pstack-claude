@@ -22,7 +22,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -57,7 +57,7 @@ export const DISPOSABLE = new Set([
 export function classify(facts) {
   const { locked, dirty, orphans, pr, recent, ancestry, head } = facts;
   if (locked.known && locked.value !== null) return "hold-locked";
-  if (dirty.known && (dirty.value.wip > 0 || dirty.value.hidden > 0)) return "hold-wip";
+  if (dirty.known && (dirty.value.wip > 0 || dirty.value.hidden > 0 || dirty.value.autostash > 0)) return "hold-wip";
   if (dirty.known && dirty.value.untracked > 0) return "hold-untracked";
   if (orphans.known && orphans.value > 0) return "hold-reflog";
   if (dirty.known && dirty.value.ignored > 0) return "hold-ignored";
@@ -302,7 +302,7 @@ function dirtyState(path) {
     const nested = git(path, "submodule", "foreach", "--quiet", "--recursive", "git rev-parse --show-toplevel");
     for (const submodule of nested.split("\n").filter(Boolean)) hidden += hiddenEdits(submodule);
   }
-  return { wip: lines.length - untracked - ignoredLines.length, untracked, ignored, hidden };
+  return { wip: lines.length - untracked - ignoredLines.length, untracked, ignored, hidden, autostash: autostashes(path) };
 }
 
 const gitInput = (cwd, input, ...args) =>
@@ -341,6 +341,15 @@ function hiddenEdits(path) {
   const hashes = gitInput(path, `${files.map((entry) => entry.name).join("\n")}\n`, "hash-object", "--stdin-paths").trim().split("\n");
   if (hashes.length !== files.length) throw new Error("git hash-object answered for a different number of paths");
   return hidden + files.filter((entry, index) => hashes[index] !== entry.sha).length;
+}
+
+// An interrupted `rebase --autostash` or `merge --autostash` keeps the stashed
+// edits as a commit named only by a file in this worktree's git directory, so
+// status is clean while they wait. Counts those files.
+function autostashes(path) {
+  const stashes = ["rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH"];
+  return git(path, "rev-parse", ...stashes.flatMap((name) => ["--git-path", name])).split("\n").filter(Boolean)
+    .filter((stash) => statSync(resolve(path, stash), { throwIfNoEntry: false })).length;
 }
 
 // Counts commits that only this worktree's HEAD reflog reaches, which
@@ -387,10 +396,11 @@ function sizeKey(label) {
   return Number(match[1]) * 1024 ** (match[2] ? "KMGTPE".indexOf(match[2]) + 1 : 0);
 }
 
-function dirtyLabel({ wip, untracked, ignored, hidden }, orphans) {
+function dirtyLabel({ wip, untracked, ignored, hidden, autostash }, orphans) {
   return [
     wip > 0 && `wip:${wip}`,
     hidden > 0 && `hidden:${hidden}`,
+    autostash > 0 && `autostash:${autostash}`,
     untracked > 0 && `untracked:${untracked}`,
     ignored > 0 && `ignored:${ignored}`,
     orphans.known && orphans.value > 0 && `reflog:${orphans.value}`,

@@ -339,6 +339,21 @@ const STATES = [
     dirty: "reflog:1",
     bucket: "hold-reflog",
   },
+  {
+    name: "rebase-autostash",
+    why: "A rebase run with --autostash and then stopped keeps the uncommitted edit as a stash named only by a file in this worktree's git directory. Status is clean.",
+    build: (path) => {
+      commit(path, "one.txt", "one\n");
+      write(path, "a.txt", "uncommitted\n");
+      expect(() => git(path, "rebase", "--autostash", "--exec", "false", "HEAD~1")).toThrow();
+    },
+    fact: (path) => {
+      expect(status(path)).toBe("");
+      expect(existsSync(join(git(path, "rev-parse", "--absolute-git-dir"), "rebase-merge", "autostash"))).toBe(true);
+    },
+    dirty: "autostash:1",
+    bucket: "hold-wip",
+  },
 ];
 
 describe("worktree state census", () => {

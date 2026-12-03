@@ -76,10 +76,10 @@ for (const [name, entry] of [
       const packages = readdirSync(toolsCache, {
         recursive: true,
         encoding: "utf8",
-      }).filter((entry) => basename(entry) === "commander");
+      }).filter((path) => basename(path) === "commander");
       expect(packages).toHaveLength(1);
-      for (const entry of packages) {
-        rmSync(join(toolsCache, entry), { recursive: true });
+      for (const path of packages) {
+        rmSync(join(toolsCache, path), { recursive: true });
       }
       runHelp("after partial cache eviction");
     } finally {

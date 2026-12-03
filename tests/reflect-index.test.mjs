@@ -28,10 +28,13 @@ test("indexes prompts, compactions and tool calls by source line", () => {
       JSON.stringify(user([{ type: "tool_result", content: "omit this result" }])),
       JSON.stringify(user("injected reminder", { isMeta: true })),
       JSON.stringify({ type: "system", subtype: "compact_boundary" }),
-      JSON.stringify(user("Earlier work", { isCompactSummary: true, isMeta: true })),
+      JSON.stringify(user("Earlier work", { isCompactSummary: true })),
       '{"type":',
       JSON.stringify(assistant(text("ordinary reply"), tool("Read"), tool("mcp__notes__search"))),
       JSON.stringify(user([text("<command-message>reflect</command-message>"), text("Decide what comes next.")])),
+      JSON.stringify(user("<task-notification>\n<task-id>a1</task-id>\n</task-notification>")),
+      JSON.stringify(user("Background agent finished", { origin: { kind: "task-notification" } })),
+      JSON.stringify(user([text("[Request interrupted by user for tool use]")])),
     ];
     writeFileSync(transcript, records.join("\r\n"));
 
@@ -44,7 +47,7 @@ test("indexes prompts, compactions and tool calls by source line", () => {
       { type: "prompt", line: 12, text: "<command-message>reflect</command-message>\nDecide what comes next." },
       {
         type: "totals",
-        lines: 12,
+        lines: 15,
         malformedLines: 1,
         tools: [
           { name: "Bash", count: 2, firstLine: 5, lastLine: 5 },

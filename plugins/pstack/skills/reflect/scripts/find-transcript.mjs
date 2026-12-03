@@ -120,10 +120,15 @@ async function* prepend(head, rest) {
   yield* rest;
 }
 
+// Harness messages Claude Code also writes as plain `user` records: background
+// task completion notices and the marker left when the user interrupts a turn.
+const HARNESS_MESSAGE = /^\s*(?:<task-notification>|\[Request interrupted)/u;
+
 export function claudeUserPrompt(record) {
   if (record?.type !== "user" || record.isMeta || record.isCompactSummary) return null;
+  if (record.origin?.kind === "task-notification") return null;
   const prompt = text(record.message?.content);
-  return prompt && !LOCAL_COMMAND.test(prompt) ? prompt : null;
+  return prompt && !LOCAL_COMMAND.test(prompt) && !HARNESS_MESSAGE.test(prompt) ? prompt : null;
 }
 
 // A Claude Code transcript opens with the first prompt the user typed.

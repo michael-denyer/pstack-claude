@@ -4,7 +4,7 @@ This file is the release changelog, with one `## <version> - <title>` entry per 
 
 ## 0.9.172 - Answer decision questions and index large transcripts in reflect
 
-`reflect` answers a decision question after synthesizing its findings. For large Claude Code transcripts, it builds a reusable index of prompts, compaction summaries, and tool counts with source line numbers. It shows the project or personal destination for changes to an installed skill before asking for approval. [#570](https://github.com/michael-denyer/pstack-claude/issues/570)
+`reflect` answers a decision question in the request after synthesizing its findings. For a Claude Code transcript too large to read in full, `index-transcript.mjs` builds an index of typed prompts, compaction summaries, and tool counts with their source line numbers. Typed prompts leave out background task notices and interrupt markers. The transcript finder no longer takes a compaction summary for the opening prompt, and an existing project or personal skill is edited where it is. Thanks to @ktwu1997 ([#621](https://github.com/michael-denyer/pstack-claude/pull/621), [#570](https://github.com/michael-denyer/pstack-claude/issues/570)).
 
 ## 0.9.171 - Antigravity reads saved model roles at session start, and watch-pr installs Commander outside the plugin
 

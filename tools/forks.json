@@ -14,7 +14,7 @@
     },
     "plugins/pstack/skills/blast-radius/SKILL.md": {
       "kind": "policy",
-      "why": "Runs before design when a brief asserts a property of existing code, and prepares a two-revision reading list for runtime verification.",
+      "why": "Extends the trigger to run before design when a brief asserts something about existing code.",
       "since": "0.9.21",
       "upstream": "not-proposed"
     },
@@ -332,12 +332,6 @@
     }
   },
   "cursor-team-kit": {
-    "plugins/pstack/skills/get-pr-comments/SKILL.md": {
-      "kind": "policy",
-      "why": "Collects paginated feedback, supplies a record-specific Markdown citation for each action, and retrieves diff hunks on demand.",
-      "since": "0.9.164",
-      "upstream": "not-proposed"
-    },
     "plugins/pstack/skills/deslop/SKILL.md": {
       "kind": "policy",
       "why": "Scopes the diff to the PR's base branch, else the branch it was cut from, else the default branch, with uncommitted changes, and reruns the verifying checks after editing, reverting any edit whose check fails.",
@@ -346,14 +340,8 @@
     },
     "plugins/pstack/skills/fix-ci/SKILL.md": {
       "kind": "port-feature",
-      "why": "Uses a head-verified job reader with numbered diagnostics and the full failed-step log; falls back to the combined REST check runs and statuses in cloud sessions.",
+      "why": "When `gh pr checks` fails with a GraphQL refusal, as in a Claude Code cloud session, points at the REST reads in `cloud-session-pr-reads.md` and makes the head's check runs and commit statuses the source of truth there.",
       "since": "0.9.151",
-      "upstream": "not-proposed"
-    },
-    "plugins/pstack/skills/what-did-i-get-done/SKILL.md": {
-      "kind": "policy",
-      "why": "Reads authored non-merge commits by local author date and includes revert targets and body excerpts for the status update.",
-      "since": "0.9.165",
       "upstream": "not-proposed"
     }
   },

@@ -126,6 +126,15 @@ const runtimes = {
     injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
     parse: JSON.parse,
   },
+  // Vibe expands a leading ~ in VIBE_HOME, so the hook does too.
+  "vibe with a ~ VIBE_HOME": {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: "vibe-tilde",
+    env: () => ({ PLUGIN_ROOT: pluginRoot, VIBE_HOME: "~/vibe-tilde" }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
   // Under Git Bash on Windows, VIBE_HOME holds a drive-letter path. Here the
   // same value is a relative name, so the hook runs in the test home and finds
   // the sheet there.

@@ -3,7 +3,7 @@
 // drift, and the CLI runs end to end against stub harness binaries in a
 // throwaway HOME.
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -414,39 +414,53 @@ describe("open-pstack CLI", () => {
     rmSync(vibeHome, { recursive: true, force: true });
   });
 
-  // Vibe resolves a relative VIBE_HOME against its own working directory, which
-  // the installer cannot know, so it installs under ~/.vibe and says so.
-  run("--only vibe warns when it ignores a VIBE_HOME that is not absolute", () => {
-    for (const [value, warned] of [["relative/vibe", true], ["~/vibe", true], ["", false], [join(tmpdir(), "vibe-home"), false]]) {
+  // Vibe expands a leading ~ in VIBE_HOME and resolves any other relative value
+  // against its own working directory, which the installer cannot know, so it
+  // installs under ~/.vibe and says so.
+  run("--only vibe expands ~ in VIBE_HOME and warns when it ignores a relative one", () => {
+    const absolute = join(tmpdir(), "vibe-home");
+    for (const [value, home, warned] of [
+      ["relative/vibe", ".vibe", true],
+      ["~/vibe", "vibe", false],
+      ["~/.vibe", ".vibe", false],
+      ["", ".vibe", false],
+      [absolute, null, false],
+    ]) {
       const s = sandbox({}, { VIBE_HOME: value });
       const r = s.open("--only", "vibe", "--dry-run");
       expect(r.code).toBe(0);
+      expect(r.out).toContain(`-> ${join(home === null ? absolute : join(s.home, home), "plugins", "pstack")}\n`);
       expect(r.out.includes("warning:")).toBe(warned);
-      if (warned) {
-        expect(r.out).toContain(`warning: VIBE_HOME "${value}" is not an absolute path`);
-        expect(r.out).toContain(join(s.home, ".vibe", "plugins", "pstack"));
-      }
+      if (warned) expect(r.out).toContain(`warning: VIBE_HOME "${value}" is not an absolute path`);
     }
   });
 
   // A run whose renames both failed keeps the old copy in its staging folder,
-  // since that copy is the only one left, so a failed run removes nothing.
-  run("a successful staging run removes the staging folders earlier runs left", () => {
+  // since that copy is the only one left, so a failed run removes nothing. A
+  // run still copying keeps its folder, and so does another destination.
+  run("a successful staging run removes only the staging folders earlier runs of the same destination left", () => {
     const s = sandbox();
     const source = join(s.root, "source");
     mkdirSync(source);
     writeFileSync(join(source, "plugin.json"), "{}");
     const parent = join(s.root, "plugins");
     const dest = join(parent, "pstack");
-    const kept = join(parent, ".pstack-stage-kept", "old");
-    for (const dir of [kept, join(parent, ".pstack-stage-killed", "new"), join(parent, "other-plugin")]) {
-      mkdirSync(dir, { recursive: true });
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    const live = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+    try {
+      const kept = join(parent, `.pstack-stage-${dead}-pstack-kept01`, "old");
+      const stays = [`.pstack-stage-${live.pid}-pstack-live01`, `.pstack-stage-${dead}-pstack-agy-other1`, "other-plugin"];
+      for (const dir of [kept, join(parent, ".pstack-stage-legacy", "new"), ...stays.map((name) => join(parent, name, "new"))]) {
+        mkdirSync(dir, { recursive: true });
+      }
+      const step = { kind: "stage", from: source, to: dest };
+      expect(execute({ ...step, from: join(s.root, "missing") }, {}).ok).toBe(false);
+      expect(existsSync(kept)).toBe(true);
+      expect(execute(step, {})).toEqual({ ok: true });
+      expect(readdirSync(parent).sort()).toEqual([...stays, "pstack"].sort());
+    } finally {
+      live.kill();
     }
-    const step = { kind: "stage", from: source, to: dest };
-    expect(execute({ ...step, from: join(s.root, "missing") }, {}).ok).toBe(false);
-    expect(existsSync(kept)).toBe(true);
-    expect(execute(step, {})).toEqual({ ok: true });
-    expect(readdirSync(parent).sort()).toEqual(["other-plugin", "pstack"]);
   });
 
   // A staging folder that cannot be removed must not fail the install.

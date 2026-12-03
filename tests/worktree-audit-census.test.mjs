@@ -4,13 +4,17 @@
 // the audit's DIRTY cell (what the probe counted) and its bucket (the final
 // classification). A state that can hold unsaved work must not reach `safe`.
 // A state that holds none must reach it, so the audit does not cry wolf.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
 import { audit } from "../plugins/pstack/skills/poteto-mode/scripts/worktree-audit.mjs";
+
+// Building a worktree per state takes about ten seconds, and bun gives a hook
+// five by default.
+setDefaultTimeout(60_000);
 
 const IDENTITY = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
 // A submodule here is another repository on this disk, which git refuses to

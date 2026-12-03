@@ -13,13 +13,7 @@ END {
   body = text("session-start-agy.md")
   if (found) {
     n = sheet_roles(roles, panel)
-    split("", want)
-    for (i = 1; i <= n; i++) want[roles[i]] = 1
-    split("", raw)
-    for (i = 1; i <= SHEET_N; i++) {
-      label = sheet_key(SHEET[i])
-      if (label in want) raw[label] = sheet_value(SHEET[i])
-    }
+    for (i = 1; i <= SHEET_N; i++) raw[sheet_key(SHEET[i])] = sheet_value(SHEET[i])
     role_lines = ""
     for (i = 1; i <= n; i++) {
       label = roles[i]
@@ -44,7 +38,7 @@ END {
 }
 
 function agy_model(id) {
-  return id == "inherit" || id == "inherit-parent" || id == "auto" || id == "flash_lite" || id == "flash" || id == "pro"
+  return id == "inherit" || sheet_alias(id) || id == "flash_lite" || id == "flash" || id == "pro"
 }
 
 # The file's text without its trailing newline.

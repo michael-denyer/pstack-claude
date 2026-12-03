@@ -550,13 +550,13 @@ export function validateAgyManifest(manifest, { claude, read, statOf, checkExecu
 export function agyModelNamesSection(models) {
   return (
     "Skills name Claude Code model aliases in their Models sections. Those aliases do not resolve on Antigravity (`agy`). " +
-    "Antigravity's `invoke_subagent` `Model` parameter accepts only tier enums — `inherit` (default, uses the parent " +
-    "session's active model), `flash_lite`, `flash`, and `pro` — not specific models such as Gemini 4 Argon, Carbon, " +
-    "or Neon, nor other model families. Passing `pro`, `flash`, or `flash_lite` routes subagents to fixed tier models " +
-    "instead of the parent session's active model.\n\n" +
+    "Antigravity's `invoke_subagent` `Model` parameter accepts only the tier values `inherit` (the default, which uses " +
+    "the parent session's active model), `flash_lite`, `flash`, and `pro`. It does not accept specific models such as " +
+    "Gemini 4 Argon, Carbon, or Neon, nor other model families. Passing `pro`, `flash`, or `flash_lite` routes " +
+    "subagents to fixed tier models instead of the parent session's active model.\n\n" +
     "- The model sheet is `~/.gemini/config/pstack-models.md`. It sits behind Antigravity's system protection boundary, " +
-    "so do not read or write it directly from agent tools. The plugin's `SessionStart` hook reads it and appends any " +
-    "valid role lines to the session context as the user's saved pstack model choices. Take role overrides from that " +
+    "so outside `/setup-pstack`, do not read or write it directly from agent tools. The plugin's `SessionStart` " +
+    "hook reads it and appends any valid role lines to the session context as the user's saved pstack model choices. Take role overrides from that " +
     "block (or from `AGENTS.md` / `GEMINI.md` when pasted there).\n" +
     `- When no saved role override is present for a role-model skill (${roleSkills(models).map(code).join(", ")}), ` +
     "omit `Model` (equivalent to `inherit`) so subagents run on the parent session's active model. Do not run " +

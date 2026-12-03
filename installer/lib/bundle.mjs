@@ -59,6 +59,7 @@ export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
     if (!entryExists(dest) && entryExists(old)) renameSync(old, dest);
     throw error;
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    // When neither rename put a copy back at dest, the old copy is the only one left.
+    if (entryExists(dest) || !entryExists(old)) rmSync(scratch, { recursive: true, force: true });
   }
 }

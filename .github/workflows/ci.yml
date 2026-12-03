@@ -31,6 +31,16 @@ jobs:
         working-directory: plugins
       - name: Check generated files and plugin invariants
         run: bun tools/generate.mjs --check
+      # A pull request adds a changes/ fragment and leaves VERSION and the
+      # CHANGES.md release headings to the release, whose diff is a whole fold
+      # of the base's fragments. The diff decides, not a label or branch name.
+      - name: Check VERSION and release headings change only in a release fold
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth=1 origin "$BASE_SHA"
+          bun tools/release.mjs check "$BASE_SHA"
       - name: Tool and invariant fixture tests
         run: bun test tests/
 

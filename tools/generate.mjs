@@ -125,20 +125,29 @@ function* markdownBlocks(lines) {
   }
 }
 
+// The release entries' headings in a changelog, newest first, outside code
+// blocks. An entry is a heading whose first word carries a version, at any
+// level or decoration: "# 1.2.3", "## v1.2.3", "## [1.2.3]". A heading without
+// one is not read as an entry, because "## Unreleased" over forgotten work has
+// the shape of a preamble section such as "## About this file". The word is
+// taken whole and searched from the start of each run of digits, so a long
+// run of hashes or digits is read once.
+export function versionHeadings(changelog) {
+  const leadsWithVersion = (line) => /(?:^|\D)\d+\.\d+\.\d/.test(line.match(/^#+\s*(\S*)/)?.[1] ?? "");
+  return proseLines(changelog).filter(leadsWithVersion);
+}
+
+// A Markdown file's lines outside fenced code blocks.
+export const proseLines = (markdown) =>
+  [...markdownBlocks(markdown.split("\n"))].filter((block) => block.close === undefined).map((block) => block.line);
+
 // Plugin auto-update installs by version number (CONTRIBUTING, Releasing), so
 // a CHANGES entry whose VERSION bump was forgotten ships nothing.
 export function assertChangesHeading(changelog, version) {
-  const lines = [...markdownBlocks(changelog.split("\n"))].filter((block) => block.close === undefined).map((block) => block.line);
+  const lines = proseLines(changelog);
   const current = lines.find((line) => line.startsWith(`## ${version} `));
   if (!current) throw new Error(`CHANGES.md has no "## ${version} - <title>" heading`);
-  // An entry is a heading whose first word carries a version, at any level or
-  // decoration: "# 1.2.3", "## v1.2.3", "## [1.2.3]". A heading without one is
-  // not read as an entry, because "## Unreleased" over forgotten work has the
-  // shape of a preamble section such as "## About this file". The word is
-  // taken whole and searched from the start of each run of digits, so a long
-  // run of hashes or digits is read once.
-  const leadsWithVersion = (line) => /(?:^|\D)\d+\.\d+\.\d/.test(line.match(/^#+\s*(\S*)/)?.[1] ?? "");
-  const newest = lines.find(leadsWithVersion);
+  const newest = versionHeadings(changelog)[0];
   if (newest !== current) throw new Error(`CHANGES.md's newest release heading is "${newest}", but VERSION is ${version}`);
   const headings = lines.filter((line) => /^## \d+\.\d+\.\d+/.test(line));
   const malformed = headings.filter((line) => !/^## \d+\.\d+\.\d+ - \S/.test(line));

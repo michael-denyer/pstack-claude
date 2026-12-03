@@ -1,0 +1,211 @@
+// The changelog fragment workflow in tools/release.mjs: the fragment format,
+// the fold a release runs, and the check CI runs on every pull request.
+import { afterEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { assertChangesHeading } from "../tools/generate.mjs";
+import { check, checkPullRequest, fold, foldChangelog, nextVersion, parseFragment, readFragments } from "../tools/release.mjs";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const URL_ = "https://github.com/michael-denyer/pstack-claude";
+const CHANGELOG = "# CHANGES\n\nPreamble.\n\n## 0.9.173 - Vibe support\n\nVibe text.\n\n## 0.9.172 - Reflect\n\nReflect text.\n";
+
+const dirs = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("parseFragment", () => {
+  test("reads a plain fragment as its paragraphs", () => {
+    expect(parseFragment("vibe.md", "Vibe loads pstack.\r\n\r\nSecond paragraph.\r\n")).toEqual({
+      name: "vibe.md",
+      body: "Vibe loads pstack.\n\nSecond paragraph.",
+      authors: [],
+      pr: undefined,
+    });
+  });
+
+  test("reads one author or a list, with or without the @", () => {
+    expect(parseFragment("a.md", "---\nauthor: '@mliemm'\n---\nText.").authors).toEqual(["mliemm"]);
+    expect(parseFragment("a.md", "---\nauthor: [mshk, ktwu1997]\npr: 245\n---\nText.")).toMatchObject({ authors: ["mshk", "ktwu1997"], pr: 245 });
+  });
+
+  test("keeps a # comment inside a code block", () => {
+    expect(parseFragment("a.md", "Run:\n\n```shell\n# check\nbun test\n```\n").body).toContain("# check");
+  });
+
+  for (const [why, name, text, message] of [
+    ["a name that is not a slug", "My Change.md", "Text.", "name a fragment"],
+    ["a file that is not Markdown", "change.txt", "Text.", "name a fragment"],
+    ["an unknown frontmatter key", "a.md", "---\nauthors: mliemm\n---\nText.", "unknown frontmatter authors"],
+    ["an author that is not a handle", "a.md", "---\nauthor: Some Name\n---\nText.", "is not a GitHub handle"],
+    ["a pr that is not a number", "a.md", "---\nauthor: x\npr: '#622'\n---\nText.", "pr must be a pull request number"],
+    ["a pr with no author to credit", "a.md", "---\npr: 622\n---\nText.", "with no author"],
+    ["no text", "a.md", "---\nauthor: x\n---\n\n", "has no text"],
+    ["a release heading", "a.md", "## 0.9.174 - Mine\n\nText.", "not headings"],
+    ["any other heading", "a.md", "Text.\n\n### Details\n\nMore.", "not headings"],
+  ]) {
+    test(`rejects ${why}`, () => {
+      expect(() => parseFragment(name, text)).toThrow(message);
+    });
+  }
+});
+
+describe("nextVersion", () => {
+  test("raises the patch number by default", () => {
+    expect(nextVersion("0.9.173")).toBe("0.9.174");
+    expect(nextVersion("0.9.9")).toBe("0.9.10");
+  });
+
+  test("takes a higher version and refuses one that is not higher", () => {
+    expect(nextVersion("0.9.173", "0.10.0")).toBe("0.10.0");
+    expect(() => nextVersion("0.9.173", "0.9.173")).toThrow("is not above");
+    expect(() => nextVersion("0.9.173", "0.9.99")).toThrow("is not above");
+    expect(() => nextVersion("0.9.173", "v0.9.174")).toThrow("MAJOR.MINOR.PATCH");
+  });
+});
+
+describe("foldChangelog", () => {
+  const fragments = [
+    { name: "a.md", body: "Maintainer change.", authors: [] },
+    { name: "b.md", body: "Vibe loads pstack.", authors: ["mliemm"], pr: 622 },
+    { name: "c.md", body: "Two hands.", authors: ["a", "b", "c"], pr: 7 },
+  ];
+
+  test("writes one entry above the newest, crediting by handle and linking the pull request", () => {
+    const out = foldChangelog(CHANGELOG, { version: "0.9.174", title: "Three changes", fragments, repoUrl: URL_ });
+    expect(out).toBe(
+      "# CHANGES\n\nPreamble.\n\n## 0.9.174 - Three changes\n\nMaintainer change.\n\n" +
+        `Vibe loads pstack. Thanks to @mliemm ([#622](${URL_}/pull/622)).\n\n` +
+        `Two hands. Thanks to @a, @b, and @c ([#7](${URL_}/pull/7)).\n\n` +
+        "## 0.9.173 - Vibe support\n\nVibe text.\n\n## 0.9.172 - Reflect\n\nReflect text.\n",
+    );
+    expect(() => assertChangesHeading(out, "0.9.174")).not.toThrow();
+  });
+
+  test("refuses no fragments, no title, and a credit with no pull request", () => {
+    const args = { version: "0.9.174", title: "T", fragments, repoUrl: URL_ };
+    expect(() => foldChangelog(CHANGELOG, { ...args, fragments: [] })).toThrow("no fragments");
+    expect(() => foldChangelog(CHANGELOG, { ...args, title: " " })).toThrow("needs a title");
+    expect(() => foldChangelog(CHANGELOG, { ...args, fragments: [{ name: "x.md", body: "X.", authors: ["x"] }] })).toThrow("set pr:");
+  });
+});
+
+describe("checkPullRequest", () => {
+  const base = { version: "0.9.173", changelog: CHANGELOG, fragments: ["a.md"] };
+  const released = foldChangelog(CHANGELOG, {
+    version: "0.9.174",
+    title: "Release",
+    fragments: [{ name: "a.md", body: "A.", authors: [] }],
+    repoUrl: URL_,
+  });
+
+  test("passes a pull request that adds a fragment", () => {
+    expect(checkPullRequest(base, { ...base, fragments: ["a.md", "b.md"] })).toEqual([]);
+  });
+
+  test("passes a fix to an earlier entry's text or title", () => {
+    const changelog = CHANGELOG.replace("Vibe text.", "Vibe text, credited.").replace("Vibe support", "Vibe");
+    expect(checkPullRequest(base, { ...base, changelog })).toEqual([]);
+  });
+
+  test("passes a whole fold", () => {
+    expect(checkPullRequest(base, { version: "0.9.174", changelog: released, fragments: [] })).toEqual([]);
+  });
+
+  test("fails a pull request that bumps VERSION and writes its own entry (#374, #376)", () => {
+    const changelog = CHANGELOG.replace("## 0.9.173", "## 0.9.174 - Mine\n\nMine.\n\n## 0.9.173");
+    const [problem] = checkPullRequest(base, { ...base, version: "0.9.174", changelog });
+    expect(problem).toContain("not a whole release fold: it folds none of the base's 1 fragments");
+  });
+
+  test("fails a pull request that adds a release heading without VERSION (#220)", () => {
+    const changelog = CHANGELOG.replace("## 0.9.173", "## 0.9.174 - Mine\n\nMine.\n\n## 0.9.173");
+    expect(checkPullRequest(base, { ...base, changelog })).toEqual([expect.stringContaining('gains the release heading "## 0.9.174 - Mine" outside a release')]);
+  });
+
+  test("fails a pull request that edits VERSION alone", () => {
+    const [problem] = checkPullRequest(base, { ...base, version: "0.9.174" });
+    expect(problem).toContain("adds one heading");
+  });
+
+  test("fails a fold that leaves a fragment or lowers VERSION", () => {
+    expect(checkPullRequest(base, { version: "0.9.174", changelog: released, fragments: ["b.md"] })[0]).toContain("changes/b.md is not folded");
+    expect(checkPullRequest(base, { version: "0.9.172", changelog: released, fragments: [] })[0]).toContain("0.9.172 is not above VERSION 0.9.173");
+  });
+});
+
+// A throwaway repository with the files fold reads, and a stand-in generator
+// that records it ran.
+function scratchRepo() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "release-")));
+  dirs.push(root);
+  const git = (...args) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "--initial-branch=main");
+  mkdirSync(join(root, "changes"));
+  mkdirSync(join(root, "tools"));
+  writeFileSync(join(root, "tools", "generate.mjs"), 'require("node:fs").writeFileSync("generated", "yes");\n');
+  writeFileSync(join(root, "package.json"), JSON.stringify({ repository: URL_ }));
+  writeFileSync(join(root, "VERSION"), "0.9.173\n");
+  writeFileSync(join(root, "CHANGES.md"), CHANGELOG);
+  git("add", ".");
+  git("commit", "-m", "Release 0.9.173 (#622)");
+  return { root, git };
+}
+
+describe("fold and check on a repository", () => {
+  test("folds merged fragments, crediting the pull request from its squash subject, and refuses to fold twice", () => {
+    const { root, git } = scratchRepo();
+    writeFileSync(join(root, "changes", "vibe.md"), "---\nauthor: mliemm\n---\nVibe loads pstack.\n");
+    git("add", ".");
+    git("commit", "-m", "Add Vibe as a supported harness (#640)");
+    writeFileSync(join(root, "changes", "own.md"), "A maintainer change.\n");
+    git("add", ".");
+    git("commit", "-m", "Own change");
+    const base = git("rev-parse", "HEAD").trim();
+
+    expect(fold(root, { title: "Vibe", generate: true })).toBe("0.9.174");
+    expect(readFileSync(join(root, "VERSION"), "utf8")).toBe("0.9.174\n");
+    expect(readFileSync(join(root, "CHANGES.md"), "utf8")).toContain(
+      `## 0.9.174 - Vibe\n\nA maintainer change.\n\nVibe loads pstack. Thanks to @mliemm ([#640](${URL_}/pull/640)).\n\n## 0.9.173 - Vibe support`,
+    );
+    expect(readdirSync(join(root, "changes"))).toEqual([]);
+    expect(readFileSync(join(root, "generated"), "utf8")).toBe("yes");
+    expect(check(root, base)).toEqual([]);
+
+    const after = readFileSync(join(root, "CHANGES.md"), "utf8");
+    expect(() => fold(root, { title: "Again", generate: false })).toThrow("no fragments");
+    expect(readFileSync(join(root, "CHANGES.md"), "utf8")).toBe(after);
+    expect(readFileSync(join(root, "VERSION"), "utf8")).toBe("0.9.174\n");
+  });
+
+  test("writes nothing when a credited fragment has no pull request to link", () => {
+    const { root, git } = scratchRepo();
+    writeFileSync(join(root, "changes", "vibe.md"), "---\nauthor: mliemm\n---\nVibe loads pstack.\n");
+    git("add", ".");
+    git("commit", "-m", "Direct commit with no pull request");
+    expect(() => fold(root, { title: "Vibe", generate: false })).toThrow("set pr:");
+    expect(readFileSync(join(root, "VERSION"), "utf8")).toBe("0.9.173\n");
+    expect(readFileSync(join(root, "CHANGES.md"), "utf8")).toBe(CHANGELOG);
+    expect(existsSync(join(root, "changes", "vibe.md"))).toBe(true);
+  });
+
+  test("check reads the base from git and fails a VERSION edit or a malformed fragment in the tree", () => {
+    const { root } = scratchRepo();
+    writeFileSync(join(root, "VERSION"), "0.9.174\n");
+    writeFileSync(join(root, "changes", "Bad Name.md"), "Text.\n");
+    expect(check(root, "HEAD")).toEqual([
+      expect.stringContaining("VERSION changes from 0.9.173 to 0.9.174, but this is not a whole release fold"),
+      expect.stringContaining("changes/Bad Name.md: name a fragment"),
+    ]);
+  });
+});
+
+test("every fragment in changes/ is one fold accepts", () => {
+  expect(() => readFragments(repoRoot)).not.toThrow();
+});

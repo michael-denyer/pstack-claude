@@ -99,7 +99,10 @@ const compareVersions = (a, b) => a.map((part, i) => part - b[i]).find((d) => d 
 export function foldChangelog(changelog, { version, title, fragments, repoUrl }) {
   if (!title?.trim()) throw new Error("a release needs a title");
   if (!fragments.length) throw new Error(`no fragments in ${FRAGMENTS}/ to fold`);
-  const paragraphs = fragments.map(({ name, body, authors, pr }) => {
+  const paragraphs = fragments.map(({ name, body: written, authors, pr }) => {
+    // A fragment links from changes/, as the link check reads it there; the
+    // entry links from the repository root.
+    const body = written.replace(/\]\(\.\.\//g, "](").replace(/^( {0,3}\[[^\]]+\]:[ \t]*)\.\.\//gm, "$1");
     if (!authors.length) return body;
     if (!pr) throw new Error(`${FRAGMENTS}/${name}: credits ${authors.join(", ")} but no pull request is known; set pr: in its frontmatter`);
     const names = new Intl.ListFormat("en", { type: "conjunction" }).format(authors.map((author) => `@${author}`));

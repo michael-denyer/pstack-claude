@@ -94,6 +94,13 @@ describe("foldChangelog", () => {
     expect(() => assertChangesHeading(out, "0.9.174")).not.toThrow();
   });
 
+  // The link check resolves a fragment's links from changes/ and the entry's from the root.
+  test("rewrites a fragment's ../ links to resolve from CHANGES.md, and leaves URLs alone", () => {
+    const linked = [{ name: "l.md", body: "See [the map](../plugins/pstack/a.md) and [a page](https://x.test/../y).\n\n[ref]: ../docs/b.md", authors: [] }];
+    const out = foldChangelog(CHANGELOG, { version: "0.9.174", title: "Links", fragments: linked, repoUrl: URL_ });
+    expect(out).toContain("See [the map](plugins/pstack/a.md) and [a page](https://x.test/../y).\n\n[ref]: docs/b.md\n");
+  });
+
   test("refuses no fragments, no title, and a credit with no pull request", () => {
     const args = { version: "0.9.174", title: "T", fragments, repoUrl: URL_ };
     expect(() => foldChangelog(CHANGELOG, { ...args, fragments: [] })).toThrow("no fragments");

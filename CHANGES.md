@@ -4,6 +4,10 @@ This file is the release changelog, with one `## <version> - <title>` entry per 
 
 On Antigravity (`agy`), the `SessionStart` hook (`session-start.sh agy` and `agy-context.awk`) now reads `~/.gemini/config/pstack-models.md` outside Antigravity's system protection boundary and appends any valid saved role lines (`inherit`, `inherit-parent`, `auto`, `flash_lite`, `flash`, `pro`) to the injected `systemMessage`, so agents never need to read that protected file directly. `agy-tools.md` and `setup-pstack/references/runtimes.md` now default `invoke_subagent` roles, the `interrogate`, `arena`, and `architect` panels among them, to omitting `Model` (`inherit`, the parent session's active model such as Gemini 4 Argon, Carbon, or Neon) unless a saved sheet line or the user explicitly asks for `pro`, `flash`, or `flash_lite`, reporting that model diversity was not established instead of fanning out across fixed tiers and skipping `arena`'s Phase C cross-family judge when all candidates share one family.
 
+## 0.9.170 - Restore upstream skill workflows
+
+Restore the previous port instructions for get-pr-comments, what-did-i-get-done, fix-ci, and blast-radius. This reverses the skill changes in #614, #615, #616, #617, and #620. The six fixes documented in 0.9.166 are still included.
+
 ## 0.9.169 - Link each PR action to its original comment
 
 `get-pr-comments` supplies a clickable source for each action and open question, including requests made in replies or review summaries.

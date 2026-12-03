@@ -137,9 +137,10 @@ function runsOnHead(pages: unknown, head: string): WorkflowRun[] {
   return runs;
 }
 
-// The IDs of the runs on `head` that a later run of the same workflow and
-// event supersedes. resolveWorkflowRunChecks also hides a cancelled suite
-// beside an earlier success; this looks only at later runs.
+// The IDs of the runs on `head` that a later, finished run of the same
+// workflow and event supersedes. resolveWorkflowRunChecks also counts a run
+// still in progress, and hides a cancelled suite beside an earlier success;
+// this does neither.
 export function replacedRunIds(
   pages: unknown,
   head: string
@@ -152,7 +153,9 @@ export function replacedRunIds(
           .slice(index + 1)
           .some(
             (later) =>
-              runIdentity(later) === runIdentity(run) && canSupersede(later)
+              later.status === "completed" &&
+              runIdentity(later) === runIdentity(run) &&
+              canSupersede(later)
           )
       )
       .map((run) => run.id)

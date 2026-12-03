@@ -1,4 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseSuiteRead } from "./check-suites.ts";
 import { WatchDeadline } from "./deadline.ts";
 import {
@@ -826,6 +830,35 @@ it("reports a binary that cannot be spawned as a query failure that does not ret
       detail: expect.stringContaining("ENOENT"),
     },
   });
+});
+
+// The check read can reach the workflow runs before any suite read, so their
+// read names the gh upgrade as the suite read does.
+it("asks for a newer gh when the workflow-run read meets one without --slurp", () => {
+  const directory = mkdtempSync(join(tmpdir(), "watch-pr-old-gh-"));
+  try {
+    writeFileSync(
+      join(directory, "gh"),
+      "#!/bin/sh\necho 'unknown flag: --slurp' >&2\nexit 1\n",
+      { mode: 0o755 }
+    );
+    const program = `import { GhGitHubReader } from ${JSON.stringify(import.meta.dir + "/github.ts")};
+      import { WatchDeadline } from ${JSON.stringify(import.meta.dir + "/deadline.ts")};
+      const reader = new GhGitHubReader(new WatchDeadline(0, Date.now));
+      await reader.workflowRunPages({ owner: "owner", repo: "repo", number: 42 }, "head").catch((error) => console.log(JSON.stringify(error.failure)));`;
+    const child = spawnSync(process.execPath, ["-e", program], {
+      encoding: "utf8",
+      timeout: 2000,
+      env: { ...process.env, PATH: directory + ":" + process.env.PATH },
+    });
+    expect(child.status).toBe(0);
+    expect(JSON.parse(child.stdout)).toMatchObject({
+      kind: "unsupported-gh",
+      retryable: false,
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 describe("fast-path check mapping", () => {

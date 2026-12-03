@@ -959,19 +959,40 @@ describe("a cancelled check from a run a later run replaced", () => {
     expect(calls).toContain(`unsettledSuites:${head}:reported`);
   });
 
-  it("drops it when the later run is still running, whose own checks then decide", async () => {
+  // gh lists only the jobs a run has started, so a running replacement can
+  // show nothing but passes between one job and the next.
+  it("keeps it failed while the later run is still running", async () => {
     const running = {
       ...rebuilt,
       kind: "pending",
       reportedState: "IN_PROGRESS",
     } as const;
-    const { snapshot } = await read(
+    for (const checks of [
       [cancelled, running],
-      [{ ...second, status: "in_progress", conclusion: null }, first]
+      [cancelled, rebuilt],
+    ])
+      expect(
+        (
+          await read(checks, [
+            { ...second, status: "in_progress", conclusion: null },
+            first,
+          ])
+        ).snapshot
+      ).toMatchObject({ ci: { kind: "ci-failing", failed: [cancelled] } });
+  });
+
+  it("keeps it failed, and reads no runs, when another check failed", async () => {
+    const failing = failedCheck();
+    const { snapshot, calls } = await read(
+      [cancelled, rebuilt, failing],
+      [second, first]
     );
     expect(snapshot).toMatchObject({
-      ci: { kind: "ci-pending", pending: [running] },
+      ci: { kind: "ci-failing", failed: [cancelled, failing] },
     });
+    expect(calls.filter((call) => call.startsWith("workflowRunPages"))).toEqual(
+      []
+    );
   });
 
   it("keeps it failed when no later run replaced it", async () => {

@@ -52,9 +52,10 @@ const cancelledRunId = (check: Check): number | null => {
 
 // gh lists a job of a cancelled workflow run when no job of a later run has
 // its name, as when the run was cancelled before its matrix expanded. A later
-// run of the same workflow and event on the head that succeeded or is still
-// running replaces it, as it replaces a cancelled suite, and its own checks
-// then decide. A cancelled check that is not shown to be replaced stays failed.
+// run of the same workflow and event on the head that finished, by succeeding
+// or failing to start, replaces it, and its own checks then decide. A
+// cancelled check that is not shown to be replaced stays failed. When another
+// check failed, the verdict is already decided and the runs go unread.
 async function withoutReplacedCancels(
   reader: GitHubReader,
   facts: Pick<LandingRevision, "context" | "headRefOid">,
@@ -62,7 +63,10 @@ async function withoutReplacedCancels(
 ): Promise<CheckRead> {
   if (
     read.kind !== "reported" ||
-    read.checks.every((check) => cancelledRunId(check) === null)
+    read.checks.every((check) => cancelledRunId(check) === null) ||
+    read.checks.some(
+      (check) => check.kind === "failed" && cancelledRunId(check) === null
+    )
   )
     return read;
   const replaced = replacedRunIds(

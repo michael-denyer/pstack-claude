@@ -1,16 +1,31 @@
 import { expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+
+// Every path in the tree with a hash of each file's bytes. Codex fingerprints
+// the plugin bundle, so any added, removed, or changed file re-prompts hook
+// approval, not only a node_modules directory.
+const bundleSnapshot = (directory: string) =>
+  readdirSync(directory, { recursive: true, encoding: "utf8" })
+    .sort()
+    .map((entry) => {
+      const path = join(directory, entry);
+      return statSync(path).isDirectory()
+        ? `${entry}/`
+        : `${entry} ${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
+    });
 
 // A plugin update ships the scripts without node_modules, so the first run of
 // each entry point installs commander. --no-install turns off Bun's
@@ -37,6 +52,7 @@ for (const [name, entry] of [
         join(unrelatedPackage, "index.js"),
         'throw new Error("Unrelated Commander ran");\n'
       );
+      const bundleBefore = bundleSnapshot(copy);
 
       const runHelp = (run: string) => {
         const result = spawnSync(
@@ -51,7 +67,7 @@ for (const [name, entry] of [
         );
         expect(result.status, `${run}: ${result.stderr}`).toBe(0);
         expect(result.stdout).toContain(`Usage: ${name}`);
-        expect(existsSync(join(copy, "node_modules"))).toBe(false);
+        expect(bundleSnapshot(copy), run).toEqual(bundleBefore);
       };
 
       runHelp("first run");

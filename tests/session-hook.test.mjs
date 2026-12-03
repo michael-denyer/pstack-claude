@@ -108,6 +108,24 @@ const runtimes = {
     injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
     parse: JSON.parse,
   },
+  // Vibe reads its home from VIBE_HOME. The hook runs in the plugin root, so a
+  // relative value is ignored and the sheet stays in ~/.vibe.
+  "vibe with VIBE_HOME": {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: "vibe-home",
+    env: (sheetRoot) => ({ PLUGIN_ROOT: pluginRoot, VIBE_HOME: sheetRoot }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
+  "vibe with a relative VIBE_HOME": {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: ".vibe",
+    env: () => ({ PLUGIN_ROOT: pluginRoot, VIBE_HOME: "relative-home" }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
 };
 
 function runHook(runtime, sheet, command, extraEnv = {}) {

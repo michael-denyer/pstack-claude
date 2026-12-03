@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 const REPO = "michael-denyer/pstack-claude";
 const SKILLS_LABEL =
@@ -121,11 +121,14 @@ export const HARNESSES = [
     needsBundle: true,
     // Vibe's native plugin format needs its manifest at the plugin root, so the
     // build under vibe/ is copied there after the shared tree.
-    steps: ({ home, pluginDir }) => [
+    // Vibe loads user plugins from $VIBE_HOME/plugins when VIBE_HOME is set. A
+    // relative value is ignored, since Vibe resolves it against its own
+    // working directory and this one may differ.
+    steps: ({ home, env, pluginDir }) => [
       {
         kind: "stage",
         from: pluginDir,
-        to: join(home, ".vibe", "plugins", "pstack"),
+        to: join(isAbsolute(env.VIBE_HOME ?? "") ? env.VIBE_HOME : join(home, ".vibe"), "plugins", "pstack"),
         add: [
           { from: "vibe/plugin.json", to: "plugin.json" },
           { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },

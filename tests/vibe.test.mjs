@@ -55,8 +55,14 @@ test("Vibe has no per-call model field, so the section names the agent configura
   const text = runtime.modelNames(loadModels());
   expect(text).toContain("`agents.spawn` has no model field");
   expect(text).toContain("`config_name`");
-  expect(text).toContain("`~/.vibe/agents/`");
-  expect(text).toContain("`~/.vibe/pstack-models.md`");
+  expect(text).toContain("`${VIBE_HOME:-~/.vibe}/agents/`");
+  expect(text).toContain("`${VIBE_HOME:-~/.vibe}/pstack-models.md`");
+});
+
+test("the Vibe manifest describes the port to Vibe, not Claude Code", () => {
+  const { description } = JSON.parse(readFileSync(join(repoRoot, "plugins/pstack/vibe/plugin.json"), "utf8"));
+  expect(description).toContain("Ported from cursor/plugins/pstack to Vibe.");
+  expect(description).not.toContain("Claude Code");
 });
 
 test("the Vibe build carries the native manifest, the routing hook, and one document per agent", () => {

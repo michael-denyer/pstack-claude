@@ -4,7 +4,7 @@ This file is the release changelog, with one `## <version> - <title>` entry per 
 
 ## 0.9.172 - Vibe support
 
-Vibe loads pstack as a native plugin: the skills as `pstack:<name>`, the poteto-mode mandate through a `session_start` hook, and the four bundled agents as subagent configurations. The new mapping translates Claude tools, subagents, transcripts, and model roles, and `open-pstack` stages the plugin into `~/.vibe/plugins/`.
+Vibe loads pstack as a native plugin: the skills as `pstack:<name>`, the poteto-mode mandate through a `session_start` hook, and the four bundled agents as subagent configurations. The new mapping translates Claude tools, subagents, transcripts, and model roles, and `open-pstack` stages the plugin into `${VIBE_HOME:-~/.vibe}/plugins/`. Vibe's home follows `VIBE_HOME` when it names an absolute path, in the installer and in the `session_start` hook that reads `pstack-models.md`; a relative value is ignored. The installer now stages every copy in a `.pstack-stage-*` directory beside the destination instead of `pstack.new-<pid>` and `pstack.old-<pid>`, so an interrupted run cannot leave a second `pstack` in Vibe's plugins folder. The README's Vibe update steps move `plugins/pstack` aside before repeating the copy, because copying into the existing directory left Vibe loading the old files. Thanks to @mliemm ([#622](https://github.com/michael-denyer/pstack-claude/pull/622)).
 
 ## 0.9.171 - Antigravity reads saved model roles at session start, and watch-pr installs Commander outside the plugin
 

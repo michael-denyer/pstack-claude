@@ -251,15 +251,15 @@ Run in your terminal:
 ```shell
 git clone https://github.com/michael-denyer/pstack-claude
 cd pstack-claude
-mkdir -p ~/.vibe/plugins
-cp -R plugins/pstack ~/.vibe/plugins/pstack
-cp plugins/pstack/vibe/plugin.json ~/.vibe/plugins/pstack/plugin.json
-cp -R plugins/pstack/vibe/ai.mistral.vibe ~/.vibe/plugins/pstack/ai.mistral.vibe
+mkdir -p "${VIBE_HOME:-$HOME/.vibe}/plugins"
+cp -R plugins/pstack "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack"
+cp plugins/pstack/vibe/plugin.json "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/plugin.json"
+cp -R plugins/pstack/vibe/ai.mistral.vibe "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/ai.mistral.vibe"
 ```
 
 Vibe's native plugin format needs its manifest at the plugin root, so the two `vibe/` lines copy the Vibe build over the shared tree. The plugin then registers each skill as `pstack:<name>`, adds the poteto-mode mandate at session start, and loads the four bundled agents as subagent configurations. See the [Vibe mapping](plugins/pstack/skills/poteto-mode/references/vibe-tools.md).
 
-To update, run `git pull` and repeat the three copy lines, or run `npx open-pstack --only vibe`, which stages a fresh copy. Run `/reload-plugins` in a session to pick up the change.
+Vibe keeps its plugins under `VIBE_HOME` when that variable names an absolute path, and `~/.vibe` otherwise. To update, run `git pull`, then move `plugins/pstack` to an unused path outside `plugins/` before repeating the three copy lines, because `cp -R` into the existing directory nests a second copy inside it and Vibe keeps loading the old files. Or run `npx open-pstack --only vibe`, which stages a fresh copy. Run `/reload-plugins` in a session to pick up the change.
 
 Or, without a clone: `npx open-pstack --only vibe`.
 

@@ -55,7 +55,12 @@ case "$runtime" in
   vibe)
     # Vibe sets PLUGIN_ROOT for a plugin hook and runs it in the plugin root.
     : "${PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
-    sheet="$HOME/.vibe/pstack-models.md"
+    # Vibe reads $VIBE_HOME when it is set. The hook runs in the plugin root, so
+    # a relative value would name another directory than Vibe's; ignore it.
+    case "${VIBE_HOME:-}" in
+      /*) sheet="$VIBE_HOME/pstack-models.md" ;;
+      *) sheet="$HOME/.vibe/pstack-models.md" ;;
+    esac
     reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
   *)

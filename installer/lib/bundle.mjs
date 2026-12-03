@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,8 +30,12 @@ export const stableDir = ({ home, env }) =>
 export const withoutNodeModules = (root) => (src) =>
   !relative(root, src).split(sep).includes("node_modules");
 
-// Copy to a sibling, then swap, so a rerun converges and a crash leaves the
-// previous copy whole. `exclude` names top-level entries only, so a nested
+// Copy into a scratch directory beside the destination, then swap, so a rerun
+// converges and a crash leaves the previous copy whole. The scratch directory
+// holds the fresh and old copies one level down, so its own root carries no
+// manifest: a harness that loads every directory in the destination's parent
+// (Vibe does) never reads a leftover from an interrupted run as a second
+// pstack. `exclude` names top-level entries only, so a nested
 // directory of the same name is still copied. `add` copies entries from the
 // source into the fresh copy after it, which is how a runtime whose manifest
 // must sit at the plugin root gets one.
@@ -39,9 +43,9 @@ export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
   const keep = withoutNodeModules(source);
   const filter = (src) => keep(src) && !exclude.includes(relative(source, src).split(sep)[0]);
   mkdirSync(dirname(dest), { recursive: true });
-  const fresh = `${dest}.new-${process.pid}`;
-  const old = `${dest}.old-${process.pid}`;
-  rmSync(fresh, { recursive: true, force: true });
+  const scratch = mkdtempSync(join(dirname(dest), ".pstack-stage-"));
+  const fresh = join(scratch, "new");
+  const old = join(scratch, "old");
   try {
     cpSync(source, fresh, { recursive: true, filter });
     for (const { from, to } of add) {
@@ -55,7 +59,6 @@ export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
     if (!entryExists(dest) && entryExists(old)) renameSync(old, dest);
     throw error;
   } finally {
-    rmSync(fresh, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
-  rmSync(old, { recursive: true, force: true });
 }

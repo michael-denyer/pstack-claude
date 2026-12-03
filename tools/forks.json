@@ -116,7 +116,7 @@
     },
     "plugins/pstack/skills/poteto-mode/scripts/bootstrap.ts": {
       "kind": "policy",
-      "why": "Exits with a clear message when run without bun and installs production dependencies only.",
+      "why": "Exits with a clear message when run without Bun and installs locked production dependencies in the user cache, so runtime installs do not change the Codex plugin bundle.",
       "since": "0.9.11",
       "upstream": "not-proposed"
     },
@@ -134,7 +134,7 @@
     },
     "plugins/pstack/skills/poteto-mode/scripts/watch-pr/cli.ts": {
       "kind": "policy",
-      "why": "Threads one WatchDeadline through discovery, commands, and polling, reports a deadline verdict instead of throwing, rejects an --interval longer than one timer can sleep, and says in its help that --interval does not shorten the 60 second no-checks confirmation and that exit 0 from --status-only does not mean ready. Reads through FallbackGitHubReader, which switches to the cloud-session REST reader at the first GraphQL refusal. Adds the repeatable --expect-app option, checked as a GitHub App slug, which names the apps whose queued suite with no runs counts as pending. Adds the --head option, checked as a 7 to 40 digit commit SHA and refused with --stack or --queued-stack, which names the commit just pushed.",
+      "why": "Threads one WatchDeadline through discovery, commands, and polling, reports a deadline verdict instead of throwing, rejects an --interval longer than one timer can sleep, and says in its help that --interval does not shorten the 60 second no-checks confirmation and that exit 0 from --status-only does not mean ready. Reads through FallbackGitHubReader, which switches to the cloud-session REST reader at the first GraphQL refusal. Adds the repeatable --expect-app option, checked as a GitHub App slug, which names the apps whose queued suite with no runs counts as pending. Adds the --head option, checked as a 7 to 40 digit commit SHA and refused with --stack or --queued-stack, which names the commit just pushed. Loads Commander from the user cache prepared by the CLI wrapper.",
       "since": "0.9.24",
       "upstream": "not-proposed"
     },

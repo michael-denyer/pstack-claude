@@ -11,7 +11,10 @@
 //   bun tools/release.mjs check <base>
 //     Fail when the working tree, compared with the commit <base>, edits
 //     VERSION or adds a CHANGES.md release heading without being a whole fold,
-//     or holds a fragment fold would refuse. CI runs it on every pull request.
+//     or holds a fragment fold would refuse. CI runs it on every pull request,
+//     against the PR merged into its base. Locally, pass the merge base: a
+//     branch behind a release compared with the new tip reads as lowering
+//     VERSION.
 //
 // A fragment is Markdown: the paragraphs the release entry carries for the
 // change, what changed and why. Optional frontmatter credits an outside

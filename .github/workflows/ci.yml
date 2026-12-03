@@ -21,6 +21,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The release check below compares the tree with HEAD^1: the base
+          # commit a pull request's merge commit was made from, or the commit
+          # before a push to main.
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.4"
@@ -33,14 +37,22 @@ jobs:
         run: bun tools/generate.mjs --check
       # A pull request adds a changes/ fragment and leaves VERSION and the
       # CHANGES.md release headings to the release, whose diff is a whole fold
-      # of the base's fragments. The diff decides, not a label or branch name.
+      # of the base's fragments. Only an author who can push here ships a
+      # release, so anyone else's version bump fails. HEAD^1, not the event's
+      # base SHA, which can be older than the base the merge commit was made
+      # from and would show a release that landed on main as this PR's edit.
       - name: Check VERSION and release headings change only in a release fold
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
         run: |
-          git fetch --depth=1 origin "$BASE_SHA"
-          bun tools/release.mjs check "$BASE_SHA"
+          case "$EVENT:$ASSOCIATION" in
+            push:* | pull_request:OWNER | pull_request:MEMBER | pull_request:COLLABORATOR)
+              bun tools/release.mjs check 'HEAD^1' ;;
+            *)
+              bun tools/release.mjs check 'HEAD^1' --no-release ;;
+          esac
       - name: Tool and invariant fixture tests
         run: bun test tests/
 

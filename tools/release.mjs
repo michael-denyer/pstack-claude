@@ -8,13 +8,14 @@
 //     Write the fragments into a "## <version> - <title>" entry at the top of
 //     CHANGES.md, set VERSION, delete the fragments, and run the generator.
 //     <version> defaults to VERSION with its patch number raised by one.
-//   bun tools/release.mjs check <base>
+//   bun tools/release.mjs check <base> [--no-release]
 //     Fail when the working tree, compared with the commit <base>, edits
 //     VERSION or adds a CHANGES.md release heading without being a whole fold,
-//     or holds a fragment fold would refuse. CI runs it on every pull request,
-//     against the PR merged into its base. Locally, pass the merge base: a
-//     branch behind a release compared with the new tip reads as lowering
-//     VERSION.
+//     or holds a fragment fold would refuse. --no-release fails any VERSION
+//     change. CI runs it on every pull request and push, against HEAD^1, the
+//     base the merge commit was made from, with --no-release for an author
+//     who cannot push here. Locally, pass the merge base: a branch behind a
+//     release compared with the new tip reads as lowering VERSION.
 //
 // A fragment is Markdown: the paragraphs the release entry carries for the
 // change, what changed and why. Optional frontmatter credits an outside
@@ -107,7 +108,9 @@ export function foldChangelog(changelog, { version, title, fragments, repoUrl })
 // without leaving or adding any. Any other pull request leaves VERSION alone
 // and adds no release heading. Retitling or rewording an old entry is not a
 // new heading, because headings are compared by version.
-export function checkPullRequest(base, head) {
+// With releaseAllowed false, as CI runs it for an author who cannot push to
+// the repository, any VERSION change fails.
+export function checkPullRequest(base, head, { releaseAllowed = true } = {}) {
   const versionOf = (line) => line.match(/\d+\.\d+\.\d+/)?.[0];
   const known = new Set(versionHeadings(base.changelog).map(versionOf));
   const added = versionHeadings(head.changelog).filter((line) => !known.has(versionOf(line)));
@@ -116,6 +119,13 @@ export function checkPullRequest(base, head) {
     for (const line of added) {
       problems.push(`CHANGES.md gains the release heading "${line}" outside a release. Add ${FRAGMENTS}/<slug>.md instead; the release fold writes the heading.`);
     }
+    return problems;
+  }
+  if (!releaseAllowed) {
+    problems.push(
+      `VERSION changes from ${base.version} to ${head.version}, and only a maintainer's release fold does that. ` +
+        `Leave VERSION and the CHANGES.md headings alone and add ${FRAGMENTS}/<slug>.md.`,
+    );
     return problems;
   }
   const why = [];
@@ -178,12 +188,13 @@ export function fold(root, { title, version, generate = true }) {
   return next;
 }
 
-export function check(root, base) {
+export function check(root, base, options) {
   const show = (path) => git(root, "show", `${base}:${path}`);
   const listed = git(root, "ls-tree", "--name-only", `${base}`, `${FRAGMENTS}/`).split("\n").filter(Boolean);
   const problems = checkPullRequest(
     { version: show("VERSION").trim(), changelog: show("CHANGES.md"), fragments: listed.map((path) => path.slice(FRAGMENTS.length + 1)) },
     { version: readFileSync(join(root, "VERSION"), "utf8").trim(), changelog: readFileSync(join(root, "CHANGES.md"), "utf8"), fragments: fragmentNames(root) },
+    options,
   );
   for (const name of fragmentNames(root)) {
     try {
@@ -205,14 +216,15 @@ function main(argv) {
     fold(repo, { title, version: positional[0] });
     return;
   }
-  if (command === "check" && rest.length === 1) {
-    const problems = check(repo, rest[0]);
+  const refs = rest.filter((arg) => arg !== "--no-release");
+  if (command === "check" && refs.length === 1 && !refs[0].startsWith("--")) {
+    const problems = check(repo, refs[0], { releaseAllowed: !rest.includes("--no-release") });
     for (const problem of problems) console.error(`FAIL: ${problem}`);
     if (problems.length) process.exit(1);
-    console.log(`ok: VERSION and the CHANGES.md release headings match ${rest[0]}, or change as a whole fold`);
+    console.log(`ok: VERSION and the CHANGES.md release headings match ${refs[0]}, or change as a whole fold`);
     return;
   }
-  throw new Error("usage: bun tools/release.mjs fold --title <title> [<version>] | check <base>");
+  throw new Error("usage: bun tools/release.mjs fold --title <title> [<version>] | check <base> [--no-release]");
 }
 
 if (isMain(import.meta.url)) {

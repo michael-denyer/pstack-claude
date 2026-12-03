@@ -1,7 +1,7 @@
 // The changelog fragment workflow in tools/release.mjs: the fragment format,
 // the fold a release runs, and the check CI runs on every pull request.
 import { afterEach, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -117,6 +117,13 @@ describe("checkPullRequest", () => {
     expect(checkPullRequest(base, { version: "0.9.174", changelog: released, fragments: [] })).toEqual([]);
   });
 
+  test("fails even a whole fold when releases are not allowed, as CI runs it for an outside author", () => {
+    const [problem, ...rest] = checkPullRequest(base, { version: "0.9.174", changelog: released, fragments: [] }, { releaseAllowed: false });
+    expect(rest).toEqual([]);
+    expect(problem).toContain("only a maintainer's release fold does that");
+    expect(checkPullRequest(base, { ...base, fragments: ["a.md", "b.md"] }, { releaseAllowed: false })).toEqual([]);
+  });
+
   test("fails a pull request that bumps VERSION and writes its own entry (#374, #376)", () => {
     const changelog = CHANGELOG.replace("## 0.9.173", "## 0.9.174 - Mine\n\nMine.\n\n## 0.9.173");
     const [problem] = checkPullRequest(base, { ...base, version: "0.9.174", changelog });
@@ -208,4 +215,40 @@ describe("fold and check on a repository", () => {
 
 test("every fragment in changes/ is one fold accepts", () => {
   expect(() => readFragments(repoRoot)).not.toThrow();
+});
+
+// CI's step, run under bash with a stand-in for bun that prints its arguments.
+describe("CI's release check step", () => {
+  const workflow = Bun.YAML.parse(readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8"));
+  const steps = workflow.jobs.generated.steps;
+  const step = steps.find((entry) => entry.name === "Check VERSION and release headings change only in a release fold");
+
+  test("the job fetches the first parent the step compares with", () => {
+    expect(steps[0].with["fetch-depth"]).toBe(2);
+    expect(step.env).toEqual({ EVENT: "${{ github.event_name }}", ASSOCIATION: "${{ github.event.pull_request.author_association }}" });
+  });
+
+  test.skipIf(process.platform === "win32").each([
+    ["push", "", "tools/release.mjs check HEAD^1"],
+    ["pull_request", "OWNER", "tools/release.mjs check HEAD^1"],
+    ["pull_request", "MEMBER", "tools/release.mjs check HEAD^1"],
+    ["pull_request", "COLLABORATOR", "tools/release.mjs check HEAD^1"],
+    ["pull_request", "CONTRIBUTOR", "tools/release.mjs check HEAD^1 --no-release"],
+    ["pull_request", "FIRST_TIME_CONTRIBUTOR", "tools/release.mjs check HEAD^1 --no-release"],
+    ["pull_request", "NONE", "tools/release.mjs check HEAD^1 --no-release"],
+    ["pull_request", "", "tools/release.mjs check HEAD^1 --no-release"],
+    ["merge_group", "OWNER", "tools/release.mjs check HEAD^1 --no-release"],
+  ])("%s by %s runs %s", (event, association, command) => {
+    const bin = mkdtempSync(join(tmpdir(), "pstack-release-ci-"));
+    try {
+      writeFileSync(join(bin, "bun"), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
+      const result = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+        env: { PATH: `${bin}:${process.env.PATH}`, EVENT: event, ASSOCIATION: association },
+        encoding: "utf8",
+      });
+      expect({ status: result.status, out: result.stdout.trim(), err: result.stderr }).toEqual({ status: 0, out: command, err: "" });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
 });

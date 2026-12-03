@@ -24,7 +24,8 @@ const LIVE = process.env.PSTACK_PI_LIVE === "1";
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const { sheet: SHEET, models: MODELS } = liveModels(pluginRoot, "# pstack live test sheet\n\n");
 const PARENT_MODEL = MODELS.get("sonnet");
-const MANDATE = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
+// Pi lists skills by bare name, so the extension drops the mandate's pstack: prefixes.
+const MANDATE = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8").replaceAll("pstack:", "");
 const MANDATE_KEY = "pstack-session-start";
 const SHEET_KEY = "pstack-models";
 // Pi stores an extension's prompt section wrapped in a tag named by its key.

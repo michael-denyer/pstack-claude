@@ -524,7 +524,12 @@ export function openCodeModelNamesSection(models) {
 }
 
 const agyScript = "hooks/session-start.sh";
-const agyCommand = `./${agyScript} agy`;
+// sh treats the fallback as a comment. cmd suppresses the launch error and
+// reaches Git, which adds its bundled sh to PATH on Windows. An explicit Git
+// directory keeps a shell alias in the plugin root, even inside a checkout.
+// The alias's ! needs cmd's default of delayed expansion off.
+const agyUnixCommand = `./${agyScript} agy`;
+const agyCommand = `${agyUnixCommand} # 2>NUL || git --git-dir=.git -c alias.pstack-session-start=!sh pstack-session-start ${agyUnixCommand}`;
 export const AGY_HOOKS = {
   "pstack-routing": { SessionStart: [{ type: "command", command: agyCommand }] },
 };

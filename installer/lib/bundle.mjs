@@ -1,8 +1,17 @@
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const installerRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const entryExists = (path) => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // The tarball carries installer/plugin; a repo checkout or the tag tarball
 // carries plugins/pstack beside installer/.
@@ -22,18 +31,21 @@ export const withoutNodeModules = (root) => (src) =>
   !relative(root, src).split(sep).includes("node_modules");
 
 // Copy to a sibling, then swap, so a rerun converges and a crash leaves the
-// previous copy whole.
-export function stagePlugin(source, dest) {
+// previous copy whole. `exclude` names top-level entries only, so a nested
+// directory of the same name is still copied.
+export function stagePlugin(source, dest, { exclude = [] } = {}) {
+  const keep = withoutNodeModules(source);
+  const filter = (src) => keep(src) && !exclude.includes(relative(source, src).split(sep)[0]);
   mkdirSync(dirname(dest), { recursive: true });
   const fresh = `${dest}.new-${process.pid}`;
   const old = `${dest}.old-${process.pid}`;
   rmSync(fresh, { recursive: true, force: true });
   try {
-    cpSync(source, fresh, { recursive: true, filter: withoutNodeModules(source) });
-    if (existsSync(dest)) renameSync(dest, old);
+    cpSync(source, fresh, { recursive: true, filter });
+    if (entryExists(dest)) renameSync(dest, old);
     renameSync(fresh, dest);
   } catch (error) {
-    if (!existsSync(dest) && existsSync(old)) renameSync(old, dest);
+    if (!entryExists(dest) && entryExists(old)) renameSync(old, dest);
     throw error;
   } finally {
     rmSync(fresh, { recursive: true, force: true });

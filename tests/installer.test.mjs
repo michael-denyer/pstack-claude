@@ -12,6 +12,8 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,12 +21,14 @@ import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { which } from "../installer/lib/detect.mjs";
+import { execute } from "../installer/lib/steps.mjs";
 import { HARNESSES } from "../installer/lib/harnesses.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const cli = join(repoRoot, "installer/bin/open-pstack.mjs");
 const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
 const PLUGIN_DIR = "<pluginDir>";
+const AGY_PLUGIN_DIR = `${PLUGIN_DIR}-agy`;
 
 // README -> argv lists -----------------------------------------------------
 
@@ -35,7 +39,11 @@ function tokenize(line) {
   return out;
 }
 
-const isPluginPath = (t) => t === "./plugins/pstack" || t === "$PWD/plugins/pstack";
+const mapPluginPath = (t) => {
+  if (t === "./plugins/pstack" || t === "$PWD/plugins/pstack") return PLUGIN_DIR;
+  if (t === "$stage/pstack") return AGY_PLUGIN_DIR;
+  return t;
+};
 
 // Fenced commands under each harness's <details> in the README Install section.
 function readmeCommands() {
@@ -64,7 +72,7 @@ describe("registry matches the README recipes", () => {
       const readmeArgv = sections[harness.name]
         .map((line) => tokenize(line.replace(/^\/plugin /, "claude plugin ")))
         .filter(([bin, , sub]) => bin === harness.bin && !["check", "update"].includes(sub))
-        .map((argv) => argv.map((t) => (isPluginPath(t) ? PLUGIN_DIR : t)));
+        .map((argv) => argv.map(mapPluginPath));
       const registryArgv = harness
         .steps(ctx)
         .filter((s) => s.kind === "run")
@@ -73,6 +81,19 @@ describe("registry matches the README recipes", () => {
       expect(registryArgv).toEqual(readmeArgv);
     });
   }
+
+  test("agy stages a copy without agents before installing, matching the README", () => {
+    const agy = HARNESSES.find((h) => h.id === "agy");
+    expect(agy.steps(ctx)).toEqual([
+      { kind: "stage", from: PLUGIN_DIR, to: AGY_PLUGIN_DIR, exclude: ["agents"] },
+      { kind: "run", argv: ["agy", "plugin", "install", AGY_PLUGIN_DIR] },
+    ]);
+    const agyLines = sections["Antigravity (agy)"];
+    const rmIdx = agyLines.indexOf('rm -rf "$stage/pstack/agents"');
+    const installIdx = agyLines.indexOf('agy plugin install "$stage/pstack"');
+    expect(rmIdx).toBeGreaterThan(-1);
+    expect(installIdx).toBeGreaterThan(rmIdx);
+  });
 
   test("kimi prints the README in-session commands", () => {
     const kimi = HARNESSES.find((h) => h.id === "kimi");
@@ -213,11 +234,19 @@ describe("open-pstack CLI", () => {
       `grok plugin install ${s.staged} --trust`,
       "grok plugin enable pstack",
       `opencode plugin add github:${repo}#main`,
-      `agy plugin install ${s.staged}`,
+      `agy plugin install ${s.staged}-agy`,
     ]);
     expect(r.out).toContain("kimi");
     expect(existsSync(join(s.staged, ".claude-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.staged, "agents", "poteto-agent.md"))).toBe(true);
     expect(existsSync(join(s.minimax, "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.minimax, "plugins", "pstack", "agents", "poteto-agent.md"))).toBe(true);
+    expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
+    expect(existsSync(join(`${s.staged}-agy`, ".antigravity-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);
+    expect(
+      existsSync(join(`${s.staged}-agy`, "skills", "principle-laziness-protocol", "agents", "openai.yaml")),
+    ).toBe(true);
     expect(existsSync(join(s.home, ".agents"))).toBe(false);
   });
 
@@ -246,14 +275,15 @@ describe("open-pstack CLI", () => {
 
   run("a rerun converges to the same state", () => {
     const s = sandbox();
-    const everything = ["--only", "claude,muse,minimax,skills"];
+    const everything = ["--only", "claude,muse,minimax,agy,skills"];
     s.open(...everything);
     const before = readdirSync(join(s.home, ".agents", "skills")).sort();
     const r = s.open(...everything);
     expect(r.code).toBe(0);
     expect(r.err).toBe("");
     expect(readdirSync(join(s.home, ".agents", "skills")).sort()).toEqual(before);
-    expect(readdirSync(join(s.xdg, "open-pstack"))).toEqual(["pstack"]);
+    expect(readdirSync(join(s.xdg, "open-pstack")).sort()).toEqual(["pstack", "pstack-agy"]);
+    expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
     expect(existsSync(join(s.staged, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
     expect(r.out).toMatch(/minimax\s+skipped/);
     expect(r.out).toMatch(/skills\s+skipped/);
@@ -303,6 +333,46 @@ describe("open-pstack CLI", () => {
     expect(r.code).toBe(2);
     expect(r.err).toContain("--only needs a comma list of ids");
     expect(s.calls()).toEqual([]);
+  });
+
+  run("a comma-only or whitespace --only value exits 2", () => {
+    for (const value of [",,,", "   "]) {
+      const s = sandbox();
+      const r = s.open("--only", value);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("--only needs a comma list of ids");
+      expect(s.calls()).toEqual([]);
+    }
+  });
+
+  run("staging replaces a broken symlink at the destination", () => {
+    const s = sandbox();
+    mkdirSync(dirname(s.staged), { recursive: true });
+    symlinkSync(join(s.root, "missing-target"), s.staged);
+    const r = s.open("--only", "skills");
+    expect(r.code).toBe(0);
+    expect(existsSync(join(s.staged, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
+    expect(readdirSync(dirname(s.staged))).toEqual(["pstack"]);
+  });
+
+  test.skipIf(onWindows)("MiniMax retries an interrupted copy and preserves the finished installation", () => {
+    const s = sandbox();
+    const source = join(s.root, "source");
+    mkdirSync(source);
+    const entry = join(source, "example");
+    expect(spawnSync("mkfifo", [entry]).status).toBe(0);
+    const [step] = HARNESSES.find((h) => h.id === "minimax").steps({ pluginDir: source, home: s.home, env: { MINIMAX_DATA_DIR: s.minimax } });
+    const destination = step.to;
+    expect(execute(step, {}).ok).toBe(false);
+    expect(readdirSync(dirname(destination))).toEqual([]);
+
+    rmSync(entry);
+    writeFileSync(entry, "complete");
+    expect(execute(step, {})).toEqual({ ok: true });
+    expect(readFileSync(join(destination, "example"), "utf8")).toBe("complete");
+    writeFileSync(join(destination, "example"), "user edit");
+    expect(execute(step, {})).toMatchObject({ ok: true, skipped: true });
+    expect(readFileSync(join(destination, "example"), "utf8")).toBe("user edit");
   });
 
   run("a staging failure exits 1 and leaves no partial copy", () => {

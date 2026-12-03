@@ -40,6 +40,13 @@ export interface ChildExit {
   // "" when the run ended cleanly.
   errorMessage: string;
   stderr: string;
+  interruption?: string;
+}
+
+export interface HostCheckout {
+  id?: string;
+  path: string;
+  branch?: string;
 }
 
 // What a running child is doing, last event wins. It lives only in this

@@ -6,16 +6,16 @@ import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-wor
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } from "./agent-text.ts";
+import { AGENTS_ENTRY, noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } from "./agent-text.ts";
 import type { AgentParams } from "./agent-tools.ts";
-import { type Activity, type AgentChild, alive, type ChildExit, type Fate, PiChild, terminateGroup } from "./child.ts";
+import { type Activity, type AgentChild, alive, type ChildExit, type Fate, type HostCheckout, PiChild, terminateGroup } from "./child.ts";
 import { HcChild, pidOfTerminal } from "./hc-child.ts";
+import { OrcaChild, opensTabs, orcaSession } from "./orca-child.ts";
 import { t3Brief, T3_ENV_REMOVED, T3Child, t3Host, t3Session, type T3Task } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
-import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
+import { checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, projectRoot, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
 import { ensureWorktree, planWorktree, settleWorktree, type Worktree, worktreeSchema } from "./worktree.ts";
 
-const ENTRY_TYPE = "pstack-agents";
 const STATUS_KEY = "pstack-agents";
 // Claude Code lets agents nest three layers below the main session and withholds
 // the Agent tool at the third.
@@ -27,7 +27,7 @@ const PARENT_SESSION_ENV = "PI_SUBAGENT_PARENT_SESSION";
 const endedStatus = Type.Union([Type.Literal("completed"), Type.Literal("failed"), Type.Literal("stopped")]);
 type EndedStatus = Static<typeof endedStatus>;
 // Absent on a record an earlier version wrote; such an agent runs as an RPC child.
-const hostSchema = Type.Union([Type.Literal("rpc"), Type.Literal("hc"), Type.Literal("t3")]);
+const hostSchema = Type.Union([Type.Literal("rpc"), Type.Literal("hc"), Type.Literal("t3"), Type.Literal("orca")]);
 type Host = Static<typeof hostSchema>;
 
 // Fixed when the agent starts and reused by every launch of it, so a resume
@@ -48,6 +48,8 @@ const identitySchema = Type.Object({
   worktree: Type.Optional(worktreeSchema),
   host: Type.Optional(hostSchema),
   t3ThreadId: Type.Optional(Type.String()),
+  // Set when the host makes the agent's checkout; empty until the host reports it.
+  hostWorktree: Type.Optional(Type.Object({ id: Type.Optional(Type.String()), path: Type.Optional(Type.String()), branch: Type.Optional(Type.String()) })),
   startedAt: Type.String(),
 });
 const runningSchema = Type.Object({
@@ -60,8 +62,10 @@ const runningSchema = Type.Object({
   pidStart: Type.Optional(Type.String()),
   // The pi process that launched it. Only that process may reap it.
   parentPid: Type.Number(),
+  parentStart: Type.Optional(Type.String()),
   host: Type.Optional(hostSchema),
   t3TaskId: Type.Optional(Type.String()),
+  t3RequestId: Type.Optional(Type.String()),
 });
 const endedSchema = Type.Object({
   agent: identitySchema,
@@ -107,6 +111,7 @@ type AgentState = LocalAgent
 // there on every first run of a --session-id).
 function outcomeOf(exit: ChildExit, stopped: boolean): { status: EndedStatus; finalText: string } {
   if (stopped) return { status: "stopped", finalText: exit.finalText || "(stopped before it replied)" };
+  if (exit.interruption) return { status: "stopped", finalText: [exit.finalText, exit.interruption].filter(Boolean).join("\n\n") };
   if (exit.settled && exit.finalText && !exit.errorMessage) return { status: "completed", finalText: exit.finalText };
   const diagnostics = exit.errorMessage || exit.stderr.trim();
   const finalText = exit.finalText && diagnostics ? `${exit.finalText}\n\n${diagnostics}` : exit.finalText || diagnostics || "(no output)";
@@ -181,32 +186,10 @@ function inspect(pid: number): { parentPid: number; start: string } | undefined 
   return m ? { parentPid: Number(m[1]), start: m[2] } : undefined;
 }
 
-// A process host's run is the process the record names by pid and start time. An
-// hc record written before its pid takes both from hc, in identifyByTerminalName.
-function processFate(record: RunningRecord): Fate {
-  const { pid, pidStart, parentPid } = record;
-  if (pid === undefined || !alive(pid)) return "gone";
-  const info = inspect(pid);
-  if (info && pidStart !== undefined && info.start !== pidStart) return "gone";
-  // With no word from the system, two live pids keep the record: calling a
-  // live agent stopped would let a message start a second process on its session.
-  // An hc terminal's program is a child of herdr-core, not of the pi that launched it.
-  const launcherHasIt = info && record.host !== "hc" ? info.parentPid === parentPid : alive(parentPid);
-  if (parentPid !== process.pid && launcherHasIt) return "kept";
-  return info && info.start === pidStart ? "orphan" : "unknown";
-}
-
 function identifyByTerminalName(record: RunningRecord): RunningRecord {
   if (record.host !== "hc" || record.pid !== undefined) return record;
   const pid = pidOfTerminal(record.agent.id);
   return pid === undefined ? record : { ...record, pid, pidStart: inspect(pid)?.start };
-}
-
-// Stops an orphan process, by its group so the bash command it has running goes too.
-// No other fate is signalled: a pid that may have been reused is not ours to hit.
-async function reapProcess(record: RunningRecord, killGraceMs: number): Promise<Fate> {
-  if (record.pid !== undefined) await terminateGroup(record.pid, () => processFate(record) === "orphan", killGraceMs);
-  return processFate(record);
 }
 
 interface HostPolicy {
@@ -215,8 +198,40 @@ interface HostPolicy {
   notEnded(record: RunningRecord): string;
 }
 
-const processHost: HostPolicy = { fate: processFate, reap: reapProcess, notEnded: ({ pid }) => `previous process (pid ${pid}) has not exited` };
-const hosts: Record<Host, HostPolicy> = { rpc: processHost, hc: processHost, t3: t3Host };
+// A process host's run is the process the record names by pid and start time. An
+// hc record written before its pid takes both from hc, in identifyByTerminalName.
+function processPolicy(launcherHolds: (processParentPid: number, record: RunningRecord) => boolean): HostPolicy {
+  const fate = (record: RunningRecord): Fate => {
+    const { pid, pidStart, parentPid } = record;
+    if (pid === undefined || !alive(pid)) return "gone";
+    const info = inspect(pid);
+    if (info && pidStart !== undefined && info.start !== pidStart) return "gone";
+    // With no word from the system, two live pids keep the record: calling a
+    // live agent stopped would let a message start a second process on its session.
+    const launcherHasIt = info ? launcherHolds(info.parentPid, record) : alive(parentPid);
+    if (parentPid !== process.pid && launcherHasIt) return "kept";
+    return info && info.start === pidStart ? "orphan" : "unknown";
+  };
+  return {
+    fate,
+    // Stops an orphan process, by its group so the bash command it has running goes too.
+    // No other fate is signalled: a pid that may have been reused is not ours to hit.
+    async reap(record, killGraceMs) {
+      if (record.pid !== undefined) await terminateGroup(record.pid, () => fate(record) === "orphan", killGraceMs);
+      return fate(record);
+    },
+    notEnded: ({ pid }) => `previous process (pid ${pid}) has not exited`,
+  };
+}
+
+const processHost = processPolicy((processParentPid, { parentPid }) => processParentPid === parentPid);
+// A terminal's program is a child of its terminal server (herdr-core, Orca), not of the pi that launched it.
+const terminalHost = processPolicy((_, { parentPid, parentStart }) => {
+  // A launcher the system will not describe falls back to the alive check, as one with no recorded start does.
+  const launcher = parentStart === undefined ? undefined : inspect(parentPid);
+  return launcher ? launcher.start === parentStart : alive(parentPid);
+});
+const hosts: Record<Host, HostPolicy> = { rpc: processHost, hc: terminalHost, orca: terminalHost, t3: t3Host };
 const hostOf = (record: RunningRecord): HostPolicy => hosts[record.host ?? "rpc"];
 
 const now = () => new Date().toISOString();
@@ -248,7 +263,7 @@ export class AgentRunner {
     private readonly settings: Settings,
   ) {}
 
-  start(params: AgentParams, ctx: ExtensionContext): RunningRecord {
+  async start(params: AgentParams, ctx: ExtensionContext): Promise<RunningRecord> {
     const type = params.subagent_type || GENERAL_PURPOSE;
     const types = loadAgentTypes(this.settings);
     const def = types.get(type);
@@ -265,9 +280,14 @@ export class AgentRunner {
     const sessionDir = join(state, "agents");
     mkdirSync(sessionDir, { recursive: true });
     const systemPromptFile = def.body ? join(state, "prompts", `${id}.md`) : undefined;
-    const worktree = params.isolation === "worktree" ? planWorktree(ctx.cwd, id) : undefined;
-    // delegate_task runs a task in the session thread's folder, never in the agent's worktree.
-    const host: Host = sheet?.t3Host && t3Session() && !worktree ? "t3" : sheet?.hcHost && process.env.HC_TERMINAL_ID ? "hc" : "rpc";
+    const orca = sheet?.orcaHost ? orcaSession(projectRoot(ctx.cwd)) : undefined;
+    const host: Host = sheet?.t3Host && t3Session() ? "t3"
+      : sheet?.hcHost && process.env.HC_TERMINAL_ID ? "hc"
+      : orca && (await opensTabs(orca)) ? "orca"
+      : "rpc";
+    const isolated = params.isolation === "worktree";
+    const hostIsolates = isolated && (host === "t3" || host === "orca");
+    const worktree = isolated && !hostIsolates ? planWorktree(ctx.cwd, id) : undefined;
     const identity: AgentIdentity = {
       id,
       description: params.description,
@@ -281,6 +301,7 @@ export class AgentRunner {
       cwd: worktree?.path ?? ctx.cwd,
       worktree,
       host,
+      hostWorktree: hostIsolates ? {} : undefined,
       startedAt: now(),
     };
     this.attachSession(ctx);
@@ -289,23 +310,27 @@ export class AgentRunner {
 
   private launch(identity: AgentIdentity, prompt: string, background: boolean): RunningRecord {
     if (this.closed) throw new Error("This session is shutting down; no agent can start.");
+    if ((identity.host === "hc" || identity.host === "orca") && !prompt.trim()) throw new Error("The prompt is empty once trimmed, so the agent would have no task; send the task as text.");
+    let created: Worktree | undefined;
+    let spawned: ReturnType<AgentRunner["spawnChild"]>;
     try {
-      // First, so a failure here leaves no worktree or branch behind.
       this.ensureSystemPrompt(identity);
-      if (identity.worktree) ensureWorktree(identity.worktree);
+      if (identity.worktree && ensureWorktree(identity.worktree)) created = identity.worktree;
+      spawned = this.spawnChild(identity, prompt);
     } catch (e) {
+      const cleanup = created && settle(created);
       // A resume that cannot launch leaves the agent's record as its last run ended.
       if (!this.agents.has(identity.id)) {
-        const failed: EndedRecord = { agent: identity, status: "failed", exitCode: null, endedAt: now(), finalText: (e as Error).message };
+        const failed: EndedRecord = { agent: identity, status: "failed", exitCode: null, endedAt: now(), worktreeKept: cleanup?.kept, finalText: (e as Error).message + (cleanup?.note ?? "") };
         this.agents.set(identity.id, { kind: "ended", record: failed });
         this.persist(failed);
       }
       throw e;
     }
-    const { child, host } = this.spawnChild(identity, prompt);
+    const { child, host, t3RequestId } = spawned;
     const pidStart = child.pid === undefined ? undefined : inspect(child.pid)?.start;
     // An RPC record leaves host unset, as earlier versions wrote it, so an older pstack can still restore it.
-    const record: RunningRecord = { agent: identity, status: "running", pid: child.pid, pidStart, parentPid: process.pid, host: host === "rpc" ? undefined : host };
+    const record: RunningRecord = { agent: identity, status: "running", pid: child.pid, pidStart, parentPid: process.pid, parentStart: inspect(process.pid)?.start, host: host === "rpc" ? undefined : host, t3RequestId };
     const run: Run = { child, background, done: child.exited.then((exit) => this.finish(identity, run, exit)) };
     this.agents.set(identity.id, { kind: "local", record, run });
     this.persist(record);
@@ -313,13 +338,18 @@ export class AgentRunner {
     return record;
   }
 
-  private spawnChild(identity: AgentIdentity, prompt: string): { child: AgentChild; host: Host } {
+  private spawnChild(identity: AgentIdentity, prompt: string): { child: AgentChild; host: Host; t3RequestId?: string } {
     const { command, args } = this.settings.pi;
     const base = [...args, "--extension", join(this.settings.pluginRoot, "pi", "index.ts"), "--skill", join(this.settings.pluginRoot, "skills")];
     const flags = childArgs(identity, this.settings.depth);
     // T3 Code runs a task in its thread's folder, so an agent in a worktree must not hand its own agents to T3 Code.
     const env = { [PARENT_SESSION_ENV]: this.ownSessionId, ...(identity.worktree && T3_ENV_REMOVED) };
     const host = identity.host ?? "rpc";
+    const onWorktree = (checkout: HostCheckout) => {
+      identity.hostWorktree = { ...identity.hostWorktree, ...checkout };
+      identity.cwd = checkout.path;
+      this.track(identity.id, {});
+    };
     if (host === "t3") {
       const t3 = t3Session();
       if (!t3) throw new Error(`Agent ${identity.id} runs in T3 Code; message it from a Pi session inside T3 Code.`);
@@ -327,13 +357,15 @@ export class AgentRunner {
         identity.t3ThreadId = threadId;
         this.track(identity.id, { t3TaskId: taskId });
       };
-      const launch = { title: identity.description, model: identity.model, thinking: identity.thinking, threadId: identity.t3ThreadId, onStart };
-      return { child: new T3Child(t3, launch, identity.t3ThreadId ? prompt : t3Brief(identity, prompt)), host };
+      const requestId = identity.t3ThreadId ? undefined : randomUUID();
+      const launch = { title: identity.description, model: identity.model, thinking: identity.thinking, threadId: identity.t3ThreadId, requestId, onWorktree: identity.hostWorktree && onWorktree, graceMs: this.settings.killGraceMs, onStart };
+      return { child: new T3Child(t3, launch, identity.t3ThreadId ? prompt : t3Brief(identity, prompt)), host, t3RequestId: requestId };
     }
-    // An hc agent's session is a Pi session file, so outside herdr-core an RPC child resumes it.
+    // An interactive pi asks whether to trust the project before it reports any status; the parent already decided.
+    const interactiveArgs = [...base, ...flags, this.projectTrusted ? "--approve" : "--no-approve"];
+    // A terminal agent's session is a Pi session file, so outside herdr-core or Orca an RPC child resumes it.
     if (host === "hc" && process.env.HC_TERMINAL_ID) {
-      // An interactive pi asks whether to trust the project before it reports any status; the parent already decided.
-      const child = new HcChild(identity.id, command, [...base, ...flags, this.projectTrusted ? "--approve" : "--no-approve"], {
+      const child = new HcChild(identity.id, command, interactiveArgs, {
         cwd: identity.cwd,
         env: { ...env, PI_CODING_AGENT_DIR: this.settings.agentDir },
         envFile: join(identity.sessionDir, `${identity.id}.env`),
@@ -343,6 +375,24 @@ export class AgentRunner {
       }, prompt);
       return { child, host };
     }
+    const orca = host === "orca" ? orcaSession(identity.worktree?.repo ?? projectRoot(identity.cwd)) : undefined;
+    const workspace = identity.hostWorktree?.id;
+    if (orca) {
+      const child = new OrcaChild(command, interactiveArgs, {
+        session: workspace ? { ...orca, worktree: { id: workspace } } : orca,
+        create: identity.hostWorktree && !workspace ? { name: `agent-${identity.id}`, onWorktree } : undefined,
+        title: `${identity.description} (${identity.id})`,
+        cwd: identity.cwd,
+        env: { ...env, PI_CODING_AGENT_DIR: this.settings.agentDir },
+        files: join(identity.sessionDir, identity.id),
+        graceMs: this.settings.killGraceMs,
+        transcript: () => sessionFile(identity),
+        onStart: (pid) => this.track(identity.id, { pid, pidStart: inspect(pid)?.start }),
+      }, prompt);
+      return { child, host: "orca" };
+    }
+    // Its cwd is still the parent's checkout until Orca makes the workspace, so no other host may run it.
+    if (host === "orca" && identity.hostWorktree && !workspace) throw new Error(`Agent ${identity.id} has no Orca workspace yet; message it from a Pi session inside Orca.`);
     const child = new PiChild(command, [...base, "--mode", "rpc", ...flags], { cwd: identity.cwd, env, exitGraceMs: this.settings.exitGraceMs, onActivity: () => this.showStatus() }, prompt);
     return { child, host: "rpc" };
   }
@@ -401,7 +451,8 @@ export class AgentRunner {
     // The model that called stop_agent already has the result, so a stop's
     // notice joins the context without starting another turn.
     if (run.background && run.ending !== "teardown") {
-      this.pi.sendMessage(noticeOf(record, sessionFile(identity)), status !== "stopped" ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
+      const triggerTurn = run.ending === undefined;
+      this.pi.sendMessage(noticeOf(record, sessionFile(identity), triggerTurn), triggerTurn ? { triggerTurn, deliverAs: "steer" } : { triggerTurn });
     }
     return record;
   }
@@ -499,7 +550,7 @@ export class AgentRunner {
   }
 
   private persist(record: AgentRecord): void {
-    this.pi.appendEntry(ENTRY_TYPE, record);
+    this.pi.appendEntry(AGENTS_ENTRY, record);
   }
 
   private refreshRestored(state: AgentState): AgentState {
@@ -541,7 +592,7 @@ export class AgentRunner {
   // its host identifies as the record's is stopped.
   restore(entries: readonly SessionEntry[]): void {
     for (const entry of entries) {
-      if (entry.type !== "custom" || entry.customType !== ENTRY_TYPE || !Value.Check(recordSchema, entry.data)) continue;
+      if (entry.type !== "custom" || entry.customType !== AGENTS_ENTRY || !Value.Check(recordSchema, entry.data)) continue;
       const { id } = entry.data.agent;
       if (this.agents.get(id)?.kind === "local") continue;
       this.agents.set(id, entry.data.status === "running" ? { kind: "remote", record: entry.data } : { kind: "ended", record: entry.data });

@@ -3,7 +3,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "./hooks/session-start.sh agy"
+        "command": "./hooks/session-start.sh agy # 2>NUL || git --git-dir=.git -c alias.pstack-session-start=!sh pstack-session-start ./hooks/session-start.sh agy"
       }
     ]
   }

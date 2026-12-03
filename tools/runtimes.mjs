@@ -856,6 +856,8 @@ const onEveryCommand = (field) => (text) => {
   return hooks.filter((hook) => typeof hook[field] !== "string" || !hook[field].trim()).map((hook) => `has no ${field} for: ${hook.command}`);
 };
 
+const startsPowerShell = (hook) => Array.isArray(hook.command) && /^powershell(?:\.exe)?$/i.test(hook.command[0]);
+
 // The ways a session hook can run on Windows. Each checks the row's hook
 // source, as text, and returns what the declared form lacks there.
 export const WINDOWS_HOOK_FORMS = {
@@ -866,9 +868,7 @@ export const WINDOWS_HOOK_FORMS = {
   // A second hook whose argv starts PowerShell with no shell between (Muse).
   "powershell-argv": (text) => {
     const hooks = JSON.parse(text).capabilities?.hooks ?? [];
-    return hooks.some((hook) => Array.isArray(hook.command) && /^powershell(?:\.exe)?$/i.test(hook.command[0]))
-      ? []
-      : ["has no hook whose argv starts powershell.exe"];
+    return hooks.some(startsPowerShell) ? [] : ["has no hook whose argv starts powershell.exe"];
   },
   // One command that sh runs and cmd.exe falls through to its own half of (Antigravity).
   polyglot: (text) => {
@@ -890,8 +890,7 @@ export const WINDOWS_HOOK_FORMS = {
 const WINDOWS_STARTS = {
   commandWindows: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.commandWindows,
   powershell: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.powershell,
-  "powershell-argv": (source) =>
-    source.capabilities?.hooks?.find((hook) => Array.isArray(hook.command) && /^powershell(?:\.exe)?$/i.test(hook.command[0]))?.command,
+  "powershell-argv": (source) => source.capabilities?.hooks?.find(startsPowerShell)?.command,
   polyglot: (source) => Object.values(source).find((group) => group?.SessionStart)?.SessionStart[0]?.command,
 };
 export const WINDOWS_COMMAND_FORMS = Object.keys(WINDOWS_STARTS);
@@ -937,9 +936,11 @@ export function obligationFaults(subject, { read, exists }) {
     fail("windowsHook", `must declare a form, one of ${Object.keys(WINDOWS_HOOK_FORMS).join(", ")}`);
   } else {
     if (["none", "unknown"].includes(hook.form) && !reason(hook.why)) fail("windowsHook", `form "${hook.form}" needs a why`);
-    if (hook.form === "none" ? hook.file !== undefined : typeof hook.file !== "string") {
-      fail("windowsHook", hook.form === "none" ? 'form "none" names no file, since there is no hook' : `form "${hook.form}" needs the file that holds the hook`);
-    } else if (hook.form !== "none") {
+    if (hook.form === "none") {
+      if (hook.file !== undefined) fail("windowsHook", 'form "none" names no file, since there is no hook');
+    } else if (typeof hook.file !== "string") {
+      fail("windowsHook", `form "${hook.form}" needs the file that holds the hook`);
+    } else {
       const file = `${PLUGIN}/${hook.file}`;
       if (!exists(file)) fail("windowsHook", `names ${file}, which does not exist`);
       else {
@@ -1004,16 +1005,16 @@ export function obligationFaults(subject, { read, exists }) {
 export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];
 
 // Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>".
-export const declaredUnknowns = (subjects = OBLIGED) =>
-  subjects.flatMap((subject) => [
+export const declaredUnknowns = () =>
+  OBLIGED.flatMap((subject) => [
     ...(subject.windowsHook?.form === "unknown" ? [`${subject.name}: windowsHook: ${subject.windowsHook.why}`] : []),
     ...(subject.reflect?.unknown !== undefined ? [`${subject.name}: reflect: ${subject.reflect.unknown}`] : []),
   ]);
 
 // The (runtime, reader) pairs that declare `tests` as the file running
-// sheetCases against them, on Windows when `windows` is set.
-export const sheetReadersIn = (tests, subjects = OBLIGED) =>
-  subjects.flatMap((subject) =>
+// sheetCases against them, as `cases` or, on Windows, as `windowsCases`.
+export const sheetReadersIn = (tests) =>
+  OBLIGED.flatMap((subject) =>
     (Array.isArray(subject.sheetReaders) ? subject.sheetReaders : [])
       .filter((reader) => reader.cases === tests || reader.windowsCases === tests)
       .map((reader) => ({ runtime: subject.name, file: reader.file })),

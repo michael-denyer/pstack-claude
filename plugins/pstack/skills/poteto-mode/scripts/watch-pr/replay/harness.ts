@@ -65,7 +65,10 @@ export function ghOnPath(bin: string, transport: Transport): string {
   return bin;
 }
 
-const at = (value: unknown, ...path: readonly (string | number)[]): unknown =>
+export const dig = (
+  value: unknown,
+  ...path: readonly (string | number)[]
+): unknown =>
   path.reduce<unknown>(
     (current, step) =>
       typeof current === "object" && current !== null
@@ -78,7 +81,7 @@ const kindOf = (value: unknown): string | null =>
 
 const failedChecks = (value: unknown): string[] =>
   (Array.isArray(value) ? value : [])
-    .map((check) => `${at(check, "reportedState")}: ${at(check, "name")}`)
+    .map((check) => `${dig(check, "reportedState")}: ${dig(check, "name")}`)
     .sort();
 
 export function outcomeOf(passes: {
@@ -96,15 +99,17 @@ export function outcomeOf(passes: {
     status: {
       exitCode: passes.status.exitCode,
       kind: kindOf(table?.kind) ?? "none",
-      ci: kindOf(at(table, "rows", 0, "ci", "kind")),
+      ci: kindOf(dig(table, "rows", 0, "ci", "kind")),
     },
     watch: {
       exitCode: passes.watch.exitCode,
       kind: kindOf(last?.kind) ?? "none",
       detail:
-        kindOf(at(last, "blocker", "kind")) ??
-        kindOf(at(last?.kind === "TIMEOUT" ? waiting : last, "reason", "kind")),
-      failed: failedChecks(at(last, "blocker", "ci", "failed")),
+        kindOf(dig(last, "blocker", "kind")) ??
+        kindOf(
+          dig(last?.kind === "TIMEOUT" ? waiting : last, "reason", "kind")
+        ),
+      failed: failedChecks(dig(last, "blocker", "ci", "failed")),
     },
   };
 }

@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Fixture, LoggedCall, RecordedCall } from "./gh.ts";
 import {
+  dig,
   fixturePath,
   ghOnPath,
   heads,
@@ -143,14 +144,6 @@ const tally = (names: readonly string[]): Record<string, number> =>
     [...new Set(names)]
       .sort()
       .map((name) => [name, names.filter((other) => other === name).length])
-  );
-const dig = (value: unknown, ...path: readonly (string | number)[]): unknown =>
-  path.reduce<unknown>(
-    (current, name) =>
-      typeof current === "object" && current !== null
-        ? (current as Json)[name]
-        : undefined,
-    value
   );
 
 // The head's facts as GitHub states them: nothing here goes through watch-pr.

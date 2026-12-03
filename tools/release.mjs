@@ -113,7 +113,8 @@ export function foldChangelog(changelog, { version, title, fragments, repoUrl })
 export function checkPullRequest(base, head, { releaseAllowed = true } = {}) {
   const versionOf = (line) => line.match(/\d+\.\d+\.\d+/)?.[0];
   const known = new Set(versionHeadings(base.changelog).map(versionOf));
-  const added = versionHeadings(head.changelog).filter((line) => !known.has(versionOf(line)));
+  const headings = versionHeadings(head.changelog);
+  const added = headings.filter((line) => !known.has(versionOf(line)));
   const problems = [];
   if (head.version === base.version) {
     for (const line of added) {
@@ -135,7 +136,7 @@ export function checkPullRequest(base, head, { releaseAllowed = true } = {}) {
   } catch (err) {
     why.push(err.message);
   }
-  if (raised && (added.length !== 1 || versionOf(added[0]) !== head.version || versionHeadings(head.changelog)[0] !== added[0])) {
+  if (raised && (added.length !== 1 || versionOf(added[0]) !== head.version || headings[0] !== added[0])) {
     why.push(`a release adds one heading, "## ${head.version} - <title>", at the top of CHANGES.md; this adds ${added.length ? added.map((line) => `"${line}"`).join(", ") : "none"}`);
   }
   const folded = base.fragments.filter((name) => !head.fragments.includes(name));
@@ -191,12 +192,13 @@ export function fold(root, { title, version, generate = true }) {
 export function check(root, base, options) {
   const show = (path) => git(root, "show", `${base}:${path}`);
   const listed = git(root, "ls-tree", "--name-only", `${base}`, `${FRAGMENTS}/`).split("\n").filter(Boolean);
+  const names = fragmentNames(root);
   const problems = checkPullRequest(
     { version: show("VERSION").trim(), changelog: show("CHANGES.md"), fragments: listed.map((path) => path.slice(FRAGMENTS.length + 1)) },
-    { version: readFileSync(join(root, "VERSION"), "utf8").trim(), changelog: readFileSync(join(root, "CHANGES.md"), "utf8"), fragments: fragmentNames(root) },
+    { version: readFileSync(join(root, "VERSION"), "utf8").trim(), changelog: readFileSync(join(root, "CHANGES.md"), "utf8"), fragments: names },
     options,
   );
-  for (const name of fragmentNames(root)) {
+  for (const name of names) {
     try {
       parseFragment(name, readFileSync(join(root, FRAGMENTS, name), "utf8"));
     } catch (err) {

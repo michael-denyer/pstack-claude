@@ -21,9 +21,8 @@ stx=$(printf '\002')
 # text around a NUL into a line the sheet never held. NUL travels as \001
 # instead: neither byte can appear in a line any consumer accepts.
 # sed drops the one CR at the end of each line. Every other CR travels as \001
-# too, since under Git for Windows' sh a tool between the sheet and grep -x
-# dropped a CR before an LF, and `off` with two CRs read as off. So that no
-# CR-LF pair reaches sed, a CR is \002 until sed has run, and a \002 from the
-# sheet is \001.
+# too: under Git for Windows' sh, sed, grep, awk and command substitution each
+# drop a CR before an LF, so `off` with two CRs read as off. A CR is \002 until
+# sed has run, so no CR-LF pair reaches sed, and a \002 from the sheet is \001.
 if $utf16; then iconv -f UTF-16LE -t UTF-8 "$sheet"; else cat "$sheet"; fi |
   tr '\000\002\015' '\001\001\002' | sed -e "1s/^$bom//" -e "s/$stx\$//" | tr '\002' '\001'

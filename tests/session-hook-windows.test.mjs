@@ -129,28 +129,6 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
   });
 });
 
-// TEMPORARY probe: which Git for Windows tool drops a CR before an LF.
-describe.skipIf(process.platform !== "win32" && !required)("Windows Git sh CR probe", () => {
-  test("logs each tool's output for a CR before an LF", () => {
-    const git = join(process.env.ProgramFiles, "Git");
-    const script = [
-      "hex() { od -An -tx1 | tr -d ' \\n'; echo; }",
-      "cr=$(printf '\\r')",
-      "printf 'cat: '; printf 'x\\r\\r\\n' | cat | hex",
-      "printf 'tr: '; printf 'x\\r\\r\\n' | tr a a | hex",
-      "printf 'sed: '; printf 'x\\r\\r\\n' | sed -e \"s/$cr\\$//\" | hex",
-      "printf 'comsub: '; v=$(printf 'x\\r\\n'); printf '%s' \"$v\" | hex",
-      "printf 'grep: '; printf 'x\\r\\n' | grep -cx x || true",
-      "printf 'awk: '; printf 'x\\r\\n' | awk '{ print length($0) }'",
-    ].join("\n");
-    const result = spawnSync(join(git, "usr", "bin", "sh.exe"), ["-c", script], {
-      env: { ...process.env, PATH: `${join(git, "usr", "bin")};${join(process.env.SystemRoot, "System32")}` },
-      encoding: "utf8",
-    });
-    console.log(`CR probe status=${result.status}\n${result.stdout}${result.stderr}`);
-  });
-});
-
 // On Windows, Vibe runs a hook's command in the session's shell. Under Git Bash
 // VIBE_HOME holds a drive-letter path, and a hook that ignored it would find no
 // sheet in the user's home and inject the mandate.

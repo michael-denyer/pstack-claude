@@ -456,9 +456,10 @@ test("every row that declares a Windows command runs the sheet cases here", () =
 // pull request from any platform runs: a hook source that drops or moves the
 // Windows command fails here.
 test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))("%s: the hook source holds the %s command", (name) => {
-  const words = [windowsCommand(name)].flat();
+  // toEqual counts [undefined] equal to [], so each word is named.
+  const words = [windowsCommand(name)].flat().map((word) => (typeof word === "string" && word.trim() !== "" ? "a word" : `not a word: ${word}`));
   expect(words.length).toBeGreaterThan(0);
-  expect(words.filter((word) => typeof word !== "string" || word.trim() === "")).toEqual([]);
+  expect(words).toEqual(words.map(() => "a word"));
 });
 
 for (const { runtime, file } of sheetReadersIn(TESTS)) {

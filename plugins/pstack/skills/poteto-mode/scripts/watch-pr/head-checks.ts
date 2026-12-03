@@ -43,7 +43,9 @@ export async function resolveHeadChecks(
 }
 
 const RUN_ID = /\/actions\/runs\/(\d+)(?:\/|$)/;
-const runIdOf = (check: Check): number | null => {
+const cancelledRunId = (check: Check): number | null => {
+  if (check.kind !== "failed" || check.reportedState !== "CANCELLED")
+    return null;
   const match = RUN_ID.exec(check.link);
   return match === null ? null : Number(match[1]);
 };
@@ -58,22 +60,20 @@ async function withoutReplacedCancels(
   facts: Pick<LandingRevision, "context" | "headRefOid">,
   read: CheckRead
 ): Promise<CheckRead> {
-  const cancelled = read.checks.filter(
-    (check) =>
-      check.kind === "failed" &&
-      check.reportedState === "CANCELLED" &&
-      runIdOf(check) !== null
-  );
-  if (read.kind !== "reported" || cancelled.length === 0) return read;
+  if (
+    read.kind !== "reported" ||
+    read.checks.every((check) => cancelledRunId(check) === null)
+  )
+    return read;
   const replaced = replacedRunIds(
     await reader.workflowRunPages(facts.context, facts.headRefOid),
     facts.headRefOid
   );
   const checks = nonEmpty(
-    read.checks.filter(
-      (check) =>
-        !cancelled.includes(check) || !replaced.has(runIdOf(check) ?? 0)
-    )
+    read.checks.filter((check) => {
+      const runId = cancelledRunId(check);
+      return runId === null || !replaced.has(runId);
+    })
   );
   return checks === null ? read : { ...read, checks };
 }

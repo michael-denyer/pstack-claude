@@ -21,7 +21,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 // readline also breaks on U+2028 and U+2029, which JSON leaves unescaped.
-async function* jsonlLines(stream) {
+export async function* jsonlLines(stream) {
   let rest = "";
   for await (const chunk of stream) {
     const parts = (rest + chunk).split("\n");
@@ -62,7 +62,7 @@ export function candidates(projectsDir, maxDepth = 2, { includeCompressed = fals
     .sort((a, b) => b.mtime - a.mtime);
 }
 
-function text(content) {
+export function text(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content
@@ -120,12 +120,22 @@ async function* prepend(head, rest) {
   yield* rest;
 }
 
+// Harness messages Claude Code also writes as plain `user` records: background
+// task completion notices and the marker left when the user interrupts a turn.
+const HARNESS_MESSAGE = /^\s*(?:<task-notification>|\[Request interrupted)/u;
+
+export function claudeUserPrompt(record) {
+  if (record?.type !== "user" || record.isMeta || record.isCompactSummary) return null;
+  if (record.origin?.kind === "task-notification") return null;
+  const prompt = text(record.message?.content);
+  return prompt && !LOCAL_COMMAND.test(prompt) && !HARNESS_MESSAGE.test(prompt) ? prompt : null;
+}
+
 // A Claude Code transcript opens with the first prompt the user typed.
 async function claudeOpening(records) {
   for await (const record of records) {
-    if (record?.type !== "user" || record.isMeta) continue;
-    const prompt = text(record.message?.content);
-    if (prompt && !LOCAL_COMMAND.test(prompt)) return prompt;
+    const prompt = claudeUserPrompt(record);
+    if (prompt) return prompt;
   }
   return null;
 }

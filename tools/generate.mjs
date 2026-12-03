@@ -56,7 +56,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
-import { PLATFORM_ADAPTATION_OPEN, platformAdaptation, RUNTIMES, roleSkills } from "./runtimes.mjs";
+import { declaredUnknowns, OBLIGED, obligationFaults, PLATFORM_ADAPTATION_OPEN, platformAdaptation, RUNTIMES, roleSkills } from "./runtimes.mjs";
 import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree, walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -1114,6 +1114,13 @@ export function problems(root, models) {
   for (const { file, root } of hooksFiles) {
     attempt(() => validateHooks(readFileSync(join(pluginRoot, file), "utf8"), { statOf, file, root, checkExecutable }));
   }
+  // Each runtime's Windows hook form, sheet readers, and reflect folder, as its row declares them.
+  for (const subject of OBLIGED) {
+    attempt(() => {
+      const faults = obligationFaults(subject, { read, exists: pathExists });
+      if (faults.length) throw new Error(`tools/runtimes.mjs:\n  ${faults.join("\n  ")}`);
+    });
+  }
   return failures;
 }
 
@@ -1140,7 +1147,9 @@ function main() {
   if (pending?.length === 0) console.log(`ok: ${Object.keys(intended.files).length} generated files current`);
   for (const failure of failures) console.error(`FAIL: ${failure}`);
   if (failures.length) process.exit(1);
-  console.log("ok: skill links, prose paths, model slugs, runtime packaging, plugin layout, agent frontmatter, and hooks pass their checks");
+  console.log("ok: skill links, prose paths, model slugs, runtime packaging, runtime obligations, plugin layout, agent frontmatter, and hooks pass their checks");
+  // Facts a row declares unknown instead of guessing, listed so each stays in view until someone establishes it.
+  for (const unknown of declaredUnknowns()) console.log(`unknown: ${unknown}`);
 }
 
 // Guarded so importing the generator's validation and rendering functions does

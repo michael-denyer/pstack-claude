@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { loadModels } from "../tools/generate.mjs";
 import { openCodeModelNamesSection, roleSkills, RUNTIMES, validateOpenCodePackage } from "../tools/runtimes.mjs";
 import { mappingCoverage } from "./mapping-coverage.mjs";
-import { sheetCases, writeSheet } from "./session-hook-sheets.mjs";
+import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 // OpenCode 2.3.2's agent editor: update creates a missing agent as primary, with
 // allow-all permissions, then applies the change. opencode.json applies after
@@ -112,7 +112,7 @@ test("preserves a preexisting conflicting skill and suppresses routing", async (
   expect(root.system).toEqual([]);
 });
 
-for (const { name, sheet, off } of sheetCases) {
+for (const { name, sheet, off } of sheetCasesFor("OpenCode 2", "plugins/pstack/opencode/index.js", "tests/opencode.test.mjs")) {
   test(`matches the shared hook switch for ${name}`, async () => {
     const dir = mkdtempSync(join(tmpdir(), "pstack-opencode-sheet-"));
     const oldConfig = process.env.XDG_CONFIG_HOME;

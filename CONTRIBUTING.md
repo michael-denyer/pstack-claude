@@ -52,6 +52,14 @@ The generator writes `VERSION` into all five plugin manifests and the Pi `packag
 
 It also copies the four files in `PORTABLE_ASSETS` into the skills-only installation and removes stale generated files. It writes `agents/openai.yaml` into every `principle-*` leaf, which keeps the leaf out of Codex's implicit skill catalog, since Codex ignores `user-invocable`. `NOTICE-skills.md` supplies the notice included with those skills.
 
+Each row of `RUNTIMES`, and `CLAUDE_CODE` beside them, also declares three obligations, and the generator fails when a row leaves one out or declares what the tree does not carry:
+
+- `windowsHook` says how the session hook runs on Windows: `commandWindows`, `powershell`, `powershell-argv`, `polyglot`, `module`, `none` with the reason, or `unknown` with the reason. The generator checks the declared form against the hook source the row names.
+- `sheetReaders` lists each shipped file that reads `pstack-models.md` for the runtime, with either the test file whose `sheetCasesFor` loop runs it or the reason it is exempt. `tests/runtime-obligations.test.mjs` fails a shipped file that names the sheet and is no row's reader.
+- `reflect` names the folder the runtime loads a project skill from, with the words of the mapping file that state it.
+
+Declare a fact as unknown when nothing in the repository establishes it. Do not guess. `bun tools/generate.mjs --check` prints one `unknown:` line for each. `tests/session-hook-windows.test.mjs` and `tests/reflect-destinations.test.mjs` take their cases from the rows, so a new runtime gets them by gaining a row.
+
 The generator rejects missing Markdown links, links outside the skills tree, and instructions to open unreachable files. It checks for stray model names, requires a matching `CHANGES.md` heading, and validates the Codex marketplace and Claude hook paths. It also enforces these rules:
 
 - No `commands/` directory.

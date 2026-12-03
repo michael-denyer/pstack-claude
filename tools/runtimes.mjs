@@ -25,12 +25,57 @@ import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 // Claude Code manifest and stamps no preambles; its one pointer is in
 // poteto-mode's Platform Adaptation section, as Pi's is.
 // Antigravity keys its hooks by group name instead of the shared hooks schema.
+//
+// Every row also declares three obligations, which `obligationFaults` checks
+// and the tests iterate, so a new runtime is asked for each:
+// - `windowsHook`: how its session hook runs on Windows. `form` is one of
+//   WINDOWS_HOOK_FORMS, and `file` is the hook source the form is checked
+//   against, relative to the plugin root.
+// - `sheetReaders`: the shipped files that read pstack-models.md for it, each
+//   with the helpers it reads `through` and either the test file whose
+//   `sheetCasesFor` loop runs it (`cases`, and `windowsCases` for a reader
+//   Windows runs another way) or an `exempt` reason. `{ none }` says why no
+//   code reads the sheet.
+// - `reflect`: the folder the runtime loads a project skill from, where
+//   `reflect` must copy an edited pstack skill, with the words of the mapping
+//   file that state it.
+// A fact this repository does not establish is declared as unknown, with the
+// reason, and `bun tools/generate.mjs --check` lists it. No row guesses.
+const SESSION_START_SH = `${PLUGIN}/hooks/session-start.sh`;
+const SESSION_START_PS1 = `${PLUGIN}/hooks/session-start.ps1`;
+const READ_SHEET_SH = `${SKILLS}/setup-pstack/scripts/read-sheet.sh`;
+const SHEET_AWK = `${SKILLS}/setup-pstack/scripts/sheet.awk`;
+
+// Claude Code is not a RUNTIMES row: the skills are written for it, so it has
+// no mapping file, Model names section, or packaging validator. Its hooks file
+// and sheet reader carry the same obligations, declared here.
+export const CLAUDE_CODE = {
+  name: "Claude Code",
+  windowsHook: {
+    form: "unknown",
+    file: "hooks/hooks.json",
+    why: "the hook's one command starts a .sh script; nothing here says which shell Claude Code runs a plugin hook with on Windows",
+  },
+  sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
+  reflect: {
+    folder: "`.claude/skills/<skill>/`",
+    stated: "show its destination, `.claude/skills/<skill>/` or",
+    doc: `${SKILLS}/reflect/SKILL.md`,
+  },
+};
+
 export const RUNTIMES = [
   {
     name: "Codex",
     key: "codex",
     mapping: "codex-tools.md",
     modelNames: codexModelNamesSection,
+    windowsHook: { form: "commandWindows", file: "hooks/codex-hooks.json" },
+    sheetReaders: [
+      { file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" },
+      { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
+    ],
+    reflect: { folder: "`.agents/skills/<skill>/`", stated: "the repository's `.agents/skills/<skill>/` for a project copy" },
     checkModels: tierExamples("codex"),
     skillPreambles: true,
     manifest: `${PLUGIN}/.codex-plugin/plugin.json`,
@@ -43,6 +88,9 @@ export const RUNTIMES = [
     key: "pi",
     mapping: "pi-tools.md",
     modelNames: piModelNamesSection,
+    windowsHook: { form: "module", file: "pi/index.ts" },
+    sheetReaders: [{ file: `${PLUGIN}/pi/config.ts`, cases: "tests/pi/prompt.test.mjs" }],
+    reflect: { folder: "`.pi/skills/<skill>/`", stated: "copy the skill folder there: `.pi/skills/<skill>/` for a project copy" },
     checkModels: checkPiModels,
     manifest: "package.json",
     validate: ({ text, pathExists }) => validatePiPackage(text, { pathExists }),
@@ -51,6 +99,22 @@ export const RUNTIMES = [
     name: "GitHub Copilot",
     mapping: "copilot-tools.md",
     modelNames: copilotModelNamesSection,
+    windowsHook: { form: "powershell", file: "hooks/copilot-hooks.json" },
+    sheetReaders: [
+      { file: SESSION_START_SH, through: [READ_SHEET_SH, SHEET_AWK, `${PLUGIN}/hooks/copilot-context.awk`], cases: "tests/session-hook.test.mjs" },
+      { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
+      {
+        file: `${PLUGIN}/hooks/pre-tool-use.sh`,
+        through: [READ_SHEET_SH, SHEET_AWK, `${PLUGIN}/hooks/pre-tool-use.awk`],
+        exempt: "reads the sheet's role values to check a task call's model and never the session hook line; tests/pre-tool-use.test.mjs covers it",
+      },
+      {
+        file: `${SKILLS}/setup-pstack/scripts/check-sheet.sh`,
+        through: [READ_SHEET_SH, SHEET_AWK, `${SKILLS}/setup-pstack/scripts/check-sheet.awk`],
+        exempt: "reports a sheet's faults for setup-pstack and never decides injection; tests/check-sheet.test.mjs covers it",
+      },
+    ],
+    reflect: { folder: "`.github/skills/`", stated: "on Copilot project skills live under `.github/skills/`" },
     skillPreambles: true,
     // Copilot reads .github/plugin/plugin.json before .claude-plugin/plugin.json,
     // so it gets its own hooks file and never runs the Claude Code hooks.
@@ -65,6 +129,16 @@ export const RUNTIMES = [
     key: "muse",
     mapping: "muse-tools.md",
     modelNames: museModelNamesSection,
+    windowsHook: { form: "powershell-argv", file: ".muse-plugin/plugin.json" },
+    sheetReaders: [
+      { file: SESSION_START_SH, through: [READ_SHEET_SH, SHEET_AWK, `${PLUGIN}/hooks/muse-context.awk`], cases: "tests/session-hook.test.mjs" },
+      { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
+    ],
+    reflect: {
+      unknown:
+        "muse-tools.md sends other skills' project copies to `.agents/skills/`, but its reflect row names no folder and " +
+        "nothing says whether Muse loads `.claude/skills/`",
+    },
     checkModels: tierExamples("muse"),
     skillPreambles: true,
     manifest: `${PLUGIN}/.muse-plugin/plugin.json`,
@@ -76,6 +150,13 @@ export const RUNTIMES = [
     name: "MiniMax Code",
     mapping: "minimax-tools.md",
     modelNames: minimaxModelNamesSection,
+    windowsHook: {
+      form: "unknown",
+      file: "hooks/hooks.json",
+      why: "MiniMax Code runs the Claude Code hooks file, whose command starts a .sh script; nothing here says how MiniMax Code runs it on Windows",
+    },
+    sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
+    reflect: { folder: "`.claude/skills/`", stated: "load from `.claude/skills/`, `.agents/skills/`, or `.minimax/skills/` in the workspace" },
     // MiniMax Code's Claude Code reader loads this manifest with the skills,
     // agents, and hooks/hooks.json beside it, so the build has no manifest or
     // hooks file of its own.
@@ -86,6 +167,16 @@ export const RUNTIMES = [
     name: "Antigravity",
     mapping: "agy-tools.md",
     modelNames: agyModelNamesSection,
+    windowsHook: { form: "polyglot", file: "hooks.json" },
+    sheetReaders: [
+      {
+        file: SESSION_START_SH,
+        through: [READ_SHEET_SH, `${PLUGIN}/hooks/agy-context.awk`],
+        cases: "tests/session-hook.test.mjs",
+        windowsCases: "tests/session-hook-windows.test.mjs",
+      },
+    ],
+    reflect: { folder: "`.agents/skills/`", stated: "load from `.agents/skills/` (or `.claude/skills/` when registered) in the workspace" },
     skillPreambles: true,
     manifest: `${PLUGIN}/.antigravity-plugin/plugin.json`,
     validate: ({ manifest, read, statOf, checkExecutable }) =>
@@ -95,6 +186,9 @@ export const RUNTIMES = [
     name: "OMP",
     mapping: "omp-tools.md",
     modelNames: ompModelNamesSection,
+    windowsHook: { form: "module", file: "omp/index.mjs" },
+    sheetReaders: [{ file: `${PLUGIN}/omp/index.mjs`, cases: "tests/omp.test.mjs" }],
+    reflect: { folder: "`.omp/skills/<skill>/`", stated: "copy the skill folder there: `.omp/skills/<skill>/` for a project copy" },
     manifest: `${PLUGIN}/package.json`,
     validate: ({ manifest, read, pathExists }) =>
       validateOmpPackage(manifest, { marketplace: JSON.parse(read(".claude-plugin/marketplace.json")), pathExists }),
@@ -103,6 +197,9 @@ export const RUNTIMES = [
     name: "Kimi Code CLI",
     mapping: "kimi-tools.md",
     modelNames: kimiModelNamesSection,
+    windowsHook: { form: "none", why: "no hook: kimi.plugin.json's systemPromptPath loads hooks/kimi-instructions.md as text" },
+    sheetReaders: { none: "no code reads the sheet: kimi-tools.md tells the agent to read it before a role-model skill" },
+    reflect: { folder: "`.kimi-code/skills/`", stated: "Kimi loads project skills from `.kimi-code/skills/` and `.agents/skills/`" },
     manifest: "kimi.plugin.json",
     validate: ({ manifest, pathExists }) => validateKimiManifest(manifest, { pathExists }),
   },
@@ -110,6 +207,9 @@ export const RUNTIMES = [
     name: "Grok Build",
     mapping: "grok.md",
     modelNames: grokModelNamesSection,
+    windowsHook: { form: "none", why: "no hook: the routing instruction ships as the grok/skills/pstack-routing skill" },
+    sheetReaders: { none: "no code reads the sheet: grok.md tells the agent to read it before a role-model skill" },
+    reflect: { unknown: "grok.md has no reflect row and names no folder Grok Build loads project skills from" },
     manifest: `${PLUGIN}/.grok-plugin/plugin.json`,
     validate: ({ manifest, pathExists, agentSkills }) => validateGrokPlugin(manifest, { pathExists, agentSkills }),
   },
@@ -117,6 +217,9 @@ export const RUNTIMES = [
     name: "DeepSeek Harness",
     mapping: "dsh-tools.md",
     modelNames: dshModelNamesSection,
+    windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
+    sheetReaders: { none: "no sheet reader: dsh-tools.md says this integration has no automatic per-role sheet reader" },
+    reflect: { unknown: "dsh-tools.md has no reflect row and names no folder DeepSeek Harness loads project skills from" },
     // Skills-only: the filesystem provider reads the shared tree; no native
     // plugin manifest or host package dependencies are needed.
   },
@@ -124,6 +227,13 @@ export const RUNTIMES = [
     name: "OpenCode 2",
     mapping: "opencode-tools.md",
     modelNames: openCodeModelNamesSection,
+    windowsHook: { form: "module", file: "opencode/index.js" },
+    sheetReaders: [{ file: `${PLUGIN}/opencode/index.js`, cases: "tests/opencode.test.mjs" }],
+    reflect: {
+      unknown:
+        "opencode-tools.md calls `.claude/skills/` a Claude-specific path that proves no load, and names no folder " +
+        "OpenCode loads an edited skill from",
+    },
     manifest: "package.json",
     validate: ({ manifest, pathExists }) => validateOpenCodePackage(manifest, { pathExists }),
   },
@@ -131,6 +241,13 @@ export const RUNTIMES = [
     name: "Vibe",
     mapping: "vibe-tools.md",
     modelNames: vibeModelNamesSection,
+    windowsHook: {
+      form: "unknown",
+      file: "vibe/ai.mistral.vibe/hooks.toml",
+      why: "the hook's one command runs session-start.sh through sh; nothing here says whether Vibe runs plugin hooks on Windows or with which shell",
+    },
+    sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
+    reflect: { unknown: "vibe-tools.md's reflect row covers transcripts only, and the file names no folder Vibe loads project skills from" },
     skillPreambles: true,
     // Vibe's native plugin format needs its manifest at the plugin root, so this
     // build lives under vibe/ and the installer copies it there. It carries the
@@ -716,3 +833,141 @@ export function grokModelNamesSection(models) {
     "`/setup-pstack` writes the sheet. Choose only models the session exposes."
   );
 }
+
+// The command hooks of a hooks file in the shared schema, whatever their event.
+const commandHooks = (text) =>
+  Object.values(JSON.parse(text).hooks ?? {})
+    .flat()
+    .flatMap((group) => group.hooks ?? [])
+    .filter((hook) => hook.type === "command");
+
+const onEveryCommand = (field) => (text) => {
+  const hooks = commandHooks(text);
+  if (!hooks.length) return ["has no command hook"];
+  return hooks.filter((hook) => typeof hook[field] !== "string" || !hook[field].trim()).map((hook) => `has no ${field} for: ${hook.command}`);
+};
+
+// The ways a session hook can run on Windows. Each checks the row's hook
+// source, as text, and returns what the declared form lacks there.
+export const WINDOWS_HOOK_FORMS = {
+  // A per-OS command beside `command` in a hooks file (Codex).
+  commandWindows: onEveryCommand("commandWindows"),
+  // The string GitHub Copilot runs on Windows in place of `command`.
+  powershell: onEveryCommand("powershell"),
+  // A second hook whose argv starts PowerShell with no shell between (Muse).
+  "powershell-argv": (text) => {
+    const hooks = JSON.parse(text).capabilities?.hooks ?? [];
+    return hooks.some((hook) => Array.isArray(hook.command) && /^powershell(?:\.exe)?$/i.test(hook.command[0]))
+      ? []
+      : ["has no hook whose argv starts powershell.exe"];
+  },
+  // One command that sh runs and cmd.exe falls through to its own half of (Antigravity).
+  polyglot: (text) => {
+    const commands = Object.values(JSON.parse(text)).flatMap((group) => Object.values(group).flat()).map((hook) => hook.command);
+    if (!commands.length) return ["has no command hook"];
+    return commands.filter((command) => !/ # 2>NUL \|\| \S/.test(command ?? "")).map((command) => `has no cmd.exe half after "# 2>NUL ||" in: ${command}`);
+  },
+  // JavaScript or TypeScript the runtime loads in its own process, so no OS shell runs it.
+  module: (_, { file }) => (/\.(?:[cm]?js|ts)$/.test(file) ? [] : ["is not a JavaScript or TypeScript module"]),
+  // No hook at all: the routing instruction reaches the runtime another way.
+  none: () => [],
+  // A hook with no Windows form, where nothing here establishes what the runtime does with it on Windows.
+  unknown: (text) => (/commandWindows|powershell|2>NUL/i.test(text) ? ["carries a Windows form, so its Windows hook is no longer unknown"] : []),
+};
+
+const reason = (value) => typeof value === "string" && value.trim() !== "";
+
+function hooksFilesOf(subject, read) {
+  if (!subject.hooks) return undefined;
+  let manifest;
+  try {
+    manifest = JSON.parse(read(subject.manifest));
+  } catch {
+    return undefined;
+  }
+  if (typeof manifest !== "object" || !manifest) return undefined;
+  const files = subject.hooks(manifest).filter((file) => typeof file === "string");
+  return files.length ? files.map((file) => file.replace(/^\.\//, "")) : undefined;
+}
+
+// What `subject` (a RUNTIMES row or CLAUDE_CODE) leaves out of its declared
+// obligations, or declares that the tree does not carry. `read` returns a
+// repo-relative file's text and `exists` says whether one is there.
+export function obligationFaults(subject, { read, exists }) {
+  const faults = [];
+  const fail = (field, message) => faults.push(`${subject.name}: ${field} ${message}`);
+
+  const hook = subject.windowsHook;
+  if (!hook || !Object.hasOwn(WINDOWS_HOOK_FORMS, hook.form ?? "")) {
+    fail("windowsHook", `must declare a form, one of ${Object.keys(WINDOWS_HOOK_FORMS).join(", ")}`);
+  } else {
+    if (["none", "unknown"].includes(hook.form) && !reason(hook.why)) fail("windowsHook", `form "${hook.form}" needs a why`);
+    if (hook.form === "none" ? hook.file !== undefined : typeof hook.file !== "string") {
+      fail("windowsHook", hook.form === "none" ? 'form "none" names no file, since there is no hook' : `form "${hook.form}" needs the file that holds the hook`);
+    } else if (hook.form !== "none") {
+      const file = `${PLUGIN}/${hook.file}`;
+      if (!exists(file)) fail("windowsHook", `names ${file}, which does not exist`);
+      else for (const lack of WINDOWS_HOOK_FORMS[hook.form](read(file), hook)) fail("windowsHook", `declares "${hook.form}", but ${file} ${lack}`);
+    }
+    // A row that names hooks files through its manifest declares the form of
+    // one of them. A manifest that does not parse is the packaging check's to
+    // report, once, so it is not a fault here.
+    const named = hooksFilesOf(subject, read);
+    if (named && !named.includes(hook.file)) fail("windowsHook", `names ${hook.file}, not a hooks file of ${subject.manifest} (${named.join(", ")})`);
+  }
+
+  const readers = subject.sheetReaders;
+  if (Array.isArray(readers) ? !readers.length : !reason(readers?.none)) {
+    fail("sheetReaders", "must list each file that reads pstack-models.md, or give { none: <why> }");
+  } else if (Array.isArray(readers)) {
+    for (const reader of readers) {
+      const at = `reader ${reader.file}`;
+      if (typeof reader.file !== "string" || !exists(reader.file)) {
+        fail("sheetReaders", `${at} does not exist`);
+        continue;
+      }
+      const text = read(reader.file);
+      for (const helper of reader.through ?? []) {
+        if (!exists(helper)) fail("sheetReaders", `${at} reads through ${helper}, which does not exist`);
+        else if (!text.includes(helper.split("/").at(-1))) fail("sheetReaders", `${at} never names ${helper.split("/").at(-1)}`);
+      }
+      if ((reader.cases === undefined) === (reader.exempt === undefined)) {
+        fail("sheetReaders", `${at} needs either cases, the test file that runs sheetCases against it, or an exempt reason`);
+      }
+      if (reader.exempt !== undefined && !reason(reader.exempt)) fail("sheetReaders", `${at} has an empty exempt reason`);
+      for (const tests of [reader.cases, reader.windowsCases]) {
+        if (tests !== undefined && !exists(tests)) fail("sheetReaders", `${at} names ${tests}, which does not exist`);
+      }
+    }
+  }
+
+  const reflect = subject.reflect;
+  if (!reflect || (reflect.unknown === undefined) === (reflect.folder === undefined)) {
+    fail("reflect", "must declare { folder, stated }, or { unknown: <why> }");
+  } else if (reflect.unknown !== undefined) {
+    if (!reason(reflect.unknown)) fail("reflect", "has an empty unknown reason");
+  } else {
+    const doc = reflect.doc ?? subject.tools;
+    if (!reason(reflect.stated) || !reflect.stated.includes(reflect.folder)) fail("reflect", `stated must quote the words of ${doc} that name ${reflect.folder}`);
+    else if (!exists(doc) || !read(doc).includes(reflect.stated)) fail("reflect", `${doc} does not say "${reflect.stated}"`);
+  }
+  return faults;
+}
+
+export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];
+
+// Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>".
+export const declaredUnknowns = (subjects = OBLIGED) =>
+  subjects.flatMap((subject) => [
+    ...(subject.windowsHook?.form === "unknown" ? [`${subject.name}: windowsHook: ${subject.windowsHook.why}`] : []),
+    ...(subject.reflect?.unknown !== undefined ? [`${subject.name}: reflect: ${subject.reflect.unknown}`] : []),
+  ]);
+
+// The (runtime, reader) pairs that declare `tests` as the file running
+// sheetCases against them, on Windows when `windows` is set.
+export const sheetReadersIn = (tests, subjects = OBLIGED) =>
+  subjects.flatMap((subject) =>
+    (Array.isArray(subject.sheetReaders) ? subject.sheetReaders : [])
+      .filter((reader) => reader.cases === tests || reader.windowsCases === tests)
+      .map((reader) => ({ runtime: subject.name, file: reader.file })),
+  );

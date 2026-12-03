@@ -53,6 +53,7 @@ describe("declared obligations", () => {
       "Claude Code: windowsHook",
       "Muse: reflect",
       "MiniMax Code: windowsHook",
+      "Antigravity: reflect",
       "Kimi Code CLI: reflect",
       "Grok Build: reflect",
       "DeepSeek Harness: reflect",

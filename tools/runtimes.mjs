@@ -177,7 +177,11 @@ export const RUNTIMES = [
         windowsCases: "tests/session-hook-windows.test.mjs",
       },
     ],
-    reflect: { folder: "`.agents/skills/`", stated: "load from `.agents/skills/` (or `.claude/skills/` when registered) in the workspace" },
+    reflect: {
+      unknown:
+        "agy-tools.md's reflect row names no destination; its general sentence that project skills load from `.agents/skills/` " +
+        "(or `.claude/skills/` when registered) does not say where reflect's copy goes",
+    },
     skillPreambles: true,
     manifest: `${PLUGIN}/.antigravity-plugin/plugin.json`,
     validate: ({ manifest, read, statOf, checkExecutable }) =>

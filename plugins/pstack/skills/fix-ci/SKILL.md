@@ -5,11 +5,23 @@ description: Find failing PR checks, inspect logs or external check links, and a
 
 # Fix CI
 
-Run `node "${CLAUDE_SKILL_DIR}/scripts/diagnostics.mjs"` from the target checkout, optionally with a PR number or URL. On other hosts locate the [reader](scripts/diagnostics.mjs) beside this skill. The result identifies the head, failed checks, provider links and the first current Actions job with numbered log evidence.
+## Trigger
 
-Use the excerpt to diagnose one failure. If it lacks a cause, expand that job with `--check NAME --full`. Disregard logs for a different revision. Inspect external check links when available; report inaccessible evidence. If only stale or inaccessible failures remain, report the current head and gaps.
+Branch or PR CI is failing and needs a fast, iterative path to green checks.
 
-Reproduce the actionable failure, apply the smallest fix, run the failing command, push, then refresh the reader until the checks are green. If the reader is unavailable, use `gh pr checks --json name,bucket,state,workflow,link` and inspect its jobs. For a GraphQL refusal in a cloud session, combine the head's REST check runs and commit statuses using [Reading a PR from a Claude Code cloud session](../poteto-mode/references/cloud-session-pr-reads.md).
+## Workflow
+
+1. Resolve the active PR and inspect `gh pr checks --json name,bucket,state,workflow,link`.
+2. Inspect failed jobs and extract the first actionable error. Use GitHub Actions logs when available; otherwise use the check link to identify the failing command or service.
+3. Apply the smallest safe fix.
+4. Push, re-check the PR check set, and repeat until green.
+
+## Guardrails
+
+- Fix one actionable failure at a time.
+- Prefer minimal, low-risk changes before broader refactors.
+- Keep `gh pr checks` as the source of truth for overall PR CI state.
+- When `gh pr checks` fails with a GraphQL refusal, as in a Claude Code cloud session, read the check runs and commit statuses on the PR's head with the REST commands in [Reading a PR from a Claude Code cloud session](../poteto-mode/references/cloud-session-pr-reads.md), and treat the two together as the source of truth there.
 
 ## Output
 

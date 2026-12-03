@@ -2,9 +2,19 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
-## 0.9.170 - Answer decision questions and index large transcripts in reflect
+## 0.9.172 - Answer decision questions and index large transcripts in reflect
 
 `reflect` answers a decision question after synthesizing its findings. For large Claude Code transcripts, it builds a reusable index of prompts, compaction summaries, and tool counts with source line numbers. It shows the project or personal destination for changes to an installed skill before asking for approval. [#570](https://github.com/michael-denyer/pstack-claude/issues/570)
+
+## 0.9.171 - Antigravity reads saved model roles at session start, and watch-pr installs Commander outside the plugin
+
+On Antigravity (`agy`), the `SessionStart` hook (`session-start.sh agy` and `agy-context.awk`) now reads `~/.gemini/config/pstack-models.md` outside Antigravity's system protection boundary and appends any valid saved role lines (`inherit`, `inherit-parent`, `auto`, `flash_lite`, `flash`, `pro`) to the injected `systemMessage`, so agents never need to read that protected file directly. `agy-tools.md` and `setup-pstack/references/runtimes.md` now default `invoke_subagent` roles, the `interrogate`, `arena`, and `architect` panels among them, to omitting `Model` (`inherit`, the parent session's active model such as Gemini 4 Argon, Carbon, or Neon) unless a saved sheet line or the user explicitly asks for `pro`, `flash`, or `flash_lite`, reporting that model diversity was not established instead of fanning out across fixed tiers and skipping `arena`'s Phase C cross-family judge when all candidates share one family. Role lines with an unusable entry, such as an effort suffix, are dropped without notice for now ([#625](https://github.com/michael-denyer/pstack-claude/issues/625)).
+
+`watch-pr` and `ship-pr` no longer install Commander inside the plugin on their first run, so Codex 0.173.0 stops asking to approve pstack's hooks again after that run. The bootstrap installs the locked Commander into the user cache instead, under `pstack/poteto-mode-tools/` in `$XDG_CACHE_HOME` when that is an absolute path, otherwise in `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows, and `~/.cache` elsewhere. Each `package.json` and `bun.lock` pair gets its own directory there. A first run now needs write access to that cache directory instead of the plugin. Updating pstack still asks for hook approval once, because Codex hashes the whole plugin. Thanks to @techiro ([#623](https://github.com/michael-denyer/pstack-claude/pull/623)).
+
+## 0.9.170 - Restore upstream skill workflows
+
+Restore the previous port instructions for get-pr-comments, what-did-i-get-done, fix-ci, and blast-radius. This reverses the skill changes in #614, #615, #616, #617, and #620. The six fixes documented in 0.9.166 are still included.
 
 ## 0.9.169 - Link each PR action to its original comment
 

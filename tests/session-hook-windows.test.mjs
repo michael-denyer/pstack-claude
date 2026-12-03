@@ -5,12 +5,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MUSE_HOOKS } from "../tools/runtimes.mjs";
-import { roleCases, sessionHookValues, sheetCases, writeSheet } from "./session-hook-sheets.mjs";
+import { RUNTIMES, sheetReadersIn, WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/runtimes.mjs";
+import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
+const TESTS = "tests/session-hook-windows.test.mjs";
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
-const manifest = JSON.parse(readFileSync(join(pluginRoot, ".codex-plugin/plugin.json"), "utf8"));
-const handler = JSON.parse(readFileSync(join(pluginRoot, manifest.hooks), "utf8")).hooks.SessionStart[0].hooks[0];
+
+const rowsWithWindowsCommand = RUNTIMES.filter((row) => WINDOWS_COMMAND_FORMS.includes(row.windowsHook.form));
+
+// The SessionStart command a row's declared Windows form runs, through the
+// same reader the obligation check in generate.mjs uses.
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const windowsCommand = (name) =>
+  windowsSessionStart(
+    RUNTIMES.find((row) => row.name === name),
+    (file) => readFileSync(join(repoRoot, file), "utf8"),
+  );
+
 const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
 
 function windowsHookEnv(fixture, profile) {
@@ -44,7 +55,7 @@ function runHook({ sheet, codexHome, homeSheet, context = mandate, host = "cmd",
     const contextPath = join(plugin, "hooks/session-start-context.md");
     if (context === null) rmSync(contextPath);
     else writeFileSync(contextPath, context);
-    const command = handler.commandWindows.replaceAll("${CLAUDE_PLUGIN_ROOT}", plugin);
+    const command = windowsCommand("Codex").replaceAll("${CLAUDE_PLUGIN_ROOT}", plugin);
     const env = { ...windowsHookEnv(fixture, profile), CLAUDE_PLUGIN_ROOT: plugin };
     if (codexHome !== undefined) env.CODEX_HOME = codexHome ? sheetRoot : "";
     if (sessionHook !== undefined) env.PSTACK_SESSION_HOOK = sessionHook;
@@ -66,6 +77,45 @@ function runHook({ sheet, codexHome, homeSheet, context = mandate, host = "cmd",
 // instead of skipping every test.
 const required = process.env.PSTACK_REQUIRE_WINDOWS_HOOK === "1";
 
+// Antigravity runs the root hooks.json command through cmd.exe in the plugin
+// root. Only Git's cmd directory is on PATH, so the command's cmd.exe half has
+// to find Git's sh itself. Returns the parsed output with the mandate and
+// sheet note the hook read.
+function runAgyHook({ sheet, sessionHook } = {}) {
+  const fixture = mkdtempSync(join(tmpdir(), "pstack windows agy "));
+  const gitCmd = join(process.env.ProgramFiles, "Git", "cmd");
+  const plugin = join(fixture, "plugin with spaces");
+  const home = join(fixture, "user profile");
+  const sheetDir = join(home, ".gemini", "config");
+  try {
+    cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
+    cpSync(join(pluginRoot, "skills", "setup-pstack", "scripts"), join(plugin, "skills", "setup-pstack", "scripts"), { recursive: true });
+    mkdirSync(sheetDir, { recursive: true });
+    if (sheet !== undefined) writeSheet(join(sheetDir, "pstack-models.md"), sheet);
+
+    const result = spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", windowsCommand("Antigravity")], {
+      cwd: plugin,
+      env: {
+        ...windowsHookEnv(fixture, home),
+        PATH: `${gitCmd};${join(process.env.SystemRoot, "System32")}`,
+        HOME: home,
+        PSTACK_SESSION_HOOK: sessionHook,
+      },
+      encoding: "utf8",
+      windowsVerbatimArguments: true,
+    });
+    if (result.error) throw result.error;
+    expect({ status: result.status, err: result.stderr }).toEqual({ status: 0, err: "" });
+    return {
+      out: JSON.parse(result.stdout),
+      mandate: readFileSync(join(plugin, "hooks/session-start-agy.md"), "utf8").trimEnd(),
+      note: readFileSync(join(plugin, "hooks/session-start-agy-sheet.md"), "utf8").trimEnd(),
+    };
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}
+
 describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity SessionStart hook", () => {
   test.each([
     ["injects the mandate", undefined, undefined, false, []],
@@ -73,39 +123,9 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
     ["honors the environment opt-out", "off", undefined, true, []],
     ["honors the sheet opt-out", undefined, Buffer.from("\ufeffsession hook: off\r\n", "utf16le"), true, []],
   ])("%s with only Git cmd on PATH", (_, sessionHook, sheet, off, roles) => {
-    const fixture = mkdtempSync(join(tmpdir(), "pstack windows agy "));
-    const gitCmd = join(process.env.ProgramFiles, "Git", "cmd");
-    const plugin = join(fixture, "plugin with spaces");
-    const home = join(fixture, "user profile");
-    const sheetDir = join(home, ".gemini", "config");
-    try {
-      cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
-      cpSync(join(pluginRoot, "skills", "setup-pstack", "scripts"), join(plugin, "skills", "setup-pstack", "scripts"), { recursive: true });
-      mkdirSync(sheetDir, { recursive: true });
-      if (sheet !== undefined) writeSheet(join(sheetDir, "pstack-models.md"), sheet);
-
-      const hooks = JSON.parse(readFileSync(join(pluginRoot, "hooks.json"), "utf8"));
-      const command = hooks["pstack-routing"].SessionStart[0].command;
-      const result = spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", command], {
-        cwd: plugin,
-        env: {
-          ...windowsHookEnv(fixture, home),
-          PATH: `${gitCmd};${join(process.env.SystemRoot, "System32")}`,
-          HOME: home,
-          PSTACK_SESSION_HOOK: sessionHook,
-        },
-        encoding: "utf8",
-        windowsVerbatimArguments: true,
-      });
-      if (result.error) throw result.error;
-      expect({ status: result.status, err: result.stderr }).toEqual({ status: 0, err: "" });
-      const mandate = readFileSync(join(plugin, "hooks/session-start-agy.md"), "utf8").trimEnd();
-      const note = readFileSync(join(plugin, "hooks/session-start-agy-sheet.md"), "utf8").trimEnd();
-      const text = roles.length ? `${mandate}\n\n${note}\n${roles.join("\n")}` : mandate;
-      expect(JSON.parse(result.stdout)).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
-    } finally {
-      rmSync(fixture, { recursive: true, force: true });
-    }
+    const { out, mandate, note } = runAgyHook({ sheet, sessionHook });
+    const text = roles.length ? `${mandate}\n\n${note}\n${roles.join("\n")}` : mandate;
+    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
   });
 });
 
@@ -167,12 +187,6 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
     });
   });
 
-  for (const { name, sheet, off } of sheetCases) {
-    test(`${off ? "injects nothing" : "injects the context"} when the sheet has ${name}`, () => {
-      expect(runHook({ sheet })).toEqual({ status: 0, out: off ? "" : mandate, err: "" });
-    });
-  }
-
   for (const [label, value, off] of sessionHookValues) {
     test(`${off ? "injects nothing" : "injects the context"} when PSTACK_SESSION_HOOK is ${label} and no sheet exists`, () => {
       expect(runHook({ sessionHook: value })).toEqual({ status: 0, out: off ? "" : mandate, err: "" });
@@ -215,7 +229,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
 // root that the manifest's relative script path implies. This runner does the
 // same, with only the PowerShell directory on PATH, the harness PATH shape
 // that broke the sh hook on Windows.
-const museCommand = MUSE_HOOKS.find((hook) => hook.id === "session-start-windows").command;
+const museCommand = windowsCommand("Muse");
 const museMandate = readFileSync(join(pluginRoot, "hooks/session-start-muse.md"), "utf8");
 // The note as the hook prints it, line ending included: a Windows checkout
 // may give it CRLF, which muse-context.awk keeps.
@@ -258,17 +272,6 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Muse Session
   for (const [label, value, off] of sessionHookValues) {
     test(`${off ? "injects nothing" : "injects the mandate"} when PSTACK_SESSION_HOOK is ${label} and no sheet exists`, () => {
       expect(runMuseHook({ sessionHook: value })).toEqual({ status: 0, out: off ? "" : museMandate, err: "" });
-    });
-  }
-
-  for (const { name, sheet, off } of sheetCases) {
-    test(`${off ? "injects nothing" : "injects the mandate"} when the sheet has ${name}`, () => {
-      const result = runMuseHook({ sheet });
-      expect({ status: result.status, injected: result.out.startsWith(museMandate), err: result.err }).toEqual({
-        status: 0,
-        injected: !off,
-        err: "",
-      });
     });
   }
 
@@ -375,13 +378,6 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Copilot Sess
     expect(copilotSessionContext()).toBe(copilotContext(setupBlock));
   });
 
-  for (const { name, sheet, off } of sheetCases) {
-    test(`${off ? "injects nothing" : "injects the context"} when the sheet has ${name}`, () => {
-      if (off) expect(runCopilotHook("SessionStart", { sheet })).toEqual({ status: 0, out: "", err: "" });
-      else expect(copilotSessionContext(sheet)).toEndWith(`\n\n${setupBlock}\n${asText(mandate.slice(mandate.indexOf(close)))}\n`);
-    });
-  }
-
   test("a valid sheet adds every role line, in models.json order", () => {
     const lines = [...roleLines(), "default effort: high"];
     const want = copilotContext(`${asText(copilotRead("session-start-copilot-sheet.md"))}\n\n${lines.join("\n")}`);
@@ -416,3 +412,52 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Copilot PreT
     expect(runCopilotHook("PreToolUse", { input })).toEqual({ status: 0, out: "", err: "" });
   });
 });
+
+// The shared sheet cases, run through each row's declared Windows command. A
+// row's entry asserts what its hook prints for a sheet that turns injection
+// off or leaves it on. The Muse context grows by the sheet's usable role
+// lines, and the cases name too few roles to be a valid Copilot sheet, so
+// each injecting Copilot case gets setup's note.
+const sheetChecks = {
+  Codex: (sheet, off) => expect(runHook({ sheet })).toEqual({ status: 0, out: off ? "" : mandate, err: "" }),
+  "GitHub Copilot": (sheet, off) => {
+    if (off) expect(runCopilotHook("SessionStart", { sheet })).toEqual({ status: 0, out: "", err: "" });
+    else expect(copilotSessionContext(sheet)).toEndWith(`\n\n${setupBlock}\n${asText(mandate.slice(mandate.indexOf(close)))}\n`);
+  },
+  Muse: (sheet, off) => {
+    const result = runMuseHook({ sheet });
+    expect({ status: result.status, injected: result.out.startsWith(museMandate), err: result.err }).toEqual({
+      status: 0,
+      injected: !off,
+      err: "",
+    });
+  },
+  Antigravity: (sheet, off) => {
+    const { out, mandate: agyMandate } = runAgyHook({ sheet });
+    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: agyMandate } }] });
+  },
+};
+
+// Runs on every platform, so a new row with a Windows command fails here
+// before any Windows runner sees it.
+test("every row that declares a Windows command runs the sheet cases here", () => {
+  const declared = rowsWithWindowsCommand.map((row) => row.name).sort();
+  expect(declared).toEqual(Object.keys(sheetChecks).sort());
+  expect(sheetReadersIn(TESTS).map((reader) => reader.runtime).sort()).toEqual(declared);
+});
+
+// The suites below run on Windows only, so this reads each command where a
+// pull request from any platform runs: a hook source that drops or moves the
+// Windows command fails here.
+test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))("%s: the hook source holds the %s command", (name) => {
+  // The reader throws on a missing command, an empty argv, or a word that is not a string.
+  expect(() => windowsCommand(name)).not.toThrow();
+});
+
+for (const { runtime, file } of sheetReadersIn(TESTS)) {
+  describe.skipIf(process.platform !== "win32" && !required)(`Windows ${runtime} SessionStart hook, through ${file.split("/").at(-1)}`, () => {
+    for (const { name, sheet, off } of sheetCasesFor(runtime, file, TESTS)) {
+      test(`${off ? "injects nothing" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
+    }
+  });
+}

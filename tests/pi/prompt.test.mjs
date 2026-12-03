@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { sheetCases } from "../session-hook-sheets.mjs";
+import { sheetCasesFor } from "../session-hook-sheets.mjs";
 import { pluginRoot, useWorld } from "./harness.mjs";
 
 const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
@@ -44,7 +44,7 @@ describe("before_agent_start", () => {
     expect(await sectionsAfterStart(pi, ctx)).toEqual({ ...always, "pstack-models": sheet });
   });
 
-  for (const { name, sheet, off } of sheetCases) {
+  for (const { name, sheet, off } of sheetCasesFor("Pi", "plugins/pstack/pi/config.ts", "tests/pi/prompt.test.mjs")) {
     test(`${off ? "drops" : "keeps"} the mandate when the sheet has ${name}`, async () => {
       const { pi, ctx } = setup({ sheet });
       const sections = await sectionsAfterStart(pi, ctx);

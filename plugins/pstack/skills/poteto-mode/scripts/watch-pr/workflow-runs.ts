@@ -112,6 +112,56 @@ function ownCorrelatedSuites(
     if (runIdentity(run) === identity) ownedSuiteIds.add(run.checkSuiteId);
 }
 
+// Every run in the pages of an `actions/runs?head_sha=` read, which must all
+// be on `head`.
+function runsOnHead(pages: unknown, head: string): WorkflowRun[] {
+  if (!Array.isArray(pages) || pages.length === 0)
+    missing("workflow run pages", pages);
+  const runs: WorkflowRun[] = [];
+  for (const page of pages) {
+    if (!isRecord(page)) missing("workflow_runs", page);
+    if (!("workflow_runs" in page)) missing("workflow_runs");
+    if (!Array.isArray(page.workflow_runs))
+      missing("workflow_runs", page.workflow_runs);
+    for (const value of page.workflow_runs) {
+      if (!isRecord(value)) missing("workflow run", value);
+      const run = parseWorkflowRun(value);
+      if (run.headSha !== head)
+        missing(
+          "workflow run.head_sha must match the queried head",
+          run.headSha
+        );
+      runs.push(run);
+    }
+  }
+  return runs;
+}
+
+// The IDs of the runs on `head` that a later, finished run of the same
+// workflow and event supersedes. resolveWorkflowRunChecks also counts a run
+// still in progress, and hides a cancelled suite beside an earlier success;
+// this does neither.
+export function replacedRunIds(
+  pages: unknown,
+  head: string
+): ReadonlySet<number> {
+  const runs = runsOnHead(pages, head).sort(compareRuns);
+  return new Set(
+    runs
+      .filter((run, index) =>
+        runs
+          .slice(index + 1)
+          .some(
+            (later) =>
+              later.status === "completed" &&
+              runIdentity(later) === runIdentity(run) &&
+              canSupersede(later)
+          )
+      )
+      .map((run) => run.id)
+  );
+}
+
 // Check suites with a zero-run startup_failure cannot name the workflow or
 // event, so Actions workflow runs supply the identity while the already-parsed
 // suite evidence proves the zero-run case. Sorting runs chronologically makes
@@ -133,28 +183,15 @@ export function resolveWorkflowRunChecks(
     startupSuiteIds.push(suite.id);
   }
   const runs: WorkflowRun[] = [];
-  for (const page of pages) {
-    if (!isRecord(page)) missing("workflow_runs", page);
-    if (!("workflow_runs" in page)) missing("workflow_runs");
-    if (!Array.isArray(page.workflow_runs))
-      missing("workflow_runs", page.workflow_runs);
-    for (const value of page.workflow_runs) {
-      if (!isRecord(value)) missing("workflow run", value);
-      const run = parseWorkflowRun(value);
-      if (run.headSha !== head)
-        missing(
-          "workflow run.head_sha must match the queried head",
-          run.headSha
-        );
-      if (!suites.actionsSuites.has(run.checkSuiteId)) continue;
-      if (run.status === "completed") {
-        if (run.conclusion === null)
-          missing("workflow run.conclusion of a completed run", run.conclusion);
-        if (!KNOWN_COMPLETED_CONCLUSIONS.has(run.conclusion))
-          missing("workflow run.conclusion", run.conclusion);
-      }
-      runs.push(run);
+  for (const run of runsOnHead(pages, head)) {
+    if (!suites.actionsSuites.has(run.checkSuiteId)) continue;
+    if (run.status === "completed") {
+      if (run.conclusion === null)
+        missing("workflow run.conclusion of a completed run", run.conclusion);
+      if (!KNOWN_COMPLETED_CONCLUSIONS.has(run.conclusion))
+        missing("workflow run.conclusion", run.conclusion);
     }
+    runs.push(run);
   }
   const matchedSuiteIds = new Set(runs.map((run) => run.checkSuiteId));
   for (const suiteId of startupSuiteIds)

@@ -490,6 +490,8 @@ export interface GitHubReader {
     checksRead: CheckRead["kind"],
     expectedApps: readonly string[]
   ): Promise<SuiteRead>;
+  /** The pages of the head's Actions workflow runs, as REST lists them. */
+  workflowRunPages(context: PrContext, head: string): Promise<unknown>;
 }
 export interface PollingOptions {
   readonly interval: number;

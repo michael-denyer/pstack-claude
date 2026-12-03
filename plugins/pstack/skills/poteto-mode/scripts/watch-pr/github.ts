@@ -757,13 +757,32 @@ export class GhGitHubReader implements T.GitHubReader {
     checksRead: T.CheckRead["kind"],
     expectedApps: readonly string[]
   ): Promise<T.SuiteRead> {
-    const result = await this.run([
-      "gh",
-      "api",
-      "--paginate",
-      "--slurp",
-      `repos/${context.owner}/${context.repo}/commits/${head}/check-suites?per_page=100`,
-    ]);
+    const result = await this.slurp(
+      `repos/${context.owner}/${context.repo}/commits/${head}/check-suites?per_page=100`
+    );
+    const parsed = parseSuiteRead(
+      commandJson(result, "gh api check-suites"),
+      head,
+      checksRead,
+      expectedApps
+    );
+    if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
+    const workflowPages = await this.workflowRunPages(context, head);
+    return mergeWorkflowRunChecks(
+      parsed,
+      resolveWorkflowRunChecks(workflowPages, parsed, head)
+    );
+  }
+  async workflowRunPages(context: T.PrContext, head: string): Promise<unknown> {
+    const path = `repos/${context.owner}/${context.repo}/actions/runs?head_sha=${head}&per_page=100`;
+    return commandJson(
+      await this.slurp(path),
+      `gh api --paginate --slurp ${path}`
+    );
+  }
+  // gh before 2.48 has no --slurp, which every paginated REST read here uses.
+  private async slurp(path: string): Promise<CommandResult> {
+    const result = await this.run(["gh", "api", "--paginate", "--slurp", path]);
     if (
       result.code !== 0 &&
       firstLine(result.stderr) === "unknown flag: --slurp"
@@ -773,24 +792,7 @@ export class GhGitHubReader implements T.GitHubReader {
         retryable: false,
         detail: "gh api rejected --slurp. Upgrade GitHub CLI to 2.48 or later.",
       });
-    const parsed = parseSuiteRead(
-      commandJson(result, "gh api check-suites"),
-      head,
-      checksRead,
-      expectedApps
-    );
-    if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
-    const workflowPages = await this.runJson([
-      "gh",
-      "api",
-      "--paginate",
-      "--slurp",
-      `repos/${context.owner}/${context.repo}/actions/runs?head_sha=${head}&per_page=100`,
-    ]);
-    return mergeWorkflowRunChecks(
-      parsed,
-      resolveWorkflowRunChecks(workflowPages, parsed, head)
-    );
+    return result;
   }
 }
 

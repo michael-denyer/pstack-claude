@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.170 - Answer decision questions and index large transcripts in reflect
+
+`reflect` answers a decision question after synthesizing its findings. For large Claude Code transcripts, it builds a reusable index of prompts, compaction summaries, and tool counts with source line numbers. It shows the project or personal destination for changes to an installed skill before asking for approval. [#570](https://github.com/michael-denyer/pstack-claude/issues/570)
+
 ## 0.9.169 - Link each PR action to its original comment
 
 `get-pr-comments` supplies a clickable source for each action and open question, including requests made in replies or review summaries.

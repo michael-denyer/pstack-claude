@@ -138,7 +138,8 @@ function runsOnHead(pages: unknown, head: string): WorkflowRun[] {
 }
 
 // The IDs of the runs on `head` that a later run of the same workflow and
-// event supersedes, by the rule resolveWorkflowRunChecks applies to suites.
+// event supersedes. resolveWorkflowRunChecks also hides a cancelled suite
+// beside an earlier success; this looks only at later runs.
 export function replacedRunIds(
   pages: unknown,
   head: string

@@ -36,8 +36,8 @@ jobs:
       - name: Check generated files and plugin invariants
         run: bun tools/generate.mjs --check
       # A pull request adds a changes/ fragment and leaves VERSION and the
-      # CHANGES.md release headings to the release, whose diff is a whole fold
-      # of the base's fragments. Only an author who can push here ships a
+      # CHANGES.md release headings to the release, whose diff folds at least
+      # one of the base's fragments. Only an author who can push here ships a
       # release, so anyone else's version bump fails. HEAD^1, not the event's
       # base SHA, which can be older than the base the merge commit was made
       # from and would show a release that landed on main as this PR's edit.

@@ -141,7 +141,7 @@ describe("checkPullRequest", () => {
   test("fails a pull request that bumps VERSION and writes its own entry (#374, #376)", () => {
     const changelog = CHANGELOG.replace("## 0.9.173", "## 0.9.174 - Mine\n\nMine.\n\n## 0.9.173");
     const [problem] = checkPullRequest(base, { ...base, version: "0.9.174", changelog });
-    expect(problem).toContain("not a whole release fold: it folds none of the base's 1 fragments");
+    expect(problem).toContain("not a release fold: it folds none of the base's 1 fragments");
   });
 
   test("fails a pull request that adds a release heading without VERSION (#220)", () => {
@@ -154,8 +154,20 @@ describe("checkPullRequest", () => {
     expect(problem).toContain("adds one heading");
   });
 
-  test("fails a fold that leaves a fragment or lowers VERSION", () => {
-    expect(checkPullRequest(base, { version: "0.9.174", changelog: released, fragments: ["b.md"] })[0]).toContain("changes/b.md is not folded");
+  // A fragment pull request that merges while the release is open reaches the
+  // base the push to main is checked against, and the next fold takes it.
+  test("passes a fold that leaves a fragment merged after it branched", () => {
+    expect(checkPullRequest({ ...base, fragments: ["a.md", "c.md"] }, { version: "0.9.174", changelog: released, fragments: ["c.md"] })).toEqual([]);
+  });
+
+  test("fails a fold that folds nothing, even beside a later fragment", () => {
+    const [problem, ...rest] = checkPullRequest({ ...base, fragments: ["a.md", "c.md"] }, { version: "0.9.174", changelog: released, fragments: ["a.md", "c.md"] });
+    expect(rest).toEqual([]);
+    expect(problem).toContain("it folds none of the base's 2 fragments");
+  });
+
+  test("fails a fold that adds a fragment of its own, or lowers VERSION", () => {
+    expect(checkPullRequest(base, { version: "0.9.174", changelog: released, fragments: ["b.md"] })[0]).toContain("adds changes/b.md, which is not folded");
     expect(checkPullRequest(base, { version: "0.9.172", changelog: released, fragments: [] })[0]).toContain("0.9.172 is not above VERSION 0.9.173");
   });
 });
@@ -221,7 +233,7 @@ describe("fold and check on a repository", () => {
     writeFileSync(join(root, "VERSION"), "0.9.174\n");
     writeFileSync(join(root, "changes", "Bad Name.md"), "Text.\n");
     expect(check(root, "HEAD")).toEqual([
-      expect.stringContaining("VERSION changes from 0.9.173 to 0.9.174, but this is not a whole release fold"),
+      expect.stringContaining("VERSION changes from 0.9.173 to 0.9.174, but this is not a release fold"),
       expect.stringContaining("changes/Bad Name.md: name a fragment"),
     ]);
   });

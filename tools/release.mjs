@@ -2,7 +2,7 @@
 // Changelog fragments. A pull request describes its change in
 // changes/<slug>.md and leaves VERSION and CHANGES.md headings alone, so two
 // open pull requests never claim the same version or edit the same lines. A
-// release folds every fragment into one CHANGES.md entry.
+// release folds the fragments on its branch into one CHANGES.md entry.
 //
 //   bun tools/release.mjs fold --title <title> [<version>]
 //     Write the fragments into a "## <version> - <title>" entry at the top of
@@ -10,7 +10,7 @@
 //     <version> defaults to VERSION with its patch number raised by one.
 //   bun tools/release.mjs check <base> [--no-release]
 //     Fail when the working tree, compared with the commit <base>, edits
-//     VERSION or adds a CHANGES.md release heading without being a whole fold,
+//     VERSION or adds a CHANGES.md release heading without being a fold,
 //     or holds a fragment fold would refuse. --no-release fails any VERSION
 //     change. CI runs it on every pull request and push to main, against HEAD^1, the
 //     base the merge commit was made from, with --no-release for an author
@@ -117,8 +117,10 @@ export function foldChangelog(changelog, { version, title, fragments, repoUrl })
 }
 
 // What makes a pull request a release: it raises VERSION, adds exactly one
-// release heading, for that version, and folds every fragment the base had
-// without leaving or adding any. Any other pull request leaves VERSION alone
+// release heading, for that version, and folds at least one fragment the base
+// had while adding none of its own. A fragment that reached the base after the
+// release branched, as when it merged while the release was open, stays for
+// the next fold. Any other pull request leaves VERSION alone
 // and adds no release heading. Retitling or rewording an old entry is not a
 // new heading, because headings are compared by version.
 // With releaseAllowed false, as CI runs it for an author who cannot push to
@@ -154,11 +156,12 @@ export function checkPullRequest(base, head, { releaseAllowed = true } = {}) {
   }
   const folded = base.fragments.filter((name) => !head.fragments.includes(name));
   if (!folded.length) why.push(`it folds none of the base's ${base.fragments.length} fragments`);
-  if (head.fragments.length) why.push(`${head.fragments.map((name) => `${FRAGMENTS}/${name}`).join(", ")} ${head.fragments.length === 1 ? "is" : "are"} not folded`);
+  const own = head.fragments.filter((name) => !base.fragments.includes(name));
+  if (own.length) why.push(`it adds ${own.map((name) => `${FRAGMENTS}/${name}`).join(", ")}, which ${own.length === 1 ? "is" : "are"} not folded`);
   if (why.length) {
     problems.push(
-      `VERSION changes from ${base.version} to ${head.version}, but this is not a whole release fold: ${why.join("; ")}. ` +
-        `Leave VERSION and the CHANGES.md headings alone and add ${FRAGMENTS}/<slug>.md, or run bun tools/release.mjs fold on a branch with every fragment merged.`,
+      `VERSION changes from ${base.version} to ${head.version}, but this is not a release fold: ${why.join("; ")}. ` +
+        `Leave VERSION and the CHANGES.md headings alone and add ${FRAGMENTS}/<slug>.md, or run bun tools/release.mjs fold.`,
     );
   }
   return problems;
@@ -236,7 +239,7 @@ function main(argv) {
     const problems = check(repo, refs[0], { releaseAllowed: !rest.includes("--no-release") });
     for (const problem of problems) console.error(`FAIL: ${problem}`);
     if (problems.length) process.exit(1);
-    console.log(`ok: VERSION and the CHANGES.md release headings match ${refs[0]}, or change as a whole fold`);
+    console.log(`ok: VERSION and the CHANGES.md release headings match ${refs[0]}, or change as a release fold`);
     return;
   }
   throw new Error("usage: bun tools/release.mjs fold --title <title> [<version>] | check <base> [--no-release]");

@@ -62,7 +62,6 @@ const runtimes = {
     cwd: pluginRoot,
     sheetDir: ".gemini/config",
     env: () => ({ CLAUDE_PLUGIN_ROOT: undefined }),
-    injected: { injectSteps: [{ systemMessage: { systemMessage: agyMandate.trimEnd() } }] },
     // The sheet cases' only role lines, `bug-fix: configured-model` and one
     // holding a NUL, are no Antigravity tier, so the hook names bug-fix as
     // ignored when one is there. Off drops the mandate and keeps that note, and
@@ -70,7 +69,8 @@ const runtimes = {
     injectedFor: (sheet, off) => {
       const parts = off ? [] : [agyMandate.trimEnd()];
       if (typeof sheet === "string" && /^bug-fix: /m.test(sheet)) {
-        parts.push(`${readFileSync(join(pluginRoot, "hooks/session-start-agy-ignored.md"), "utf8").trimEnd()}\nbug-fix`);
+        const ignoredNote = readFileSync(join(pluginRoot, "hooks/session-start-agy-ignored.md"), "utf8").trimEnd();
+        parts.push(`${ignoredNote}\nbug-fix`);
       }
       return parts.length ? { injectSteps: [{ systemMessage: { systemMessage: parts.join("\n\n") } }] } : {};
     },

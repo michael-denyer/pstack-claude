@@ -59,9 +59,30 @@ case "$runtime" in
     # runs in the plugin root, so any other relative value would name another
     # directory than Vibe's; ignore it. Under Git Bash on Windows an absolute
     # value starts with a drive letter.
-    case "${VIBE_HOME:-}" in
-      /* | [A-Za-z]:[\\/]*) sheet="$VIBE_HOME/pstack-models.md" ;;
-      "~" | "~"/*) sheet="$HOME${VIBE_HOME#?}/pstack-models.md" ;;
+    vibe_home=${VIBE_HOME:-}
+    # On Windows a backslash separates folders, so `~\vibe` is the `~/` form
+    # and `\\server\share\vibe` the `//` form. One leading separator names a
+    # folder on the current drive, as Vibe reads it, but Git's sh would read
+    # `/vibe` under Git's own root, so the drive goes in front.
+    case "$(uname -s 2>/dev/null || true)" in
+      MINGW* | MSYS* | CYGWIN*)
+        vibe_home=$(printf '%s' "$vibe_home" | tr '\134' /)
+        case "$vibe_home" in
+          //*) ;;
+          /*)
+            drive=$(cygpath -am . 2>/dev/null) || drive=
+            drive=${drive%%/*}
+            case "$drive" in
+              [A-Za-z]:) vibe_home=$drive$vibe_home ;;
+              *) vibe_home= ;;
+            esac
+            ;;
+        esac
+        ;;
+    esac
+    case "$vibe_home" in
+      /* | [A-Za-z]:[\\/]*) sheet="$vibe_home/pstack-models.md" ;;
+      "~" | "~"/*) sheet="$HOME${vibe_home#?}/pstack-models.md" ;;
       *) sheet="$HOME/.vibe/pstack-models.md" ;;
     esac
     reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"

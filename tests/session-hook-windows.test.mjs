@@ -110,6 +110,7 @@ function runAgyHook({ sheet, sessionHook } = {}) {
       out: JSON.parse(result.stdout),
       mandate: readFileSync(join(plugin, "hooks/session-start-agy.md"), "utf8").trimEnd(),
       note: readFileSync(join(plugin, "hooks/session-start-agy-sheet.md"), "utf8").trimEnd(),
+      ignoredNote: readFileSync(join(plugin, "hooks/session-start-agy-ignored.md"), "utf8").trimEnd(),
     };
   } finally {
     rmSync(fixture, { recursive: true, force: true });
@@ -432,9 +433,13 @@ const sheetChecks = {
       err: "",
     });
   },
+  // The sheet cases' only role line, `bug-fix: configured-model`, is no
+  // Antigravity tier, so the hook names bug-fix as ignored when that line is there.
   Antigravity: (sheet, off) => {
-    const { out, mandate: agyMandate } = runAgyHook({ sheet });
-    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: agyMandate } }] });
+    const { out, mandate: agyMandate, ignoredNote } = runAgyHook({ sheet });
+    const names = typeof sheet === "string" && /^bug-fix: configured-model$/m.test(sheet);
+    const text = names ? `${agyMandate}\n\n${ignoredNote}\nbug-fix` : agyMandate;
+    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
   },
 };
 

@@ -1,6 +1,6 @@
 ---
 name: benchmark-checklist
-description: "Vet a perf measurement (limiter, tuning, limits, errors, repeatability, relevance, and whether the work happened) before you report or act on it. Use when you run a benchmark or report a speedup or regression you measured."
+description: "Vet a perf measurement (limiter, tuning, limits, errors, repeatability, relevance, and whether the work happened) before you report or act on it. Use when you run a benchmark or report a speedup or regression you measured, and when you relay a perf number or ratio that a subagent or anyone else measured or argue a plan from one."
 ---
 
 # Benchmark checklist
@@ -8,6 +8,8 @@ description: "Vet a perf measurement (limiter, tuning, limits, errors, repeatabi
 Use this when you produce a performance number: a PR's before and after, a regression claim, a hillclimb harness, or a library or config choice. Answer each question with evidence from a run, not a guess about the code.
 
 For a quick ballpark the user asked for, one run is enough. Still check questions 4 and 7, and say that it is one run. Skip the rest unless that run looks wrong. A choice between options is never a ballpark.
+
+When someone else measured the number, such as a subagent or a teammate, rerun it or ask the measurer for the run count, range, limiter, error count, whether each side was tuned, and whether the work ran inside the timed region, then answer the questions from that. If you can do neither, report the number as unvetted, name the questions it leaves open, and don't argue a plan from it as if it were vetted.
 
 ## Before you run anything
 

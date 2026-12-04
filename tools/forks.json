@@ -12,6 +12,12 @@
       "since": "0.9.34",
       "upstream": "not-proposed"
     },
+    "plugins/pstack/skills/benchmark-checklist/SKILL.md": {
+      "kind": "policy",
+      "why": "Extends the description's trigger to a perf number or ratio that a subagent or anyone else measured, when the session relays it or argues a plan from it, and says how to vet a number the session did not measure.",
+      "since": "0.9.177",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/blast-radius/SKILL.md": {
       "kind": "policy",
       "why": "Extends the trigger to run before design when a brief asserts something about existing code.",

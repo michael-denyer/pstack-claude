@@ -7,7 +7,9 @@
 // PSTACK_PI_LIVE_PROVIDER (default openai), or through the `pi models:`
 // line in PSTACK_PI_LIVE_MODELS when it is set. The parent runs on the sonnet
 // alias's table model. The panel test expects each agent on the model the extension's own
-// resolver picks, which on openai can be the codex tier model instead.
+// resolver picks, which on openai can be the codex tier model instead. It
+// refreshes pi's model catalog before predicting, so the prediction and the
+// sessions read the same catalog.
 // PSTACK_PI_LIVE_KEEP=1 keeps the throwaway directory for inspection.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
@@ -24,7 +26,8 @@ const LIVE = process.env.PSTACK_PI_LIVE === "1";
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const { sheet: SHEET, models: MODELS } = liveModels(pluginRoot, "# pstack live test sheet\n\n");
 const PARENT_MODEL = MODELS.get("sonnet");
-const MANDATE = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
+// Pi lists skills by bare name, so the extension drops the mandate's pstack: prefixes.
+const MANDATE = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8").replaceAll("pstack:", "");
 const MANDATE_KEY = "pstack-session-start";
 const SHEET_KEY = "pstack-models";
 // Pi stores an extension's prompt section wrapped in a tag named by its key.

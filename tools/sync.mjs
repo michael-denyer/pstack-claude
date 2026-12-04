@@ -4,6 +4,10 @@
 //   bun tools/sync.mjs <component> <new-sha> [--dry-run]
 //   bun tools/sync.mjs --check-rules
 //
+// Each run clones the upstream remote, unless PSTACK_UPSTREAM_CLONE names an
+// existing full clone; CI fetches one and sets it. A pinned or target commit
+// missing from that clone is fetched from the remote by its SHA.
+//
 // Reads tools/upstream.json (remote, per-component pin, and the `exclude`
 // list of upstream paths the port deliberately does not carry) and
 // tools/substitutions.json (mechanical Cursor->Claude rewrites plus a denylist
@@ -68,11 +72,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { deriveSkill, isObject, loadLeadLines, loadModels } from "./generate.mjs";
-import { isMain } from "./plugin.mjs";
+import { isMain, repoRelative } from "./plugin.mjs";
 import { walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -258,7 +262,7 @@ export function unmatchedRules(rules, trees) {
   const matched = new Set();
   for (const { dir, exclude } of trees) {
     for (const file of walk(dir)) {
-      const rel = relative(dir, file);
+      const rel = repoRelative(dir, file);
       if (isExcluded(rel, exclude) || lstatSync(file).isSymbolicLink()) continue;
       const raw = readFileSync(file);
       if (isBinary(rel, raw)) continue;
@@ -450,7 +454,7 @@ export function syncComponent({
     const sub = applySubstitutions(raw.toString("utf8"), rules, rel);
     return { bytes: Buffer.from(derive(rel, sub.text)), counts: sub.counts };
   };
-  const listed = (dir) => new Set(walk(dir).map((file) => relative(dir, file)));
+  const listed = (dir) => new Set(walk(dir).map((file) => repoRelative(dir, file)));
   const [oldPaths, newPaths, localPaths] = [listed(oldDir), listed(newDir), listed(localDir)];
   const upstream = (dir, paths, rel) => {
     if (!paths.has(rel)) return null;
@@ -586,6 +590,43 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 }
 
+// Calls body(clone, scratch) with a clone of upstream in a scratch directory
+// that also holds its worktrees. When PSTACK_UPSTREAM_CLONE names an existing
+// clone, the scratch clone borrows that clone's objects and writes nothing to
+// it; otherwise it is a fresh clone of `remote`. GitHub rate-limits anonymous
+// clones, so CI fetches upstream once, authenticated, and names it here for
+// every run. A commit in `shas` that no upstream branch or tag reaches, as
+// after a force-push, is missing from that clone, so it is fetched from
+// `remote` by its SHA into the scratch clone.
+function withUpstream(remote, shas, body) {
+  const shared = process.env.PSTACK_UPSTREAM_CLONE;
+  const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
+  try {
+    const clone = join(scratch, "clone");
+    if (shared) {
+      console.log(`reading ${remote} from the clone at ${shared} ...`);
+      git(["clone", "--shared", "--no-checkout", shared, clone]);
+      for (const sha of shas) {
+        if (spawnSync("git", ["-C", clone, "cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" }).status === 0) continue;
+        console.log(`fetching ${sha} from ${remote} ...`);
+        try {
+          git(["-C", clone, "fetch", "--no-tags", remote, sha]);
+        } catch {
+          throw new Error(
+            `commit ${sha} is not in the clone at ${shared}, and ${remote} did not serve it; set the pin in tools/upstream.json, or the target, to the full SHA of a commit upstream has`,
+          );
+        }
+      }
+    } else {
+      console.log(`cloning ${remote} ...`);
+      git(["clone", "--filter=blob:none", remote, clone]);
+    }
+    return body(clone, scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 // Relative to `component`'s localPath, and read at each other component's own pin.
 function pathsOtherComponentsCarry(clone, components, component) {
   const { localPath } = components[component];
@@ -595,9 +636,9 @@ function pathsOtherComponentsCarry(clone, components, component) {
       git(["-C", clone, "ls-tree", "-r", "-z", "--name-only", other.sha, "--", other.upstreamPath])
         .split("\0")
         .filter(Boolean)
-        .map((path) => relative(other.upstreamPath, path))
+        .map((path) => posix.relative(other.upstreamPath, path))
         .filter((rel) => !isExcluded(rel, other.exclude ?? []))
-        .map((rel) => relative(localPath, join(other.localPath, rel)))
+        .map((rel) => posix.relative(localPath, posix.join(other.localPath, rel)))
         .filter((rel) => !rel.startsWith("../")),
     );
 }
@@ -609,11 +650,8 @@ function checkRules() {
   const { substitutions } = parseSubstitutions(
     JSON.parse(readFileSync(join(repo, "tools/substitutions.json"), "utf8")),
   );
-  const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
-  try {
-    console.log(`cloning ${upstream.remote} ...`);
-    const clone = join(scratch, "clone");
-    git(["clone", "--filter=blob:none", upstream.remote, clone]);
+  const pins = Object.values(upstream.components).map((spec) => spec.sha);
+  withUpstream(upstream.remote, pins, (clone, scratch) => {
     const trees = Object.entries(upstream.components).map(([component, spec]) => {
       const dest = join(scratch, component);
       git(["-C", clone, "worktree", "add", "--detach", dest, spec.sha]);
@@ -627,9 +665,7 @@ function checkRules() {
       return;
     }
     console.log(`\nok: each of the ${substitutions.length} substitution rules matches upstream at the pinned SHAs`);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
 }
 
 function main() {
@@ -655,12 +691,11 @@ function main() {
   const models = loadModels(repo);
   const leads = loadLeadLines(repo);
 
-  const scratch = mkdtempSync(join(tmpdir(), "pstack-sync-"));
-  try {
-    console.log(`cloning ${upstream.remote} ...`);
-    git(["clone", "--filter=blob:none", upstream.remote, join(scratch, "clone")]);
+  // Every pin, because pathsOtherComponentsCarry reads the other components at theirs.
+  const pins = Object.values(upstream.components).map((other) => other.sha);
+  withUpstream(upstream.remote, [...pins, newSha], (clone, scratch) => {
     const co = (sha, dest) => {
-      git(["-C", join(scratch, "clone"), "worktree", "add", "--detach", dest, sha]);
+      git(["-C", clone, "worktree", "add", "--detach", dest, sha]);
       return join(dest, spec.upstreamPath);
     };
     const oldDir = co(spec.sha, join(scratch, "old"));
@@ -674,8 +709,8 @@ function main() {
       rules: substitutions,
       denylist,
       exclude: spec.exclude ?? [],
-      carriedElsewhere: pathsOtherComponentsCarry(join(scratch, "clone"), upstream.components, component),
-      derive: (rel, text) => deriveSkill(join(spec.localPath, rel), text, models, leads),
+      carriedElsewhere: pathsOtherComponentsCarry(clone, upstream.components, component),
+      derive: (rel, text) => deriveSkill(posix.join(spec.localPath, rel), text, models, leads),
       forks,
       atPin,
       dryRun,
@@ -749,10 +784,8 @@ function main() {
     for (const c of report.conflicts) {
       if (c.reason === "removed-upstream") console.log(`  now port-only: ${spec.localPath}/${c.rel}`);
     }
-    console.log("next: resolve the conflict markers, review the diff, write the CHANGES.md entry from this report (name each now port-only file), run bun tools/generate.mjs (it fails while a marker remains)");
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+    console.log("next: resolve the conflict markers, review the diff, write the changes/ fragment from this report (name each now port-only file), run bun tools/generate.mjs (it fails while a marker remains)");
+  });
 }
 
 if (isMain(import.meta.url)) {

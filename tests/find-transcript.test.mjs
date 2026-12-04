@@ -61,7 +61,8 @@ describe("find-transcript", () => {
     const command = userString("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>");
     const stdout = userString("<local-command-stdout></local-command-stdout>");
     const shell = userString("<bash-input>git status</bash-input><bash-stdout>clean</bash-stdout>");
-    const path = transcript(dir, "cleared.jsonl", [meta, caveat, command, stdout, shell, user("review the release lanes")], 100);
+    const compact = JSON.stringify({ type: "user", isCompactSummary: true, message: { content: "Earlier work" } });
+    const path = transcript(dir, "cleared.jsonl", [meta, caveat, command, stdout, shell, compact, user("review the release lanes")], 100);
     expect(await openingPrompt(path)).toBe("review the release lanes");
   });
 

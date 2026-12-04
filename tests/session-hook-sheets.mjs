@@ -9,6 +9,8 @@
 // UTF-16 LE, leaves injection on, as a missing sheet does.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 
+import { sheetReadersIn } from "../tools/runtimes.mjs";
+
 export const UNREADABLE = Symbol("unreadable sheet");
 export const NO_READ_PERMISSION = Symbol("sheet without read permission");
 
@@ -31,6 +33,8 @@ export const sheetCases = [
   { name: "off after a line holding a NUL", sheet: "bug-fix: m\u0000\nsession hook: off\n", off: true },
   { name: "off after a byte that is not UTF-8", sheet: Buffer.concat([Buffer.from("note: caf"), Buffer.from([0xe9]), Buffer.from("\nsession hook: off\n")]), off: true },
   { name: "a CR before the LF and another after off", sheet: "session hook: off\r\r\n", off: false },
+  { name: "a NUL before the LF after off", sheet: "session hook: off\u0000\n", off: false },
+  { name: "a \\x02 byte before the LF after off", sheet: "session hook: off\u0002\n", off: false },
   { name: "lone CRs around off", sheet: "a\rsession hook: off\r", off: false },
   { name: "a CR inside off", sheet: "session hook: o\rff\n", off: false },
   { name: "capitalised key", sheet: "Session hook: off\n", off: false },
@@ -43,6 +47,19 @@ export const sheetCases = [
   { name: "a directory in place of the file", sheet: UNREADABLE, off: false },
   ...(chmodDeniesReads ? [{ name: "no read permission on the file", sheet: NO_READ_PERMISSION, off: false }] : []),
 ];
+
+// sheetCases for one declared reader: `runtime` is a RUNTIMES row's name or
+// "Claude Code", `file` a reader its `sheetReaders` lists, and `tests` the test
+// file asking, repo-relative. A reader that does not name `tests` as the file
+// that runs its cases throws, so a loop cannot run under a pair no row
+// declares, and tests/runtime-obligations.test.mjs fails a declared pair whose
+// test file never asks.
+export function sheetCasesFor(runtime, file, tests) {
+  if (!sheetReadersIn(tests).some((reader) => reader.runtime === runtime && reader.file === file)) {
+    throw new Error(`tools/runtimes.mjs does not declare ${tests} as running sheetCases for ${runtime}'s reader ${file}`);
+  }
+  return sheetCases;
+}
 
 // The role-line grammar both Muse SessionStart implementations must agree on:
 // session-start.sh, through sheet.awk and muse-context.awk, and

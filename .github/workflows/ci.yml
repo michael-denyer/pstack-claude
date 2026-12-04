@@ -21,6 +21,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The release check below compares the tree with HEAD^1: the base
+          # commit a pull request's merge commit was made from, or the commit
+          # before a push to main.
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.4"
@@ -31,7 +35,26 @@ jobs:
         working-directory: plugins
       - name: Check generated files and plugin invariants
         run: bun tools/generate.mjs --check
+      # A pull request adds a changes/ fragment and leaves VERSION and the
+      # CHANGES.md release headings to the release, whose diff folds at least
+      # one of the base's fragments. Only an author who can push here ships a
+      # release, so anyone else's version bump fails. HEAD^1, not the event's
+      # base SHA, which can be older than the base the merge commit was made
+      # from and would show a release that landed on main as this PR's edit.
+      - name: Check VERSION and release headings change only in a release fold
+        if: ${{ !cancelled() }}
+        env:
+          EVENT: ${{ github.event_name }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: |
+          case "$EVENT:$ASSOCIATION" in
+            push:* | pull_request:OWNER | pull_request:MEMBER | pull_request:COLLABORATOR)
+              bun tools/release.mjs check 'HEAD^1' ;;
+            *)
+              bun tools/release.mjs check 'HEAD^1' --no-release ;;
+          esac
       - name: Tool and invariant fixture tests
+        if: ${{ !cancelled() }}
         run: bun test tests/
 
   windows-hooks:
@@ -77,6 +100,8 @@ jobs:
       - name: Install the copy of Pi the tests load
         run: bun install --frozen-lockfile
         working-directory: plugins
+      - name: Test sync paths on Windows
+        run: bun test tests/sync.test.mjs -t "sync uses repository paths"
       - name: Test the worktree audit
         run: bun test --timeout 30000 tests/worktree-audit.test.mjs
 
@@ -100,9 +125,25 @@ jobs:
     name: Fork registry
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Every tools/sync.mjs call below reads this one clone. A clone per call
+    # is anonymous, and GitHub answers those with HTTP 429 when rate-limited.
+    env:
+      PSTACK_UPSTREAM_CLONE: ${{ github.workspace }}/cursor-plugins
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      # Fetched with the job's token, after the checkout above, which would
+      # clean it away. Full history holds every pinned SHA that an upstream
+      # branch or tag reaches, and tools/sync.mjs fetches any other pin by its
+      # SHA. No blob filter, since a lazy blob fetch has no credentials once this
+      # step ends.
+      - name: Fetch upstream
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cursor/plugins
+          path: cursor-plugins
+          fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -465,5 +506,8 @@ jobs:
       - name: Install the copy of Pi the tests load
         run: bun install --frozen-lockfile
         working-directory: plugins
+      # The state census builds submodules, sparse checkouts, and stopped
+      # rebases. It runs here and on Linux with the rest of tests/, and has
+      # not been run on Windows.
       - name: Test the worktree audit
-        run: bun test --timeout 30000 tests/worktree-audit.test.mjs
+        run: bun test --timeout 30000 tests/worktree-audit.test.mjs tests/worktree-audit-census.test.mjs

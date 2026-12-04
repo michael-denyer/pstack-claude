@@ -33,7 +33,7 @@ const agentParams = (types: Map<string, AgentDefinition>) => Type.Object(
     ),
     run_in_background: Type.Optional(Type.Boolean({ description: "Return at once; a completion notice arrives when the agent exits." })),
     isolation: Type.Optional(Type.Unsafe<"worktree">({ type: "string", enum: ["worktree"], description: "Run the agent in its own git worktree." })),
-    readonly: Type.Optional(Type.Boolean({ description: "Run the agent without the edit and write tools." })),
+    readonly: Type.Optional(Type.Boolean({ description: "Run the agent without the edit and write tools. A T3 Code agent keeps them and is told in its first message that it is read-only." })),
   },
   { additionalProperties: false },
 );
@@ -83,7 +83,7 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
     promptSnippet: "Launch a subagent (foreground or background, optional worktree isolation)",
     parameters: agentParams(loadAgentTypes(settings)),
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const started = runner.start(params, ctx);
+      const started = await runner.start(params, ctx);
       if (params.run_in_background) {
         return {
           content: [{ type: "text", text: `${JSON.stringify({ agentId: started.agent.id, status: "running" })}\n\n${BACKGROUND_NOTE}` }],
@@ -91,7 +91,9 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
         };
       }
       const onAbort = () => void runner.stop(started.agent.id);
-      signal?.addEventListener("abort", onAbort, { once: true });
+      // start can wait on Orca's worktree show, so the abort may already have fired.
+      if (signal?.aborted) onAbort();
+      else signal?.addEventListener("abort", onAbort, { once: true });
       const record = await runner.wait(started.agent.id).finally(() => signal?.removeEventListener("abort", onAbort));
       return {
         content: [{ type: "text", text: resultText(record, sessionFile(record.agent)) }],
@@ -106,12 +108,12 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
     label: "Send message",
     exposure: "model-only",
     description:
-      "Send a message to an agent this session started, by agentId or description. A running agent reads it after its current tool calls and carries on in the same run, so one completion notice follows. A finished agent resumes in the background with its earlier context and sends a completion notice.",
+      "Send a message to an agent this session started, by agentId or description. A running agent reads it after its current tool calls, or once its current turn ends when its host queues it, and carries on in the same run, so one completion notice follows. A finished agent resumes in the background with its earlier context and sends a completion notice.",
     parameters: sendParams,
     async execute(_id, params) {
       const { record, running } = await runner.send(params.to, params.message);
       const text = running
-        ? `Agent ${record.agent.id} is running; it reads the message after its current tool calls.`
+        ? `Agent ${record.agent.id} is running; it reads the message after its current tool calls, or, when its host queues the message, once its current turn ends.`
         : JSON.stringify({ agentId: record.agent.id, status: "running" });
       return { content: [{ type: "text", text }], details: { agentId: record.agent.id, running } };
     },

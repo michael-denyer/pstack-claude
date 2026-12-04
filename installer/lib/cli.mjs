@@ -44,8 +44,8 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--only") {
       const value = argv[++i];
-      if (!value) throw new UsageError("--only needs a comma list of ids");
-      opts.only = idList(value);
+      opts.only = value ? idList(value) : [];
+      if (opts.only.length === 0) throw new UsageError("--only needs a comma list of ids");
     } else if (arg.startsWith("--only=")) {
       opts.only = idList(arg.slice(7));
       if (opts.only.length === 0) throw new UsageError("--only needs a comma list of ids");
@@ -105,8 +105,8 @@ function installHarness(harness, ctx, detected) {
 
 // The only variables the installer reads; nothing else is looked at or passed on.
 function readEnv() {
-  const { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR } = process.env;
-  const env = { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR };
+  const { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME } = process.env;
+  const env = { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME };
   return Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined));
 }
 
@@ -190,7 +190,7 @@ export async function main(argv) {
   if (needsBundle) {
     console.log(`\nStaging the bundled plugin at ${ctx.pluginDir}`);
     try {
-      stagePlugin(source, ctx.pluginDir);
+      for (const warning of stagePlugin(source, ctx.pluginDir)) console.log(`  ${warning}`);
     } catch (error) {
       console.error(`Could not stage the plugin at ${ctx.pluginDir}: ${error.message}`);
       return 1;

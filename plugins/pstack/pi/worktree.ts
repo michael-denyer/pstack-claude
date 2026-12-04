@@ -57,14 +57,16 @@ function assertWorktree(wt: Worktree, created = false): void {
 }
 
 // Creates the worktree on first use and re-creates it for a resume after a
-// clean finish removed it. A retained path is checked before any child starts.
-export function ensureWorktree(wt: Worktree): void {
+// clean finish removed it. Returns true for a newly created checkout. A retained
+// path is checked before any child starts.
+export function ensureWorktree(wt: Worktree): boolean {
   const created = !existsSync(wt.path);
   if (created) {
     const branchExists = git(wt.repo, ["branch", "--list", wt.branch]) !== "";
     git(wt.repo, branchExists ? ["worktree", "add", wt.path, wt.branch] : ["worktree", "add", wt.path, "-b", wt.branch, wt.base]);
   }
   assertWorktree(wt, created);
+  return created;
 }
 
 // True when the agent left anything behind and the worktree stays. Ignored

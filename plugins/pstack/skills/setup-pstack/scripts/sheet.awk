@@ -1,7 +1,7 @@
 # Reads and checks a pstack model sheet. Shared by check-sheet.sh, which
 # setup-pstack runs after it writes a GitHub Copilot sheet, by the Copilot
 # plugin hooks, which check the sheet again each time they read it, and by the
-# Muse SessionStart hook. POSIX awk, run under LC_ALL=C.
+# Muse and Antigravity SessionStart hooks. POSIX awk, run under LC_ALL=C.
 
 # Fills roles[1..n] with the roles every sheet names, in sheet order, and
 # panel[role] for the panel lists, and SHEET_EFFORT[level] for the reasoning

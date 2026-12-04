@@ -93,6 +93,11 @@ if (scenario === 'graphql-rate-limited' && args[0] === 'api' && args[1] === 'gra
     ],
   }[scenario] ?? [];
   value = [{ total_count: suites.length, check_suites: suites }];
+} else if (scenario === 'reported-startup-pending' && args.some(a => a.endsWith('/check-suites/31/check-runs?filter=latest&per_page=100'))) {
+  value = [{ total_count: 2, check_runs: [
+    { status: 'completed', conclusion: 'success', completed_at: '2026-11-19T10:02:00Z' },
+    { status: 'in_progress', conclusion: null, started_at: '2026-11-19T10:02:05Z', completed_at: null },
+  ] }];
 } else if (args.some(a => a.includes('/actions/runs?head_sha=head'))) {
   if (!['startup-current', 'no-ci-startup-current', 'no-ci-startup-superseded', 'no-ci-startup-pending', 'no-ci-startup-racing', 'no-ci-startup-neutral', 'reported-startup-pending'].includes(scenario))
     throw new Error('unexpected workflow-run lookup');

@@ -169,7 +169,8 @@ if ($Runtime -ceq 'muse') {
 }
 # Copilot reads one JSON object, as copilot-context.awk prints it: the mandate
 # with the Copilot notes and the sheet's role lines or setup's note before its
-# closing tag. Off leaves a valid sheet's role lines alone, or prints nothing.
+# closing tag. With the hook off, it is a valid sheet's note and role lines
+# without the mandate, or nothing.
 if ($Runtime -ceq 'copilot') {
     $state = if ($null -eq $sheetLines) { $null } else { ModelSheet $sheetLines }
     $valid = $null -ne $state -and $state.Problems.Length -eq 0

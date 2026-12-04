@@ -1,5 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { parseSuiteRead } from "./check-suites.ts";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BETWEEN_JOBS_MS,
+  betweenJobsCheck,
+  parseSuiteRead,
+} from "./check-suites.ts";
 import { WatchDeadline } from "./deadline.ts";
 import {
   ChecksUnavailable,
@@ -265,6 +273,51 @@ describe("check suites no check read shows", () => {
       expect(reported(fields)).toEqual([]);
   });
 
+  it("beside reported checks, lists an unfinished Actions suite with runs for its check runs to decide", () => {
+    const running = (fields: Record<string, unknown>) =>
+      parseSuiteRead(pages(suite({ id: 7, ...fields })), head, "reported")
+        .runningActionsSuites;
+    expect(
+      running({
+        status: "in_progress",
+        conclusion: null,
+        latest_check_runs_count: 2,
+      })
+    ).toEqual([{ id: 7, status: "in_progress" }]);
+    expect(
+      running({
+        status: "QUEUED",
+        conclusion: null,
+        latest_check_runs_count: 1,
+      })
+    ).toEqual([{ id: 7, status: "queued" }]);
+    for (const fields of [
+      { conclusion: "success", latest_check_runs_count: 2 },
+      { status: "in_progress", conclusion: null },
+      { status: null, conclusion: null, latest_check_runs_count: 1 },
+      {
+        status: "in_progress",
+        conclusion: null,
+        latest_check_runs_count: 1,
+        app: { slug: "external-ci", name: "External CI" },
+      },
+      {
+        status: "in_progress",
+        conclusion: null,
+        latest_check_runs_count: 1,
+        id: null,
+      },
+    ])
+      expect(running(fields)).toEqual([]);
+    expect(
+      parseSuiteRead(
+        pages(suite({ id: 7, status: "in_progress", conclusion: null })),
+        head,
+        "no-checks"
+      ).runningActionsSuites
+    ).toEqual([]);
+  });
+
   it("finds a gated suite on a later page", () => {
     const twoPages = [
       ...pages(suite({ conclusion: "success" })),
@@ -342,6 +395,209 @@ describe("check suites no check read shows", () => {
       [pages(suite({ conclusion: null })), /conclusion of a completed suite/],
     ] as const)
       expect(() => checksOf(value, head, "no-checks")).toThrow(detail);
+  });
+});
+
+describe("a workflow run between two of its jobs", () => {
+  const now = Date.parse("2026-12-04T03:00:00Z");
+  const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+  const runPages = (...runs: Record<string, unknown>[]) => [
+    { total_count: runs.length, check_runs: runs },
+  ];
+  const done = (seconds: number) => ({
+    status: "completed",
+    conclusion: "success",
+    completed_at: ago(seconds),
+  });
+  const running = { id: 9333, status: "in_progress" };
+
+  it("keeps a suite pending while its newest run finished within the window", () => {
+    expect(
+      betweenJobsCheck(running, runPages(done(400), done(5)), now)
+    ).toEqual({
+      kind: "pending",
+      source: "check-suites",
+      name: "GitHub Actions check suite",
+      reportedState: "IN_PROGRESS",
+      description: "has not finished",
+      link: "",
+      workflow: "",
+    });
+    expect(
+      betweenJobsCheck(running, runPages(done(BETWEEN_JOBS_MS / 1000)), now)
+    ).toMatchObject({ kind: "pending" });
+  });
+
+  // GitHub can leave a suite unfinished for weeks after its last run, as on
+  // grafana/grafana suite 107822784940.
+  it("reads no check from a suite whose runs all finished long ago", () => {
+    expect(
+      betweenJobsCheck(running, runPages(done(BETWEEN_JOBS_MS / 1000 + 1)), now)
+    ).toBeNull();
+    expect(
+      betweenJobsCheck(running, runPages(done(30 * 24 * 3600)), now)
+    ).toBeNull();
+    expect(betweenJobsCheck(running, runPages(), now)).toBeNull();
+  });
+
+  const started = (status: string, seconds: number) => ({
+    status,
+    completed_at: null,
+    started_at: ago(seconds),
+  });
+
+  // In #634's race the next job is often created between the gh pr checks
+  // read and the check-runs read.
+  it("keeps a suite pending while its next job has just been created", () => {
+    for (const status of ["queued", "in_progress", "QUEUED"])
+      expect(
+        betweenJobsCheck(running, runPages(done(5), started(status, 1)), now)
+      ).toMatchObject({ kind: "pending" });
+    expect(
+      betweenJobsCheck(running, runPages(done(4000), started("queued", 1)), now)
+    ).toMatchObject({ kind: "pending" });
+    expect(
+      betweenJobsCheck(
+        running,
+        runPages(done(4000), started("in_progress", 4000)),
+        now
+      )
+    ).toBeNull();
+  });
+
+  // gh does not list Copilot's code review, whose suite holds one run.
+  it("reads no check from a suite with no finished run", () => {
+    expect(
+      betweenJobsCheck(running, runPages(started("in_progress", 1)), now)
+    ).toBeNull();
+  });
+
+  it("fails closed on a check run it cannot date", () => {
+    for (const run of [
+      { status: null },
+      { status: "completed", completed_at: null },
+      { status: "completed", completed_at: "yesterday" },
+      { status: "queued", started_at: null },
+      { status: "in_progress", started_at: "soon" },
+    ])
+      expect(() => betweenJobsCheck(running, runPages(run), now)).toThrow(
+        /check run/
+      );
+    expect(() => betweenJobsCheck(running, [{}], now)).toThrow(/check_runs/);
+  });
+
+  // The stand-in from #634: gh lists a passed job from finished run 332 and a
+  // passed job from run 333, whose suite is still going. Each key of
+  // suiteRuns adds an in_progress suite with runs, whose check-runs read
+  // returns those pages, or fails when they are null.
+  const readHead = (suiteRuns: Record<number, unknown>) => {
+    const directory = mkdtempSync(join(tmpdir(), "watch-pr-between-jobs-"));
+    try {
+      const head = "a66c327af02be3cd643c1f0a163ee00967fbc6c0";
+      const suite = (
+        id: number,
+        status: string,
+        conclusion: string | null
+      ) => ({
+        id,
+        head_sha: head,
+        status,
+        conclusion,
+        latest_check_runs_count: 1,
+        app: { slug: "github-actions", name: "GitHub Actions" },
+      });
+      const job = (name: string, run: number) => ({
+        name,
+        state: "SUCCESS",
+        bucket: "pass",
+        description: "",
+        workflow: "CI",
+        link: `https://github.com/owner/repo/actions/runs/${run}/job/1`,
+      });
+      const reply = (name: string, value: unknown) =>
+        writeFileSync(join(directory, name), JSON.stringify(value));
+      reply("checks.json", [job("lint", 332), job("Detect changes", 333)]);
+      const ids = Object.keys(suiteRuns).map(Number);
+      reply("suites.json", [
+        {
+          total_count: ids.length + 1,
+          check_suites: [
+            suite(9332, "completed", "success"),
+            ...ids.map((id) => suite(id, "in_progress", null)),
+          ],
+        },
+      ]);
+      const cases = ids.map((id) => {
+        if (suiteRuns[id] === null)
+          return `  *check-suites/${id}/check-runs*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;;`;
+        reply(`runs-${id}.json`, suiteRuns[id]);
+        return `  *check-suites/${id}/check-runs*) cat '${directory}/runs-${id}.json' ;;`;
+      });
+      writeFileSync(
+        join(directory, "gh"),
+        `#!/bin/sh\ncase "$*" in\n  "pr checks"*) cat '${directory}/checks.json' ;;\n${cases.join("\n")}\n  *commits/${head}/check-suites*) cat '${directory}/suites.json' ;;\n  *) echo "unexpected gh $*" >&2; exit 2 ;;\nesac\n`,
+        { mode: 0o755 }
+      );
+      const program = `import { GhGitHubReader } from ${JSON.stringify(import.meta.dir + "/github.ts")};
+        import { WatchDeadline } from ${JSON.stringify(import.meta.dir + "/deadline.ts")};
+        import { resolveHeadChecks } from ${JSON.stringify(import.meta.dir + "/head-checks.ts")};
+        const reader = new GhGitHubReader(new WatchDeadline(0, Date.now), () => ${now});
+        try {
+          const read = await resolveHeadChecks(reader, { context: { owner: "owner", repo: "repo", number: 42 }, headRefOid: ${JSON.stringify(head)} });
+          console.log(JSON.stringify(read.checks.map((check) => check.kind + " " + check.name)));
+        } catch (error) {
+          console.log(JSON.stringify(error.failure));
+        }`;
+      const child = spawnSync(process.execPath, ["-e", program], {
+        encoding: "utf8",
+        timeout: 5000,
+        env: { ...process.env, PATH: directory + ":" + process.env.PATH },
+      });
+      expect({ status: child.status, stderr: child.stderr }).toEqual({
+        status: 0,
+        stderr: "",
+      });
+      return JSON.parse(child.stdout);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
+
+  const passed = ["passed lint", "passed Detect changes"];
+  const pending = [...passed, "pending GitHub Actions check suite"];
+
+  it("keeps the head pending through the real reader while the next job is due", () => {
+    expect(readHead({ 9333: runPages(done(5)) })).toEqual(pending);
+  });
+
+  it("keeps the head pending through the real reader once the next job is queued", () => {
+    expect(readHead({ 9333: runPages(done(5), started("queued", 1)) })).toEqual(
+      pending
+    );
+  });
+
+  it("reads the head clean through the real reader once the suite is stuck", () => {
+    expect(readHead({ 9333: runPages(done(30 * 24 * 3600)) })).toEqual(passed);
+  });
+
+  it("reads each unfinished suite, adding one pending check per suite between jobs", () => {
+    expect(
+      readHead({
+        9333: runPages(done(30 * 24 * 3600)),
+        9334: runPages(done(5)),
+      })
+    ).toEqual(pending);
+    expect(
+      readHead({ 9333: runPages(done(5)), 9334: runPages(done(5)) })
+    ).toEqual([...pending, "pending GitHub Actions check suite"]);
+  });
+
+  it("fails the read with a retryable query failure when a check-runs read fails", () => {
+    expect(readHead({ 9333: null })).toMatchObject({
+      kind: "command-exit",
+      retryable: true,
+      code: 1,
+    });
   });
 });
 
@@ -826,6 +1082,35 @@ it("reports a binary that cannot be spawned as a query failure that does not ret
       detail: expect.stringContaining("ENOENT"),
     },
   });
+});
+
+// The check read can reach the workflow runs before any suite read, so their
+// read names the gh upgrade as the suite read does.
+it("asks for a newer gh when the workflow-run read meets one without --slurp", () => {
+  const directory = mkdtempSync(join(tmpdir(), "watch-pr-old-gh-"));
+  try {
+    writeFileSync(
+      join(directory, "gh"),
+      "#!/bin/sh\necho 'unknown flag: --slurp' >&2\nexit 1\n",
+      { mode: 0o755 }
+    );
+    const program = `import { GhGitHubReader } from ${JSON.stringify(import.meta.dir + "/github.ts")};
+      import { WatchDeadline } from ${JSON.stringify(import.meta.dir + "/deadline.ts")};
+      const reader = new GhGitHubReader(new WatchDeadline(0, Date.now));
+      await reader.workflowRunPages({ owner: "owner", repo: "repo", number: 42 }, "head").catch((error) => console.log(JSON.stringify(error.failure)));`;
+    const child = spawnSync(process.execPath, ["-e", program], {
+      encoding: "utf8",
+      timeout: 2000,
+      env: { ...process.env, PATH: directory + ":" + process.env.PATH },
+    });
+    expect(child.status).toBe(0);
+    expect(JSON.parse(child.stdout)).toMatchObject({
+      kind: "unsupported-gh",
+      retryable: false,
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 describe("fast-path check mapping", () => {

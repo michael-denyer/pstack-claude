@@ -52,8 +52,44 @@ case "$runtime" in
     sheet="${XDG_CONFIG_HOME:-$HOME/.config}/muse/pstack-models.md"
     reader="${MUSE_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
+  vibe)
+    # Vibe sets PLUGIN_ROOT for a plugin hook and runs it in the plugin root.
+    : "${PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
+    # Vibe reads $VIBE_HOME when it is set and expands a leading ~. The hook
+    # runs in the plugin root, so any other relative value would name another
+    # directory than Vibe's; ignore it. Under Git Bash on Windows the block
+    # below first turns each form Vibe reads into a drive-letter, `//` or `~/`
+    # value.
+    vibe_home=${VIBE_HOME:-}
+    # On Windows a backslash separates folders, so `~\vibe` is the `~/` form
+    # and `\\server\share\vibe` the `//` form. One leading separator names a
+    # folder on the current drive, as Vibe reads it, but Git's sh would read
+    # `/vibe` under Git's own root, so the drive goes in front.
+    case "$(uname -s 2>/dev/null || true)" in
+      MINGW* | MSYS* | CYGWIN*)
+        vibe_home=$(printf '%s' "$vibe_home" | tr '\134' /)
+        case "$vibe_home" in
+          //*) ;;
+          /*)
+            drive=$(cygpath -am . 2>/dev/null) || drive=
+            drive=${drive%%/*}
+            case "$drive" in
+              [A-Za-z]:) vibe_home=$drive$vibe_home ;;
+              *) vibe_home= ;;
+            esac
+            ;;
+        esac
+        ;;
+    esac
+    case "$vibe_home" in
+      /* | [A-Za-z]:[\\/]*) sheet="$vibe_home/pstack-models.md" ;;
+      "~" | "~"/*) sheet="$HOME${vibe_home#?}/pstack-models.md" ;;
+      *) sheet="$HOME/.vibe/pstack-models.md" ;;
+    esac
+    reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
+    ;;
   *)
-    echo "session-start.sh: unknown runtime '${1:-}' (expected agy, claude, codex, copilot, or muse)" >&2
+    echo "session-start.sh: unknown runtime '${1:-}' (expected agy, claude, codex, copilot, muse, or vibe)" >&2
     exit 2
     ;;
 esac
@@ -72,8 +108,15 @@ if [ "${PSTACK_SESSION_HOOK:-}" = off ] || printf '%s\n' "$normalized" | grep -q
   exit 0
 fi
 
+# Antigravity parses stdout as one JSON object with injectSteps. Its sheet sits
+# behind Antigravity's system protection boundary, so the hook checks the sheet
+# and adds its known role lines to the mandate, and the agent never reads the
+# file.
 if [ "$runtime" = agy ]; then
-  LC_ALL=C awk -f ./hooks/json.awk -f ./hooks/agy-context.awk ./hooks/session-start-agy.md
+  printf '%s\n' "$normalized" | PSTACK_HOOKS=./hooks LC_ALL=C awk -v found="$found" \
+    -f ./hooks/json.awk \
+    -f ./skills/setup-pstack/scripts/sheet.awk \
+    -f ./hooks/agy-context.awk
   exit 0
 fi
 
@@ -96,6 +139,14 @@ if [ "$runtime" = muse ]; then
   printf '%s\n' "$normalized" | PSTACK_HOOKS="${MUSE_PLUGIN_ROOT}/hooks" LC_ALL=C awk -v found="$found" \
     -f "${MUSE_PLUGIN_ROOT}/skills/setup-pstack/scripts/sheet.awk" \
     -f "${MUSE_PLUGIN_ROOT}/hooks/muse-context.awk"
+  exit 0
+fi
+
+# Vibe reads stdout as one JSON object and adds
+# hook_specific_output.additional_context to the session's next user message.
+if [ "$runtime" = vibe ]; then
+  LC_ALL=C awk -f "${PLUGIN_ROOT}/hooks/json.awk" -f "${PLUGIN_ROOT}/hooks/vibe-context.awk" \
+    "${PLUGIN_ROOT}/hooks/session-start-context.md"
   exit 0
 fi
 

@@ -1,0 +1,42 @@
+{
+  "pr": "octocat/Hello-World#34",
+  "head": "466b43dba94438a264452fea015a95c0217fb74f",
+  "recorded": "2026-12-03",
+  "evidence": {
+    "pullRequest": {"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewDecision":null},
+    "headRollup": null,
+    "unresolvedThreads": 0,
+    "checks": "no checks reported on the 'master' branch",
+    "checksNotPassing": [],
+    "suites": {},
+    "workflowsWithACancelledOrStartupFailedRun": []
+  },
+  "calls": {
+    "graphql PullRequestFacts owner=octocat repo=Hello-World pr=34": {
+      "code": 0,
+      "json": {
+        "data": {
+          "repository": {
+            "pullRequest": {
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN",
+              "reviewDecision": null,
+              "headRefOid": "466b43dba94438a264452fea015a95c0217fb74f",
+              "headRefName": "master",
+              "baseRefName": "master",
+              "baseRef": {"target":{"oid":"7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"}},
+              "state": "OPEN",
+              "mergedAt": null,
+              "isDraft": false
+            }
+          }
+        }
+      }
+    },
+    "graphql ReviewThreads owner=octocat repo=Hello-World pr=34": {"code":0,"json":{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}},
+    "pr checks 34 --repo octocat/Hello-World --json name,state,description,link,workflow,bucket": {"code":1,"stderr":"no checks reported on the 'master' branch\n"},
+    "graphql PrCheckRollup owner=octocat repo=Hello-World pr=34": {"code":0,"json":{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":null}}]}}}}}},
+    "api --paginate --slurp repos/octocat/Hello-World/commits/466b43dba94438a264452fea015a95c0217fb74f/check-suites?per_page=100": {"code":0,"json":[{"check_suites":[]}]},
+    "graphql PrCommitStatuses owner=octocat repo=Hello-World pr=34": {"code":0,"json":{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"466b43dba94438a264452fea015a95c0217fb74f","statusCheckRollup":null}}]}}}}}}
+  }
+}

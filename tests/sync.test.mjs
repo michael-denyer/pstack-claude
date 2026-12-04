@@ -42,8 +42,15 @@ afterEach(() => {
 // Bun's child_process reads the environment at startup unless `env` is passed,
 // so each spawn here passes process.env.
 const gitConfigDir = mkdtempSync(join(tmpdir(), "sync-gitconfig-"));
-const savedGitEnv = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+// A developer's own PSTACK_UPSTREAM_CLONE would point the CLI fixtures at the
+// real upstream instead of their fixture repository.
+const savedGitEnv = {
+  GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+  GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+  PSTACK_UPSTREAM_CLONE: process.env.PSTACK_UPSTREAM_CLONE,
+};
 beforeAll(() => {
+  delete process.env.PSTACK_UPSTREAM_CLONE;
   writeFileSync(join(gitConfigDir, "gitconfig"), "");
   process.env.GIT_CONFIG_GLOBAL = join(gitConfigDir, "gitconfig");
   process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -377,6 +384,25 @@ describe("parseForks", () => {
     expect(parseForks({}, components)).toEqual({});
     expect(parseForks({ kit: {} }, components).kit).toEqual(new Map());
   });
+});
+
+test("sync uses repository paths for nested exclusions, scoped rules, and fork ownership", () => {
+  const name = "skills/demo/SKILL.md";
+  const up = tree({ [name]: "upstream", "assets/icons/demo.svg": "icon" });
+  const local = tree({ [name]: "port edit" });
+  const rules = [parseRule({ pattern: "upstream", replacement: "derived", files: "^skills/demo/", rationale: "fixture" })];
+  const exclude = ["assets"];
+  expect(unmatchedRules(rules, [{ dir: up, exclude }])).toEqual([]);
+  const derived = new Set();
+  const report = syncComponent({
+    oldDir: up, newDir: up, localDir: local, rules, exclude, atPin: true, dryRun: true,
+    forks: new Map([[name, {}]]), derive: (rel, text) => { derived.add(rel); return text; },
+  });
+  expect([...derived]).toEqual([name]);
+  expect(report.excluded).toBe(1);
+  expect(report.undeclared).toEqual([]);
+  expect(report.stale).toEqual([]);
+  expect(report.forked.map(({ rel }) => rel)).toEqual([name]);
 });
 
 describe("unmatchedRules", () => {
@@ -1663,8 +1689,100 @@ describe("sync CLI", () => {
     const run = (...flags) => runAt(newSha, ...flags);
     const pin = () => JSON.parse(readFileSync(join(port, "tools/upstream.json"), "utf8")).components.kit.sha;
     const local = () => readFileSync(join(port, "plugins/pstack/skills/s.md"), "utf8");
-    return { oldSha, newSha, scratch, run, runAt, pin, local, port };
+    return { oldSha, newSha, scratch, run, runAt, pin, local, port, upstream };
   }
+
+  test("with PSTACK_UPSTREAM_CLONE, a dry run and --check-rules read that clone, and neither clone the remote nor change the clone", () => {
+    const { port, scratch, oldSha, upstream } = cli({ oldText: "one\n", newText: "one\n", localText: "x\n" });
+    const upstreamJson = join(port, "tools/upstream.json");
+    writeFileSync(upstreamJson, JSON.stringify({ ...JSON.parse(readFileSync(upstreamJson, "utf8")), remote: join(port, "absent") }));
+    writeFileSync(
+      join(port, "tools/substitutions.json"),
+      JSON.stringify({ substitutions: [{ pattern: "one", replacement: "x", rationale: "fixture" }], denylist: [] }),
+    );
+    const sync = (...args) =>
+      spawnSync(process.execPath, [join(port, "tools/sync.mjs"), ...args], {
+        encoding: "utf8",
+        env: { ...process.env, TMPDIR: scratch, PSTACK_UPSTREAM_CLONE: upstream },
+      });
+    // A developer's clone may hold a worktree entry whose directory is gone,
+    // and a sparse checkout. The run must neither prune the one nor inherit the other.
+    const git = (...args) => execFileSync("git", ["-C", upstream, ...args], { encoding: "utf8", env: process.env });
+    git("worktree", "add", "--detach", join(port, "../moved"));
+    rmSync(join(port, "../moved"), { recursive: true, force: true });
+    git("sparse-checkout", "set", "--no-cone", "/README");
+    const worktrees = git("worktree", "list", "--porcelain");
+
+    const dryRun = sync("kit", oldSha, "--dry-run");
+    const rules = sync("--check-rules");
+
+    for (const result of [dryRun, rules]) {
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).not.toContain("cloning");
+      expect(result.stdout).toStartWith(`reading ${join(port, "absent")} from the clone at ${upstream} ...\n`);
+    }
+    expect(dryRun.stdout).toContain("dry run; unchanged: 1 files, excluded: 0\n");
+    expect(rules.stdout).toContain("ok: each of the 1 substitution rules matches upstream at the pinned SHAs\n");
+    expect(git("worktree", "list", "--porcelain")).toBe(worktrees);
+    expect(readdirSync(scratch).filter((name) => name.startsWith("pstack-"))).toEqual([]);
+  });
+
+  // Upstream force-pushed: no branch or tag reaches the pin, so a clone of the
+  // branches lacks it, but the remote still serves the commit by its SHA.
+  test("with PSTACK_UPSTREAM_CLONE, a pin the clone lacks is fetched from the remote, and the clone stays without it", () => {
+    const { port, scratch, upstream } = cli({ oldText: "one\n", newText: "one\n", localText: "x\n" });
+    const root = join(port, "..");
+    const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env: process.env }).trim();
+    const shared = join(root, "shared");
+    execFileSync("git", ["clone", "--no-checkout", upstream, shared], { encoding: "utf8", env: process.env });
+    git(upstream, "checkout", "-b", "gone");
+    writeFileSync(join(upstream, "skills/s.md"), "one\n");
+    git(upstream, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-m", "lost");
+    const lost = git(upstream, "rev-parse", "HEAD");
+    git(upstream, "checkout", "main");
+    git(upstream, "branch", "-D", "gone");
+    git(upstream, "config", "uploadpack.allowAnySHA1InWant", "true");
+    const upstreamJson = join(port, "tools/upstream.json");
+    const spec = JSON.parse(readFileSync(upstreamJson, "utf8"));
+    spec.components.kit.sha = lost;
+    writeFileSync(upstreamJson, JSON.stringify(spec));
+    writeFileSync(
+      join(port, "tools/substitutions.json"),
+      JSON.stringify({ substitutions: [{ pattern: "one", replacement: "x", rationale: "fixture" }], denylist: [] }),
+    );
+    const sync = (...args) =>
+      spawnSync(process.execPath, [join(port, "tools/sync.mjs"), ...args], {
+        encoding: "utf8",
+        env: { ...process.env, TMPDIR: scratch, PSTACK_UPSTREAM_CLONE: shared },
+      });
+
+    const dryRun = sync("kit", lost, "--dry-run");
+    const rules = sync("--check-rules");
+
+    for (const result of [dryRun, rules]) expect(result.status, result.stderr).toBe(0);
+    expect(dryRun.stdout).toContain("dry run; unchanged: 1 files, excluded: 0\n");
+    expect(rules.stdout).toContain("ok: each of the 1 substitution rules matches upstream at the pinned SHAs\n");
+    expect(spawnSync("git", ["-C", shared, "cat-file", "-e", `${lost}^{commit}`]).status).not.toBe(0);
+    expect(readdirSync(scratch).filter((name) => name.startsWith("pstack-"))).toEqual([]);
+  });
+
+  test("with PSTACK_UPSTREAM_CLONE, a pin in neither the clone nor the remote fails with a message that names it", () => {
+    const { port, scratch, upstream } = cli({ oldText: "one\n", newText: "one\n", localText: "x\n" });
+    const missing = "0123456789abcdef0123456789abcdef01234567";
+    const upstreamJson = join(port, "tools/upstream.json");
+    const spec = JSON.parse(readFileSync(upstreamJson, "utf8"));
+    spec.components.kit.sha = missing;
+    writeFileSync(upstreamJson, JSON.stringify(spec));
+
+    const result = spawnSync(process.execPath, [join(port, "tools/sync.mjs"), "--check-rules"], {
+      encoding: "utf8",
+      env: { ...process.env, TMPDIR: scratch, PSTACK_UPSTREAM_CLONE: upstream },
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(`commit ${missing} is not in the clone at ${upstream}, and ${upstream} did not serve it`);
+    expect(readdirSync(scratch).filter((name) => name.startsWith("pstack-"))).toEqual([]);
+  });
 
   test("--check-rules fails on a rule that matches nothing at the pin, and passes once it is gone", () => {
     const { port, scratch } = cli({ oldText: "use the Task tool\n", newText: "use the Task tool\n", localText: "" });

@@ -3,10 +3,14 @@
 // guard.
 
 import { realpathSync } from "node:fs";
+import { relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PLUGIN = "plugins/pstack";
 export const SKILLS = `${PLUGIN}/skills`;
+
+// Git paths and registry keys always use a slash. Convert only native separators.
+export const repoRelative = (root, file) => relative(root, file).split(sep).join("/");
 
 export const code = (s) => `\`${s}\``;
 export const codeList = (models) => models.map(code).join(", ");

@@ -105,6 +105,9 @@ export class FallbackGitHubReader implements T.GitHubReader {
       reader.unsettledSuites(context, head, checksRead, expectedApps)
     );
   }
+  workflowRunPages(context: T.PrContext, head: string) {
+    return this.read((reader) => reader.workflowRunPages(context, head));
+  }
 }
 
 // One check as `gh pr checks --json` reports it, which parseFastCheck reads.
@@ -165,10 +168,16 @@ function fastChecks(
     // CodeQL default setup (github/docs#47025), so only the agents' path is left out.
     if (String(workflow?.path ?? "").startsWith("dynamic/agents/")) continue;
     const workflowName = workflow === undefined ? "" : String(workflow.name);
-    const event = workflow === undefined ? "" : String(workflow.event);
-    const key = `${name}/${workflowName}/${event}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    // REST already returns the latest check runs per suite. Only an identified
+    // Actions workflow tells us that one suite can supersede another.
+    if (workflow) {
+      const producer = workflow.workflow_id ?? workflow.path;
+      if (producer !== undefined && producer !== null) {
+        const key = JSON.stringify([producer, workflow.event, name]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+    }
     const state = text(
       run.status === "completed" ? run.conclusion : run.status,
       "check run.conclusion"
@@ -609,5 +618,9 @@ export class CloudSessionReader implements T.GitHubReader {
     expectedApps: readonly string[]
   ) {
     return this.local.unsettledSuites(context, head, checksRead, expectedApps);
+  }
+  // A REST read, which the proxy serves, so the local reader makes it.
+  workflowRunPages(context: T.PrContext, head: string) {
+    return this.local.workflowRunPages(context, head);
   }
 }

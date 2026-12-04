@@ -12,8 +12,9 @@ const agents = readdirSync(join(pluginRoot, "agents"))
   .filter((file) => file.endsWith(".md"))
   .map((file) => basename(file, ".md"));
 
-// Claude Code, Pi, Copilot, and Antigravity dispatch by the namespaced name.
-// The Codex mapping lists the bare names that have no spawn_agent type.
+// Claude Code, Pi, and Copilot dispatch by the namespaced name. The Antigravity
+// mapping names each one to route it to built-in self or research. The Codex
+// mapping lists the bare names that have no spawn_agent type.
 const rosters = [
   ["skills/poteto-mode/references/pi-tools.md", (name) => new RegExp(`\`pstack:${name}\``)],
   ["skills/poteto-mode/references/copilot-tools.md", (name) => new RegExp(`\`pstack:${name}\``)],

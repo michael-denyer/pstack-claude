@@ -3,13 +3,16 @@ import {
   cpSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
+  renameSync,
+  rmSync,
   symlinkSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { which } from "./detect.mjs";
-import { withoutNodeModules } from "./bundle.mjs";
+import { stagePlugin, withoutNodeModules } from "./bundle.mjs";
 
 export function describeStep(step) {
   switch (step.kind) {
@@ -17,6 +20,8 @@ export function describeStep(step) {
       return `run: ${step.argv.join(" ")}`;
     case "copy":
       return `copy: ${step.from} -> ${step.to}`;
+    case "stage":
+      return `stage: ${step.from} -> ${step.to}${step.exclude?.length ? ` (without ${step.exclude.join(", ")})` : ""}${step.warning ? `\n    warning: ${step.warning}` : ""}`;
     case "link-skills":
       return `link each skill under ${step.from} into ${step.to}`;
     case "manual":
@@ -63,12 +68,30 @@ const EXECUTORS = {
   run: (step, ctx) => spawnArgv(step.argv, ctx),
   manual: () => ({ ok: true, manual: true }),
   copy: (step) => {
-    if (exists(step.to)) {
-      return { ok: true, skipped: true, detail: `${step.to} already present, see README update steps` };
+    const present = { ok: true, skipped: true, detail: `${step.to} already present, see README update steps` };
+    if (exists(step.to)) return present;
+    const parent = dirname(step.to);
+    mkdirSync(parent, { recursive: true });
+    const temp = mkdtempSync(join(parent, ".pstack-copy-"));
+    try {
+      const plugin = join(temp, "plugin");
+      cpSync(step.from, plugin, { recursive: true, filter: withoutNodeModules(step.from) });
+      if (exists(step.to)) return present;
+      try {
+        renameSync(plugin, step.to);
+      } catch (error) {
+        // Another installer may have published its complete copy first.
+        if (["EEXIST", "ENOTEMPTY", "EPERM", "ENOTDIR"].includes(error.code) && exists(step.to)) return present;
+        throw error;
+      }
+      return { ok: true };
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
     }
-    mkdirSync(dirname(step.to), { recursive: true });
-    cpSync(step.from, step.to, { recursive: true, filter: withoutNodeModules(step.from) });
-    return { ok: true };
+  },
+  stage: (step) => {
+    const warnings = stagePlugin(step.from, step.to, { exclude: step.exclude, add: step.add });
+    return warnings.length ? { ok: true, detail: warnings.join("\n  ") } : { ok: true };
   },
   "link-skills": (step, ctx) => {
     mkdirSync(step.to, { recursive: true });

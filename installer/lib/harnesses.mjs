@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
 
 const REPO = "michael-denyer/pstack-claude";
 const SKILLS_LABEL =
@@ -7,8 +7,9 @@ const SKILLS_LABEL =
 const run = (...argv) => ({ kind: "run", argv });
 
 // One row per harness, copied from the README install recipes. `steps` is a
-// list of tagged steps: run (spawn the CLI), copy (a tree), link-skills (one
-// symlink per skill) or manual (in-session instructions, nothing to run).
+// list of tagged steps: run (spawn the CLI), copy (a tree), stage (a fresh copy
+// without the top-level entries in exclude), link-skills (one symlink per
+// skill) or manual (in-session instructions, nothing to run).
 export const HARNESSES = [
   {
     id: "claude",
@@ -114,11 +115,50 @@ export const HARNESSES = [
     steps: () => [run("opencode", "plugin", "add", `github:${REPO}#main`)],
   },
   {
+    id: "vibe",
+    name: "Vibe",
+    bin: "vibe",
+    needsBundle: true,
+    // Vibe's native plugin format needs its manifest at the plugin root, so the
+    // build under vibe/ is copied there after the shared tree.
+    // Vibe loads user plugins from $VIBE_HOME/plugins when VIBE_HOME is set. It
+    // expands a leading ~ to the home directory, and so does this. Any other
+    // relative value is ignored, with a warning, since Vibe resolves it against
+    // its own working directory and this one may differ.
+    steps: ({ home, env, pluginDir }) => {
+      const value = env.VIBE_HOME ?? "";
+      const tilde = value === "~" || value.startsWith("~/") || (sep === "\\" && value.startsWith("~\\"));
+      const vibeHome = tilde ? join(home, value.slice(1)) : value;
+      const ignored = vibeHome !== "" && !isAbsolute(vibeHome);
+      const to = join(isAbsolute(vibeHome) ? vibeHome : join(home, ".vibe"), "plugins", "pstack");
+      return [
+        {
+          kind: "stage",
+          from: pluginDir,
+          to,
+          add: [
+            { from: "vibe/plugin.json", to: "plugin.json" },
+            { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },
+          ],
+          ...(ignored && {
+            warning: `VIBE_HOME "${value}" is not an absolute path, so pstack goes to ${to} instead. Vibe resolves a relative VIBE_HOME against the folder it starts in. Set VIBE_HOME to an absolute path and run again.`,
+          }),
+        },
+      ];
+    },
+  },
+  {
     id: "agy",
     name: "Antigravity (agy)",
     bin: "agy",
     needsBundle: true,
-    steps: ({ pluginDir }) => [run("agy", "plugin", "install", pluginDir)],
+    steps: ({ pluginDir }) => {
+      const agyDir = `${pluginDir}-agy`;
+      return [
+        { kind: "stage", from: pluginDir, to: agyDir, exclude: ["agents"] },
+        run("agy", "plugin", "install", agyDir),
+      ];
+    },
   },
   {
     id: "skills",

@@ -45,7 +45,7 @@ brew install michael-denyer/tap/open-pstack
 
 The shared `~/.agents/skills` directory (id `skills`) is never chosen by default, because Codex and OpenCode read it as well as their own plugin and would load each skill twice. Choose it for Gemini CLI, Prime Agent, or DeepSeek Harness.
 
-Muse, Grok Build, MiniMax Code, Antigravity, and the shared skills directory install from a local copy of the plugin, so no clone is needed: `open-pstack` stages the copy that ships with it at `~/.local/share/open-pstack/pstack`, or under `XDG_DATA_HOME` when that is set. To update, upgrade the installer (`npm update -g open-pstack` or `brew upgrade open-pstack`) and run `open-pstack` again. That refreshes the staged copy, so the shared skills links pick up the new version and any new skills. Plugins that a harness installed itself update through that harness, as its section below describes. See [Install with open-pstack](docs/reference.md#install-with-open-pstack) for uninstalling.
+Muse, Grok Build, MiniMax Code, Antigravity, Vibe, and the shared skills directory install from a local copy of the plugin, so no clone is needed. `open-pstack` stages the copy that ships with it at `~/.local/share/open-pstack/pstack`, or under `XDG_DATA_HOME` when that is set, and stages a copy without `agents/` at `pstack-agy` beside `pstack` for Antigravity. To update, upgrade the installer (`npm update -g open-pstack` or `brew upgrade open-pstack`) and run `open-pstack` again. That refreshes the staged copy, so the shared skills links pick up the new version and any new skills. Plugins that a harness installed itself update through that harness, as its section below describes. See [Install with open-pstack](docs/reference.md#install-with-open-pstack) for uninstalling.
 
 ### One harness at a time
 
@@ -230,12 +230,38 @@ Run in your terminal:
 ```shell
 git clone https://github.com/michael-denyer/pstack-claude
 cd pstack-claude
-agy plugin install ./plugins/pstack
+stage=$(mktemp -d)
+cp -R plugins/pstack "$stage/pstack"
+rm -rf "$stage/pstack/agents"
+agy plugin install "$stage/pstack"
+rm -rf "$stage"
 ```
 
-This installs the native Antigravity plugin bundle (`skills`, `agents`, and `SessionStart` routing hook) into `~/.gemini/config/plugins/pstack`.
+This installs the native Antigravity plugin bundle (`skills` and `SessionStart` routing hook) into `~/.gemini/config/plugins/pstack` without `agents/`. Antigravity bills plugin agents at the custom-agent rate ([antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)), and [`agy-tools.md`](plugins/pstack/skills/poteto-mode/references/agy-tools.md) routes subagents through built-in `self` and `research` instead.
 
 Or, without a clone: `npx open-pstack --only agy`.
+
+</details>
+
+<details>
+<summary><strong>Vibe</strong></summary>
+
+Run in your terminal:
+
+```shell
+git clone https://github.com/michael-denyer/pstack-claude
+cd pstack-claude
+mkdir -p "${VIBE_HOME:-$HOME/.vibe}/plugins"
+cp -R plugins/pstack "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack"
+cp plugins/pstack/vibe/plugin.json "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/plugin.json"
+cp -R plugins/pstack/vibe/ai.mistral.vibe "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/ai.mistral.vibe"
+```
+
+Vibe's native plugin format needs its manifest at the plugin root, so the two `vibe/` lines copy the Vibe build over the shared tree. The plugin then registers each skill as `pstack:<name>`, adds the poteto-mode mandate at session start, and loads the four bundled agents as subagent configurations. See the [Vibe mapping](plugins/pstack/skills/poteto-mode/references/vibe-tools.md).
+
+Vibe keeps its plugins under `$VIBE_HOME/plugins` when `VIBE_HOME` is set, and under `~/.vibe/plugins` otherwise. Set `VIBE_HOME` to an absolute path or one that starts with `~/`, or with `~\` on Windows. The pstack installer and session-start hook ignore any other relative value, and the installer prints a warning when it does. To update, run `git pull`, then move `${VIBE_HOME:-$HOME/.vibe}/plugins/pstack` to an unused path outside that `plugins/` folder before repeating the three copy lines, because `cp -R` into the existing directory nests a second copy inside it and Vibe keeps loading the old files. Or run `npx open-pstack --only vibe`, which stages a fresh copy. Run `/reload-plugins` in a session to pick up the change.
+
+Or, without a clone: `npx open-pstack --only vibe`.
 
 </details>
 

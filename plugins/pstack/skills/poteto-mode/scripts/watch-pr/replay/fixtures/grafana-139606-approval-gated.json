@@ -1,0 +1,82 @@
+{
+  "pr": "grafana/grafana#139606",
+  "head": "6750dab797744e09f02ff1563e647fd7474b3c1f",
+  "recorded": "2026-12-03",
+  "evidence": {
+    "pullRequest": {"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","reviewDecision":"REVIEW_REQUIRED"},
+    "headRollup": "PENDING",
+    "unresolvedThreads": 0,
+    "checks": {"pass":4,"pending":2,"skipping":1},
+    "checksNotPassing": ["pending PENDING: policy-bot","pending PENDING: policy-bot: main"],
+    "suites": {
+      "cursor neutral, with check runs": 1,
+      "github-actions action_required, no check runs": 35,
+      "github-actions startup_failure, no check runs": 1,
+      "semgrep-code-grafana success, with check runs": 1,
+      "socket-security success, with check runs": 1
+    },
+    "workflowsWithACancelledOrStartupFailedRun": ["PR automation (pull_request_target): startup_failure"]
+  },
+  "calls": {
+    "graphql PullRequestFacts owner=grafana repo=grafana pr=139606": {
+      "code": 0,
+      "json": {
+        "data": {
+          "repository": {
+            "pullRequest": {
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "BLOCKED",
+              "reviewDecision": "REVIEW_REQUIRED",
+              "headRefOid": "6750dab797744e09f02ff1563e647fd7474b3c1f",
+              "headRefName": "annotations-description-schema",
+              "baseRefName": "main",
+              "baseRef": {"target":{"oid":"a4a84234f199a107c6a9d5aa63eec0315774f46c"}},
+              "state": "OPEN",
+              "mergedAt": null,
+              "isDraft": false
+            }
+          }
+        }
+      }
+    },
+    "graphql ReviewThreads owner=grafana repo=grafana pr=139606": {
+      "code": 0,
+      "json": {
+        "data": {
+          "repository": {
+            "pullRequest": {
+              "reviewThreads": {
+                "pageInfo": {"hasNextPage":false,"endCursor":"Y3Vyc29yOnYyOpK0MjAyNi0xMi0wM1QxMDo1OTo0NlrOvxyQOQ=="},
+                "nodes": [
+                  {
+                    "id": "PRRT_kwDOAOaWjc6_HJA5",
+                    "isResolved": true,
+                    "comments": {
+                      "nodes": [
+                        {"body":"","createdAt":"2026-12-03T10:59:46Z","path":"apps/dashboard/pkg/migration/conversion/v2alpha1_to_v1.go","line":null,"author":{"login":"cursor"}},
+                        {"body":"","createdAt":"2026-12-03T11:16:29Z","path":"apps/dashboard/pkg/migration/conversion/v2alpha1_to_v1.go","line":null,"author":{"login":"someone"}}
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "pr checks 139606 --repo grafana/grafana --json name,state,description,link,workflow,bucket": {
+      "code": 0,
+      "json": [
+        {"name":"Cursor Bugbot","state":"NEUTRAL","bucket":"skipping","workflow":""},
+        {"name":"Socket Security: Pull Request Alerts","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"Socket Security: Project Report","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"semgrep-cloud-platform/scan","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"policy-bot","state":"PENDING","bucket":"pending","workflow":""},
+        {"name":"policy-bot: main","state":"PENDING","bucket":"pending","workflow":""},
+        {"name":"license/cla","state":"SUCCESS","bucket":"pass","workflow":""}
+      ]
+    },
+    "graphql PrCommitStatuses owner=grafana repo=grafana pr=139606": {"code":0,"json":{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"6750dab797744e09f02ff1563e647fd7474b3c1f","statusCheckRollup":{"state":"PENDING"}}}]}}}}}}
+  }
+}

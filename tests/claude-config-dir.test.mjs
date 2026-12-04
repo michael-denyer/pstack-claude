@@ -28,7 +28,8 @@ function linesMatching(pattern, root = repoRoot) {
   const hits = [];
   const files = execFileSync("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"], { encoding: "utf8" });
   for (const rel of files.split("\0").filter(Boolean)) {
-    if (HISTORY.has(rel) || rel.split("/")[0] === "tests") continue;
+    // A changes/ fragment is CHANGES.md text that the next release folds in.
+    if (HISTORY.has(rel) || ["tests", "changes"].includes(rel.split("/")[0])) continue;
     const file = join(root, rel);
     if (!existsSync(file)) continue;
     readFileSync(file, "utf8")

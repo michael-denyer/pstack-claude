@@ -1,0 +1,23 @@
+# Vibe reads this file only through the native manifest the installer copies to
+# the plugin root. The hook prints the poteto-mode mandate as
+# hook_specific_output.additional_context, which Vibe adds to the session's next
+# user message. Vibe sets PLUGIN_ROOT and runs a plugin hook in the plugin root.
+# The script goes through sh because Vibe's session staging does not keep the
+# executable bit.
+#
+# On Windows, Vibe runs the command in the session's shell: Git Bash, or
+# PowerShell when it finds no bash.exe. One line serves both. A backslash
+# escapes a quote in sh and not in PowerShell, so PowerShell's string after
+# `set pstack` ends at `"\"`: PowerShell runs hooks/session-start.ps1 and
+# exits, and its `#` makes the rest a comment. It exits 1 when the script
+# cannot run, since Vibe reports a hook as failed only on a non-zero exit.
+# sh's string runs on to `\""`, so `set` only takes it as an argument, and sh
+# runs session-start.sh. The PowerShell half sits inside sh's double quotes,
+# where sh still expands `$(`, `${`, backticks, and `$name`, so it holds no
+# `$(`, `${`, or backtick.
+[[hooks]]
+name = "pstack-routing"
+type = "session_start"
+command = 'set pstack "\" ; & ./hooks/session-start.ps1 vibe ; if (!$?) { exit 1 } ; exit $LASTEXITCODE # \"" ; sh "$PLUGIN_ROOT/hooks/session-start.sh" vibe'
+timeout = 10.0
+description = "Load pstack routing"

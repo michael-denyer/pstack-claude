@@ -879,10 +879,12 @@ const startsPowerShell = (hook) => Array.isArray(hook.command) && /^powershell(?
 
 // Vibe's hooks.toml, parsed: its session_start hooks.
 const sessionStartHooks = (source) => (Array.isArray(source.hooks) ? source.hooks : []).filter((hook) => hook.type === "session_start");
-// `set <name> "\" ; <PowerShell> ; exit $LASTEXITCODE # \"" ; <sh>`: the
-// shape the hooks.toml comment explains. sh reads the PowerShell half inside
+// `set <name> "\" ; <PowerShell> ; exit $LASTEXITCODE # \"" ; <sh> # >NUL 2>NUL & <cmd.exe>`:
+// the shape the hooks.toml comment explains. sh reads the PowerShell half inside
 // double quotes, so the half holds no quote, backslash, backtick, `$(`, or `${`.
-const POWERSHELL_POLYGLOT = /^set \w+ "\\" ; (?:[^"\\`$]|\$(?![({]))+ ; exit \$LASTEXITCODE # \\"" ; \S/;
+// cmd.exe reads the PowerShell and sh halves outside any quote, so they hold
+// no `&`, `|`, `<`, `>`, `^`, or `%`, and the sh half's quotes pair up.
+const POWERSHELL_POLYGLOT = /^set \w+ "\\" ; (?:[^"\\`$&|<>^%]|\$(?![({]))+ ; exit \$LASTEXITCODE # \\"" ; (?:[^"#&|<>^%]|"[^"]*")+ # >NUL 2>NUL & \S/;
 
 // The ways a session hook can run on Windows. Each checks the row's hook
 // source, as text, and returns what the declared form lacks there.
@@ -902,14 +904,15 @@ export const WINDOWS_HOOK_FORMS = {
     if (!commands.length) return ["has no command hook"];
     return commands.filter((command) => !/ # 2>NUL \|\| \S/.test(command ?? "")).map((command) => `has no cmd.exe half after "# 2>NUL ||" in: ${command}`);
   },
-  // One command that PowerShell runs the first half of and exits, and that sh
-  // runs the second half of, past a string PowerShell closes sooner (Vibe).
+  // One command that PowerShell runs the first half of and exits, that sh
+  // runs the second half of, past a string PowerShell closes sooner, and that
+  // cmd.exe falls through to its own third of (Vibe).
   "powershell-polyglot": (text) => {
     const commands = sessionStartHooks(Bun.TOML.parse(text)).map((hook) => hook.command);
     if (!commands.length) return ["has no session_start hook"];
     return commands
       .filter((command) => !POWERSHELL_POLYGLOT.test(command ?? ""))
-      .map((command) => `has no PowerShell half free of sh expansions that exits before the sh half in: ${command}`);
+      .map((command) => `has no PowerShell half free of sh expansions and cmd.exe operators that exits before the sh half, then a cmd.exe half after "# >NUL 2>NUL &", in: ${command}`);
   },
   // JavaScript or TypeScript the runtime loads in its own process, so no OS shell runs it.
   module: (_, { file }) => (/\.(?:[cm]?js|ts)$/.test(file) ? [] : ["is not a JavaScript or TypeScript module"]),

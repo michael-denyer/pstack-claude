@@ -15,9 +15,17 @@
 # runs session-start.sh. The PowerShell half sits inside sh's double quotes,
 # where sh still expands `$(`, `${`, backticks, and `$name`, so it holds no
 # `$(`, `${`, or backtick.
+#
+# A sandboxed agent-server session runs the command through cmd.exe instead,
+# and the line serves that too. sh and PowerShell stop at their own `#`.
+# cmd.exe has no comment there: it reads quotes as PowerShell does, with no
+# escape, so it sees the PowerShell half unquoted and runs everything up to
+# ` & ` as one failing `set`, whose output `>NUL 2>NUL` drops. It then runs
+# session-start.ps1 through Windows PowerShell. The PowerShell half holds no
+# `&`, `|`, `<`, `>`, `^`, or `%`, which cmd.exe would act on there.
 [[hooks]]
 name = "pstack-routing"
 type = "session_start"
-command = 'set pstack "\" ; & ./hooks/session-start.ps1 vibe ; if (!$?) { exit 1 } ; exit $LASTEXITCODE # \"" ; sh "$PLUGIN_ROOT/hooks/session-start.sh" vibe'
+command = 'set pstack "\" ; ./hooks/session-start.ps1 vibe ; if (!$?) { exit 1 } ; exit $LASTEXITCODE # \"" ; sh "$PLUGIN_ROOT/hooks/session-start.sh" vibe # >NUL 2>NUL & "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File hooks\session-start.ps1 vibe'
 timeout = 10.0
 description = "Load pstack routing"

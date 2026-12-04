@@ -8,7 +8,7 @@ import { fixtureModels } from "./harness.mjs";
 import { agentModels } from "./live-harness.mjs";
 
 // Pi 1.5.1's catalog as the live suite meets it: --list-models prints the
-// models stored in the agent dir, and pi.dev's newer models are stored only
+// built-in models plus pi.dev's stored in the agent dir, and those are stored only
 // once a refresh has fetched them, as `update --models` or an RPC session's
 // background refresh does.
 const FAKE_PI = `#!/bin/sh
@@ -56,7 +56,7 @@ function catalogWorld() {
   return { root, agentDir, env };
 }
 
-test("the prediction reads pi.dev's catalog, which an RPC session fetches before the agent calls", () => {
+test("the prediction reads pi.dev's catalog, as every session started after it does", () => {
   const { root, env } = catalogWorld();
   const predicted = agentModels(root, "", PARENT, env, ALIASES);
   expect(Object.fromEntries(predicted)).toEqual({

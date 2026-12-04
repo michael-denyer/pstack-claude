@@ -29,8 +29,8 @@ export function liveModels(root, head = "") {
 // parent's model is not in it.
 //
 // An RPC session refreshes pi's catalog from pi.dev in the background and
-// stores it in the agent dir, while --list-models reads only what is stored,
-// so on a fresh agent dir the two disagree once pi.dev lists a model the
+// stores it in the agent dir, while --list-models fetches nothing and lists
+// pi's built-in models plus what is stored, so on a fresh agent dir the two disagree once pi.dev lists a model the
 // installed pi does not (gpt-6.2-sol on pi 1.5.1). Refreshing first stores
 // pi.dev's catalog for the listing and for every session started after it,
 // and a session skips its own fetch for four hours after a refresh.

@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { pluginRoot, useWorld } from "./harness.mjs";
+import { registerOneShot } from "../../plugins/pstack/pi/one-shot.ts";
+import { fakeCtx, fakePi, pluginRoot, useWorld } from "./harness.mjs";
 
 const setup = useWorld();
 const extensionDir = join(pluginRoot, "pi");
@@ -79,6 +80,15 @@ describe("session_shutdown leaves no timer armed", () => {
     recordTimers();
     await pi.emit("agent_before_settle", { entries: [], continue: false, outcome: "completed" }, ctx);
     await pi.emit("session_shutdown", { reason: "quit" }, ctx);
+    expectNoneLeft();
+  });
+
+  test("after a print run's settle whose wait for an agent failed", async () => {
+    const pi = fakePi();
+    registerOneShot(pi.api, { depth: 0 }, { nextExit: () => Promise.reject(new Error("no exit")) });
+    recordTimers();
+    const settle = pi.emit("agent_before_settle", { entries: [], continue: false, outcome: "completed" }, fakeCtx({ mode: "print" }));
+    await expect(settle).rejects.toThrow("no exit");
     expectNoneLeft();
   });
 });

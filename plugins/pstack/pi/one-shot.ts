@@ -70,8 +70,11 @@ export function registerOneShot(pi: ExtensionAPI, settings: Settings, runner: Pi
   pi.on("agent_before_settle", async (_event, ctx) => {
     if (!exits(ctx) || ctx.hasPendingMessages()) return;
     const done = new AbortController();
-    await Promise.race([runner.nextExit(), pendingMessage(ctx, done.signal)]);
-    done.abort();
+    try {
+      await Promise.race([runner.nextExit(), pendingMessage(ctx, done.signal)]);
+    } finally {
+      done.abort();
+    }
   });
   pi.on("agent_settled", settle);
   return {

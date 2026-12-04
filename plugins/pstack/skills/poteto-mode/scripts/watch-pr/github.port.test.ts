@@ -465,10 +465,42 @@ describe("a workflow run between two of its jobs", () => {
     ).toBeNull();
   });
 
-  // gh does not list Copilot's code review, whose suite holds one run.
-  it("reads no check from a suite with no finished run", () => {
+  // gh does not list Copilot's code review. Its suite holds one run, and
+  // that run is already in progress, so it is not a workflow just starting.
+  it("reads no check from a suite whose only run is already in progress", () => {
     expect(
       betweenJobsCheck(running, runPages(started("in_progress", 1)), now)
+    ).toBeNull();
+  });
+
+  // #649: a new run's first job can be created between the two reads. The
+  // suite then has queued runs and no finished run. A queued run that started
+  // before the window is not that race.
+  it("keeps a suite pending when its only runs are queued inside the window", () => {
+    for (const status of ["queued", "in_progress"])
+      expect(
+        betweenJobsCheck(
+          { id: 9333, status },
+          runPages(started("queued", 1)),
+          now
+        )
+      ).toMatchObject({
+        kind: "pending",
+        reportedState: status.toUpperCase(),
+      });
+    expect(
+      betweenJobsCheck(
+        running,
+        runPages(started("queued", BETWEEN_JOBS_MS / 1000)),
+        now
+      )
+    ).toMatchObject({ kind: "pending" });
+    expect(
+      betweenJobsCheck(
+        running,
+        runPages(started("queued", BETWEEN_JOBS_MS / 1000 + 1)),
+        now
+      )
     ).toBeNull();
   });
 
@@ -574,6 +606,10 @@ describe("a workflow run between two of its jobs", () => {
     expect(readHead({ 9333: runPages(done(5), started("queued", 1)) })).toEqual(
       pending
     );
+  });
+
+  it("keeps the head pending through the real reader when a new run's first job is queued", () => {
+    expect(readHead({ 9333: runPages(started("queued", 1)) })).toEqual(pending);
   });
 
   it("reads the head clean through the real reader once the suite is stuck", () => {

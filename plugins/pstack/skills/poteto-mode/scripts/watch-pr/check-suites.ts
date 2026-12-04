@@ -42,11 +42,13 @@ export interface ParsedSuiteRead {
 // newest run had finished 6 to 116 days before.
 export const BETWEEN_JOBS_MS = 120_000;
 
-// A suite with a finished run is between two jobs, and still pending, while
-// its newest finish or the start of a run still going falls within
-// BETWEEN_JOBS_MS. A queued run gets started_at when it is created. A suite
-// with no finished run, such as Copilot's code review, which gh does not
-// list, is left to the reported checks. now is the local clock against
+// A suite is still pending while its newest finish, or the start of a run
+// still going, falls within BETWEEN_JOBS_MS. A queued run gets started_at
+// when it is created. A suite with no finished run is that race only when
+// every run is still queued: the first job of a new or re-run workflow,
+// created between the two reads. Copilot's code review is also one run that
+// gh does not list and none finished, but that run is already in progress,
+// so it stays with the reported checks. now is the local clock against
 // GitHub's timestamps: a clock fast by more than BETWEEN_JOBS_MS reads every
 // such suite clean, and a slow one holds a stuck suite pending that much longer.
 export function betweenJobsCheck(
@@ -56,15 +58,17 @@ export function betweenJobsCheck(
 ): SuiteCheck | null {
   if (!Array.isArray(pages)) missing("check run pages", pages);
   let finished = false;
+  let queuedOnly = true;
   let newest = -Infinity;
   for (const page of pages) {
     if (!isRecord(page) || !Array.isArray(page.check_runs))
       missing("check_runs", page);
     for (const run of page.check_runs) {
       if (!isRecord(run)) missing("check run", run);
-      const done =
-        text(run.status, "check run.status").toLowerCase() === "completed";
+      const status = text(run.status, "check run.status").toLowerCase();
+      const done = status === "completed";
       finished ||= done;
+      queuedOnly &&= status === "queued";
       const field = done ? "completed_at" : "started_at";
       const at = text(
         run[field],
@@ -75,7 +79,7 @@ export function betweenJobsCheck(
       newest = Math.max(newest, time);
     }
   }
-  if (!finished || now - newest > BETWEEN_JOBS_MS) return null;
+  if ((!finished && !queuedOnly) || now - newest > BETWEEN_JOBS_MS) return null;
   return {
     kind: "pending",
     source: "check-suites",

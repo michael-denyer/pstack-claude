@@ -96,13 +96,20 @@ describe("a declared Windows hook form the hook source lacks", () => {
       "Vibe",
       "powershell-polyglot",
       edited(vibeHooks, (text) => text.replace(/^command = .*$/m, () => `command = 'sh "$PLUGIN_ROOT/hooks/session-start.sh" vibe'`)),
-      /^Vibe: windowsHook declares "powershell-polyglot", but .*hooks\.toml has no PowerShell half that exits before the sh half in: sh /,
+      /^Vibe: windowsHook declares "powershell-polyglot", but .*hooks\.toml has no PowerShell half free of sh expansions that exits before the sh half in: sh /,
     ],
   ])("%s declares %s and fails when its hooks file drops it", (name, form, over, fault) => {
     expect(row(name).windowsHook.form).toBe(form);
     const faults = faultsOf(name, {}, over);
     expect(faults.length).toBeGreaterThan(0);
     for (const line of faults) expect(line).toMatch(fault);
+  });
+
+  // sh reads Vibe's PowerShell half inside double quotes, where it still
+  // expands `$(`, backticks, and `${`.
+  test.each(["$(whoami)", "`whoami`", "${HOME}"])("Vibe fails a PowerShell half holding %s", (text) => {
+    const over = edited(vibeHooks, (source) => source.replace("session-start.ps1 vibe", () => `session-start.ps1 vibe ${text}`));
+    expect(faultsOf("Vibe", {}, over)).toEqual([expect.stringMatching(/hooks\.toml has no PowerShell half .*that exits before the sh half in: set pstack /)]);
   });
 
   // The form check passes an argv that starts powershell.exe; the command

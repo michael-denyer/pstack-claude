@@ -164,17 +164,20 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
     }
   });
 
-  // Vibe starts ["bash.exe", "-c", command] with a command line from Python's
-  // subprocess.list2cmdline. With no sheet, only the sh half can print the mandate.
+  // Vibe starts [bash.exe path, "-c", command] with a command line from Python's
+  // subprocess.list2cmdline, which quotes the path too. With no sheet, only the
+  // sh half can print the mandate.
   test("injects the mandate when started as Vibe starts it", () => {
     const fixture = mkdtempSync(join(tmpdir(), "pstack windows vibe "));
     const git = join(process.env.ProgramFiles, "Git");
+    const bash = join(git, "bin", "bash.exe");
     const plugin = join(fixture, "plugin with spaces");
     const home = join(fixture, "user profile");
     try {
       cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
       cpSync(join(pluginRoot, "skills", "setup-pstack", "scripts"), join(plugin, "skills", "setup-pstack", "scripts"), { recursive: true });
-      const result = spawnSync(join(git, "bin", "bash.exe"), [list2cmdline(["-c", vibeCommand])], {
+      const result = spawnSync(bash, [list2cmdline(["-c", vibeCommand])], {
+        argv0: list2cmdline([bash]),
         cwd: plugin,
         env: {
           ...windowsHookEnv(fixture, home),
@@ -290,7 +293,9 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
         expect(runVibePowerShellHook(shell, { sessionHook: "off" })).toEqual({ status: 0, out: "", err: "" });
       });
 
-      // Vibe reports a session_start hook as failed only on a non-zero exit.
+      // Vibe reports a session_start hook as failed only on a non-zero exit. A
+      // missing script sends PowerShell looking for a command of that name,
+      // which took over 10 s under Windows PowerShell in CI.
       test.each([
         ["session-start.ps1 is missing", (plugin) => rmSync(join(plugin, "hooks/session-start.ps1"))],
         ["session-start.ps1 does not parse", (plugin) => writeFileSync(join(plugin, "hooks/session-start.ps1"), "if ( {\n")],
@@ -300,7 +305,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
         expect(result.status).not.toBe(0);
         expect(result.out).toBe("");
         expect(result.err).not.toBe("");
-      });
+      }, 60_000);
 
       // Vibe reads VIBE_HOME as Path(value).expanduser().resolve(). The
       // folder names that start with t and n catch a backslash read as an

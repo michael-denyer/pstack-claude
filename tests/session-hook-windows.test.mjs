@@ -123,10 +123,12 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
     ["injects saved role lines", undefined, "bug-fix: pro\r\ninterrogate reviewers: flash_lite, inherit\r\n", false, ["bug-fix: pro", "interrogate reviewers: flash_lite, inherit"]],
     ["honors the environment opt-out", "off", undefined, true, []],
     ["honors the sheet opt-out", undefined, Buffer.from("\ufeffsession hook: off\r\n", "utf16le"), true, []],
+    ["keeps saved role lines without the mandate under the sheet opt-out", undefined, "bug-fix: pro\r\nsession hook: off\r\n", true, ["bug-fix: pro"]],
   ])("%s with only Git cmd on PATH", (_, sessionHook, sheet, off, roles) => {
     const { out, mandate, note } = runAgyHook({ sheet, sessionHook });
-    const text = roles.length ? `${mandate}\n\n${note}\n${roles.join("\n")}` : mandate;
-    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
+    const parts = off ? [] : [mandate];
+    if (roles.length) parts.push(`${note}\n${roles.join("\n")}`);
+    expect(out).toEqual(parts.length ? { injectSteps: [{ systemMessage: { systemMessage: parts.join("\n\n") } }] } : {});
   });
 });
 
@@ -681,13 +683,14 @@ const sheetChecks = {
       err: "",
     });
   },
-  // The sheet cases' only role line, `bug-fix: configured-model`, is no
-  // Antigravity tier, so the hook names bug-fix as ignored when that line is there.
+  // The sheet cases' only role lines, `bug-fix: configured-model` and one
+  // holding a NUL, are no Antigravity tier, so the hook names bug-fix as
+  // ignored when one is there. Off drops the mandate and keeps that note.
   Antigravity: (sheet, off) => {
     const { out, mandate: agyMandate, ignoredNote } = runAgyHook({ sheet });
-    const names = typeof sheet === "string" && /^bug-fix: configured-model$/m.test(sheet);
-    const text = names ? `${agyMandate}\n\n${ignoredNote}\nbug-fix` : agyMandate;
-    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
+    const parts = off ? [] : [agyMandate];
+    if (typeof sheet === "string" && /^bug-fix: /m.test(sheet)) parts.push(`${ignoredNote}\nbug-fix`);
+    expect(out).toEqual(parts.length ? { injectSteps: [{ systemMessage: { systemMessage: parts.join("\n\n") } }] } : {});
   },
   // Vibe picks PowerShell 7 before Windows PowerShell when both are on PATH.
   Vibe: (sheet, off) => {
@@ -716,7 +719,7 @@ test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))
 for (const { runtime, file } of sheetReadersIn(TESTS)) {
   describe.skipIf(process.platform !== "win32" && !required)(`Windows ${runtime} SessionStart hook, through ${file.split("/").at(-1)}`, () => {
     for (const { name, sheet, off } of sheetCasesFor(runtime, file, TESTS)) {
-      test(`${off ? "injects nothing" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
+      test(`${off ? "leaves out the mandate" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
     }
   });
 }

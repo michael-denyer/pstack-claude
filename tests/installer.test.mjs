@@ -157,10 +157,12 @@ describe("registry matches the README recipes", () => {
 // CLI end to end -----------------------------------------------------------
 
 const onWindows = process.platform === "win32";
-// Each CLI run starts every harness stub as a .cmd shim through cmd.exe. On the
-// Windows CI runner, the --yes test took 7.0 to 13.8 s in 43 of 45 runs of the job, and
-// twice hit 30 s on a runner where the next test also ran 3.6 and 6.0 times its median (#663).
-const run = (name, fn) => test(name, fn, onWindows ? 120000 : 30000);
+// The Windows CI runner stalls now and then. In ci.yml runs 47249450249 to
+// 47350891114, the --yes test passed in 6.8 to 21.1 s and twice hit the old 30 s
+// limit, and tests that start no harness stub slowed in the same jobs (#663).
+// Five tests start stubs, so if all of them hang, 5 x 90 s still ends inside the
+// job's 10-minute timeout, with bun's summary printed.
+const run = (name, fn) => test(name, fn, onWindows ? 90000 : 30000);
 
 describe("detection", () => {
   test("on win32 a .cmd shim wins over the extensionless sh shim", () => {

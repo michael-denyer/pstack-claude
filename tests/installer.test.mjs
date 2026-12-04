@@ -562,16 +562,17 @@ describe("open-pstack CLI", () => {
   // npm pack runs prepack, which stages the plugin and the repository's notices
   // into installer/. A relative link in a shipped Markdown file must land on a
   // file the tarball carries, so NOTICE.md's links to other repository files
-  // point at the release's tag instead.
+  // point at the release's tag instead. The staged copies are removed after, or
+  // the CLI tests in later runs would load installer/plugin instead of the source.
   test("every local Markdown link in the npm tarball resolves inside it", () => {
     const installer = join(repoRoot, "installer");
-    const pack = onWindows
-      ? spawnSync("npm pack --dry-run --json", { cwd: installer, encoding: "utf8", shell: true })
-      : spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: installer, encoding: "utf8" });
-    expect({ status: pack.status, err: pack.status === 0 ? "" : pack.stderr }).toEqual({ status: 0, err: "" });
-    const [{ version, files }] = JSON.parse(pack.stdout);
     const tarball = mkdtempSync(join(tmpdir(), "open-pstack-tarball-"));
     try {
+      const pack = onWindows
+        ? spawnSync("npm pack --dry-run --json --ignore-scripts=false", { cwd: installer, encoding: "utf8", shell: true })
+        : spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts=false"], { cwd: installer, encoding: "utf8" });
+      expect({ status: pack.status, err: pack.status === 0 ? "" : (pack.error?.message ?? pack.stderr) }).toEqual({ status: 0, err: "" });
+      const [{ version, files }] = JSON.parse(pack.stdout);
       for (const { path } of files) {
         mkdirSync(dirname(join(tarball, path)), { recursive: true });
         cpSync(join(installer, path), join(tarball, path));
@@ -588,6 +589,8 @@ describe("open-pstack CLI", () => {
       );
     } finally {
       rmSync(tarball, { recursive: true, force: true });
+      for (const staged of ["plugin", "LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "NOTICE.md", "NOTICE-skills.md"])
+        rmSync(join(installer, staged), { recursive: true, force: true });
     }
   }, 60000);
 

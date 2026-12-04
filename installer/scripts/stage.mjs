@@ -28,14 +28,15 @@ for (const name of besidePackage) {
 }
 
 // The notices link repository files by relative path. Only the files above
-// travel beside them, so a link to any other file points at this release's
-// tag on GitHub instead.
+// travel beside them, so a plain link to any other file points at this
+// release's tag on GitHub instead. A target that starts with `.` or `<` is
+// left as written, for the tarball link test to judge.
 const pkg = JSON.parse(readFileSync(join(installer, "package.json"), "utf8"));
 const tagTree = `${pkg.repository.url.replace(/^git\+/, "").replace(/\.git$/, "")}/blob/v${pkg.version}`;
 for (const name of besidePackage.filter((n) => n.endsWith(".md"))) {
   const file = join(installer, name);
   const text = readFileSync(file, "utf8").replace(/\]\(([^)\s]+)\)/g, (link, target) =>
-    /^([a-z][a-z0-9+.-]*:|[#/])/i.test(target) || besidePackage.includes(target.split("#")[0])
+    /^([a-z][a-z0-9+.-]*:|[#/.<])/i.test(target) || besidePackage.includes(target.split("#")[0])
       ? link
       : `](${tagTree}/${target})`,
   );

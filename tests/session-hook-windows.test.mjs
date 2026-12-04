@@ -345,6 +345,72 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
   }
 });
 
+// A sandboxed agent-server session runs a hook through asyncio's
+// create_subprocess_shell, and CPython starts that on Windows as
+// `<ComSpec> /c "<command>"`, which cmd.exe runs with the outer quotes
+// stripped. This PATH has no sh, Git, or PowerShell, so only the cmd.exe half,
+// which names Windows PowerShell by its full path, can inject.
+function runVibeCmdHook({ sheet, sessionHook, breakPlugin } = {}) {
+  const fixture = mkdtempSync(join(tmpdir(), "pstack windows vibe cmd "));
+  try {
+    const plugin = join(fixture, "plugin with spaces");
+    const profile = join(fixture, "user profile");
+    cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
+    breakPlugin?.(plugin);
+    if (sheet !== undefined) {
+      mkdirSync(join(profile, ".vibe"), { recursive: true });
+      writeSheet(join(profile, ".vibe", "pstack-models.md"), sheet);
+    }
+    const env = {
+      ...windowsHookEnv(fixture, profile),
+      PATH: join(process.env.SystemRoot, "System32"),
+      PLUGIN_ROOT: plugin,
+      PLUGIN_DATA: join(fixture, "plugin data"),
+    };
+    if (sessionHook !== undefined) env.PSTACK_SESSION_HOOK = sessionHook;
+    const result = spawnSync(process.env.ComSpec ?? join(process.env.SystemRoot, "System32", "cmd.exe"), [`/c "${vibeCommand}"`], {
+      cwd: plugin,
+      env,
+      input: JSON.stringify({ hook_event_name: "session_start", session_id: "pstack-test", cwd: fixture }),
+      encoding: "utf8",
+      windowsVerbatimArguments: true,
+    });
+    if (result.error) throw result.error;
+    return { status: result.status, out: result.stdout, err: result.stderr };
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}
+
+describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe SessionStart hook in a sandboxed session's cmd.exe", () => {
+  test("injects the mandate", () => {
+    const result = runVibeCmdHook();
+    expect({ status: result.status, err: result.err }).toEqual({ status: 0, err: "" });
+    expect(JSON.parse(result.out)).toEqual(vibeContext);
+  });
+
+  test("injects nothing when PSTACK_SESSION_HOOK is off", () => {
+    expect(runVibeCmdHook({ sessionHook: "off" })).toEqual({ status: 0, out: "", err: "" });
+  });
+
+  test("injects nothing when the sheet turns the hook off", () => {
+    expect(runVibeCmdHook({ sheet: "bug-fix: m-1\r\nsession hook: off\r\n" })).toEqual({ status: 0, out: "", err: "" });
+  });
+
+  // Vibe reports a session_start hook as failed only on a non-zero exit.
+  // powershell.exe checks a -File path before it loads any module, so a
+  // missing script fails at once here.
+  test.each([
+    ["session-start.ps1 is missing", (plugin) => rmSync(join(plugin, "hooks/session-start.ps1"))],
+    ["session-start.ps1 does not parse", (plugin) => writeFileSync(join(plugin, "hooks/session-start.ps1"), "if ( {\n")],
+    ["the context cannot be read", (plugin) => rmSync(join(plugin, "hooks/session-start-context.md"))],
+  ])("fails when %s", (_, breakPlugin) => {
+    const result = runVibeCmdHook({ breakPlugin });
+    expect(result.status).not.toBe(0);
+    expect(result.err).not.toBe("");
+  });
+});
+
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
   test("injects the shared context without a sheet or Bash", () => {
     expect(runHook()).toEqual({ status: 0, out: mandate, err: "" });

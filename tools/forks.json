@@ -30,6 +30,12 @@
       "since": "0.9.29",
       "upstream": "not-proposed"
     },
+    "plugins/pstack/skills/figure-it-out/SKILL.md": {
+      "kind": "policy",
+      "why": "Adds four lines from a six-week coordinator run (#567): a parked external gate that later units depend on becomes a unit with an owner and a local stand-in; a gate counts only once its first run shows what it bound to, the item count against the expected count, each step's exit code, and a planted failure turning it red; workers' shared runtime resources are separated before a lock is added, and fan-out is sized by the slowest exclusive gate; and a second stop on a shape the human already ruled on asks once for the class rule.",
+      "since": "0.9.177",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/no-comments/SKILL.md": {
       "kind": "policy",
       "why": "Treats a HOLD that names its dependency, platform, vendor, or protocol rule and where to check it as settled for the run, restores as a HOLD any kill of such a comment without a refuting page or file, and limits a second rejected report's failure to that report's findings so the accepted work still lands. Sets comment-sicko's model from the no-comments reviewer line in pstack-models.md.",

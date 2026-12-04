@@ -218,6 +218,31 @@ const rules = [
     file: "no-comments/SKILL.md",
     phrase: "unless the report cites a documentation page or source file that refutes the rule",
   },
+  {
+    source: "#567 item 6 a parked external gate becomes a unit",
+    file: "figure-it-out/SKILL.md",
+    phrase: "One you park becomes a unit with an owner and a local stand-in, not a note.",
+  },
+  {
+    source: "#567 item 2 a gate counts only once its first run proves it",
+    file: "figure-it-out/SKILL.md",
+    phrase: "A gate counts only once its first run shows what it bound to",
+  },
+  {
+    source: "#567 item 2 a gate's first run turns red on a planted failure",
+    file: "figure-it-out/SKILL.md",
+    phrase: "each step's own exit code, and a planted failure turning it red.",
+  },
+  {
+    source: "#567 item 5 shared runtime resources are separated before a lock",
+    file: "figure-it-out/SKILL.md",
+    phrase: "Separate each per worker before adding a lock, and size fan-out and landing batches by the slowest exclusive gate left.",
+  },
+  {
+    source: "#567 item 3 a second stop on a ruled shape asks for the class rule",
+    file: "figure-it-out/SKILL.md",
+    phrase: "ask once for the class rule and a control that proves membership",
+  },
 ];
 
 describe("port-local skill rules", () => {

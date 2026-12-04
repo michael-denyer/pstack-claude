@@ -284,6 +284,158 @@ const rules = [
     phrase: "Inspect pending merge requests on entry, and cancel and read back any that lack the verification gates in step 4 before a lengthy review.",
   },
   {
+    source: "#73 Shipping resolves the driver skill through poteto-mode's Non-negotiables",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Resolve the driver skill through [poteto-mode's Non-negotiables](../SKILL.md#non-negotiables).",
+  },
+  {
+    source: "#82 Shipping lands only with the user's landing authority, one confirmed landing at a time",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Landing needs the user's landing authority, and each landing is confirmed before the next starts.",
+  },
+  {
+    source: "#529 Shipping lands nothing when GitHub refuses GraphQL",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "When GitHub refuses GraphQL, as in a Claude Code cloud session where `ship-pr inspect` reports `unavailable`, nothing lands.",
+  },
+  {
+    source: "#515 Shipping without GraphQL stops at merge-ready and reads PR state over REST",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Stop at merge-ready, report the limit, and read PR state with the REST commands in",
+  },
+  {
+    source: "#536 Shipping stops a PR that needs a merge outlasting the turn at merge-ready",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "A PR that would need one stops at merge-ready, and you report the limit.",
+  },
+  {
+    source: "#82 Shipping records the affected chain and leaves unrelated PRs alone",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "Capture the affected chain bottom-to-top, each head branch and SHA, base branch and SHA, and the intended destination repository and branch, and leave unrelated PRs alone.",
+  },
+  {
+    source: "#82 Shipping reads the merge safety reference before changing a PR",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "Read [Merge and restack safety](../references/merge-safety.md) before merging, arming, rebasing, or retargeting.",
+  },
+  {
+    source: "#55 Shipping records each verdict's head, base, and patch-id",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Record each verdict's head SHA, base SHA, base branch, and stable `git patch-id` of the base-to-head diff.",
+  },
+  {
+    source: "#82 a matching patch-id keeps a review only where it still applies",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "A matching patch-id keeps a review only after you check that it applies to the new destination and dependencies",
+  },
+  {
+    source: "#82 Shipping merges under a service-enforced head condition",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "Always merge the run's lowest unmerged PR under a service-enforced head condition, because a last-second read without one leaves a race.",
+  },
+  {
+    source: "#82 a GitHub merge pins the head and confirms the destination first",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "--match-head-commit <verified-head>`, and confirm the destination right before the request, since the head guard does not guard the base.",
+  },
+  {
+    source: "#82 an Origin merge waits for a proven server-side head condition",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "Use `origin pr merge <pr>` only once Origin's CLI proves an equivalent server-side head condition. Otherwise stop at merge-ready and report the limitation.",
+  },
+  {
+    source: "#82 Shipping confirms each landing in the destination's history",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "Then fetch the destination and confirm the merge commit is in its history, and stop the chain if anything contradicts the verified landing.",
+  },
+  {
+    source: "#82 Shipping arms auto-merge only behind rules that enforce the verdict and CI",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "and only behind repository rules that enforce the verdict and required CI on the revision that will land.",
+  },
+  {
+    source: "#82 a queue-required branch takes the auto-merge rules",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "A queue-required branch can turn a plain merge into queue admission, so it takes the same rules.",
+  },
+  {
+    source: "#82 Shipping never changes protection settings or uses --admin",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Never change protection settings or use `--admin` to get there.",
+  },
+  {
+    source: "#82 Shipping cancels pending merges before any push, rebase, or base edit",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "Before any push, rebase, or base edit, run `ship-pr inspect` and `ship-pr cancel-pending` from the safety reference for every PR the change can affect, and require a `cancelled` result.",
+  },
+  {
+    source: "#82 a failed cancel stops Shipping until state is reconciled",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "If cancellation fails, state is unavailable, or a PR merges meanwhile, stop and reconcile actual state first.",
+  },
+  {
+    source: "#82 a restack replays only the PR's own commits and pushes with a lease",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "replay only its own commits onto the merge result from the recorded old parent boundary, as in the safety reference, and push with a lease on the remote SHA captured before the rewrite.",
+  },
+  {
+    source: "#55 Shipping runs the installed plugin's stack watcher under /loop in dynamic mode",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "`skills/poteto-mode/scripts/watch-pr/watch-pr --queued-stack` under the installed plugin, under `/loop` in dynamic mode",
+  },
+  {
+    source: "#82 each wakeup checks the landing revision against the approved record",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "At each wakeup, compare the landing revision, including the base OID, with the approved record through `ship-pr inspect`, and cancel a pending request whose evidence no longer applies.",
+  },
+  {
+    source: "#82 the watcher owns GitHub blocker classification",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "The watcher owns GitHub blocker classification.",
+  },
+  {
+    source: "#223 Shipping routes behind-base to the topology owner",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase:
+      "conflicts and `behind-base` to the topology owner, threads and CI to the PR owner, human approval gates to a wait.",
+  },
+  {
+    source: "#82 Shipping does not rearm an unchanged blocker",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Do not rearm an unchanged blocker.",
+  },
+  {
+    source: "#82 WAITING and pending checks are not terminal",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "`WAITING`, including `merge-queue`, is non-terminal. Pending checks are neither failure nor completion.",
+  },
+  {
+    source: "#56 unknown watcher state never permits a merge",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Diagnose `TIMEOUT` and `status-query` blockers, since unknown state never permits a merge.",
+  },
+  {
+    source: "#82 Shipping's reply names what was armed or cancelled and read back",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "what was armed or cancelled and read back",
+  },
+  {
+    source: "#82 Shipping's reply names unresolved state and service limits",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "any unresolved state or service limit",
+  },
+  {
     source: "#536 Autopilot-full arms no tick when the session can't wake itself",
     file: "poteto-mode/playbooks/autopilot-full.md",
     phrase: "there is no tick to arm, so start no unattended work and report the limit to the operator before the first owner starts.",

@@ -399,12 +399,14 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
 
   // Vibe reports a session_start hook as failed only on a non-zero exit.
   // powershell.exe checks a -File path before it loads any module, so a
-  // missing script fails at once here. Each case names the error PowerShell
-  // or the script writes, which cmd.exe's own errors would not match.
+  // missing script fails at once here. Each case looks for the -File argument
+  // or the error id PowerShell writes, which cmd.exe's own errors would not
+  // match. PowerShell translates its message text and wraps it at the console
+  // width.
   test.each([
-    ["session-start.ps1 is missing", (plugin) => rmSync(join(plugin, "hooks/session-start.ps1")), "to the -File parameter does not exist"],
-    ["session-start.ps1 does not parse", (plugin) => writeFileSync(join(plugin, "hooks/session-start.ps1"), "if ( {\n"), "Missing closing '}'"],
-    ["the context cannot be read", (plugin) => rmSync(join(plugin, "hooks/session-start-context.md")), "Could not find file"],
+    ["session-start.ps1 is missing", (plugin) => rmSync(join(plugin, "hooks/session-start.ps1")), "hooks\\session-start.ps1"],
+    ["session-start.ps1 does not parse", (plugin) => writeFileSync(join(plugin, "hooks/session-start.ps1"), "if ( {\n"), "MissingEndCurlyBrace"],
+    ["the context cannot be read", (plugin) => rmSync(join(plugin, "hooks/session-start-context.md")), "FileNotFoundException"],
   ])("fails when %s", (_, breakPlugin, error) => {
     const result = runVibeCmdHook({ breakPlugin });
     expect(result.status).toBe(1);

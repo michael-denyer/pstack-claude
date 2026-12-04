@@ -81,7 +81,7 @@ The [driver policy](../SKILL.md#non-negotiables) selects the app driver. For ski
 | `run` (drive a CLI/TUI to see a change work) | Run the app yourself via `shell` and observe the real output. |
 | Project UI driver | Drive the UI with whatever automation you have, or hand the user a concrete manual check. Do not claim done without observing the artifact. |
 | `plugin-dev:skill-development` (Claude's SKILL.md authoring guidance) | Follow your platform's skill-authoring guidance; the `writing-skills` skill if present. Keep `name` + `description` frontmatter and progressive disclosure. |
-| `loop` (recurring/self-paced re-invocation, used by `babysit`) | Codex has no `loop` skill. Re-run the step yourself on a cadence, or use a Codex scheduled task if available. |
+| `loop` (recurring/self-paced re-invocation, used by `babysit`) | Codex has no `loop` skill. Re-run the step yourself on a cadence. In the ChatGPT desktop app, arm a wake-up as a scheduled task in this chat, which returns to the chat with its context while the computer is on and the app is running. The task runs unattended under your default sandbox, so it is a wake-up only when that sandbox lets the step's commands, such as `gh`, reach the network. The session cannot wake itself after the turn ends on the Codex CLI and IDE extension, which don't provide scheduled tasks, or on the web, where a scheduled task keeps no local folder or worktree. The CLI's `clock.sleep` waits only inside the active turn, and a Codex goal (`create_goal`) has no wake-up time. Without a wake-up, re-run the step only while the turn is active, and report the last state you saw when it ends. |
 
 ## Per-skill notes
 

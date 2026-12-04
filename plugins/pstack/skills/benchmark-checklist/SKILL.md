@@ -9,7 +9,7 @@ Use this when you produce a performance number: a PR's before and after, a regre
 
 For a quick ballpark the user asked for, one run is enough. Still check questions 4 and 7, and say that it is one run. Skip the rest unless that run looks wrong. A choice between options is never a ballpark.
 
-When someone else measured the number, such as a subagent or a teammate, rerun it or ask the measurer for the run count, range, limiter, and error count. If you get neither, report the number as unvetted, name the questions it leaves open, and don't argue a plan from it as if it were vetted.
+When someone else measured the number, such as a subagent or a teammate, rerun it or ask the measurer for the run count, range, limiter, error count, whether each side was tuned, and whether the work ran inside the timed region, then answer the questions from that. If you can do neither, report the number as unvetted, name the questions it leaves open, and don't argue a plan from it as if it were vetted.
 
 ## Before you run anything
 

@@ -178,6 +178,171 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
       rmSync(fixture, { recursive: true, force: true });
     }
   });
+
+  // Vibe starts [bash.exe path, "-c", command] with a command line from Python's
+  // subprocess.list2cmdline, which quotes the path too. With no sheet, only the
+  // sh half can print the mandate.
+  test("injects the mandate when started as Vibe starts it", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "pstack windows vibe "));
+    const git = join(process.env.ProgramFiles, "Git");
+    const bash = join(git, "bin", "bash.exe");
+    const plugin = join(fixture, "plugin with spaces");
+    const home = join(fixture, "user profile");
+    try {
+      cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
+      cpSync(join(pluginRoot, "skills", "setup-pstack", "scripts"), join(plugin, "skills", "setup-pstack", "scripts"), { recursive: true });
+      const result = spawnSync(bash, [list2cmdline(["-c", vibeCommand])], {
+        argv0: list2cmdline([bash]),
+        cwd: plugin,
+        env: {
+          ...windowsHookEnv(fixture, home),
+          PATH: `${join(git, "usr", "bin")};${join(process.env.SystemRoot, "System32")}`,
+          HOME: home,
+          PLUGIN_ROOT: plugin,
+        },
+        input: JSON.stringify({ hook_event_name: "session_start", session_id: "pstack-test", cwd: fixture }),
+        encoding: "utf8",
+        windowsVerbatimArguments: true,
+      });
+      if (result.error) throw result.error;
+      expect({ status: result.status, err: result.stderr }).toEqual({ status: 0, err: "" });
+      expect(JSON.parse(result.stdout)).toEqual(vibeContext);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});
+
+// Vibe 3.2 on Windows runs a hook in PowerShell when it finds no bash.exe,
+// Git for Windows' included, so this PATH has no sh or Git. It passes the
+// command as one -Command argument behind a prelude that sets UTF-8 output
+// (WindowsTerminalBackend.command_argv), starts it in the plugin root, and
+// builds the command line with Python's subprocess.list2cmdline.
+const vibeCommand = windowsCommand("Vibe");
+const vibePrelude = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [Console]::OutputEncoding; ";
+// vibe-context.awk joins the mandate's lines, so its final newline drops.
+const vibeContext = { hook_specific_output: { additional_context: mandate.replace(/\n$/, "") } };
+// The shell's executable and the folder Vibe finds it in on PATH.
+const vibeShells = {
+  "Windows PowerShell": () => ["powershell.exe", join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0")],
+  "PowerShell 7": () => ["pwsh.exe", join(process.env.ProgramFiles, "PowerShell", "7")],
+};
+// Windows ships Windows PowerShell only. GitHub's Windows runners have both.
+const vibeShellInstalled = (shell) => {
+  const [executable, dir] = vibeShells[shell]();
+  return existsSync(join(dir, executable));
+};
+
+function list2cmdline(args) {
+  return args
+    .map((arg) => {
+      let out = "";
+      let slashes = 0;
+      for (const c of arg) {
+        if (c === "\\") slashes++;
+        else {
+          out += "\\".repeat(c === '"' ? slashes * 2 + 1 : slashes) + c;
+          slashes = 0;
+        }
+      }
+      const quote = arg === "" || /[ \t]/.test(arg);
+      out += "\\".repeat(quote ? slashes * 2 : slashes);
+      return quote ? `"${out}"` : out;
+    })
+    .join(" ");
+}
+
+// `sheetDir` is the sheet's folder for a user profile, and `vibeHome` the
+// VIBE_HOME value that names that folder. `breakPlugin` gets the plugin root
+// after the hooks are copied.
+function runVibePowerShellHook(shell, { sheet, sheetDir = (profile) => join(profile, ".vibe"), vibeHome, sessionHook, breakPlugin } = {}) {
+  const fixture = mkdtempSync(join(tmpdir(), "pstack windows vibe powershell "));
+  try {
+    const plugin = join(fixture, "plugin with spaces");
+    const profile = join(fixture, "user profile");
+    const dir = sheetDir(profile);
+    cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
+    breakPlugin?.(plugin);
+    if (sheet !== undefined) {
+      mkdirSync(dir, { recursive: true });
+      writeSheet(join(dir, "pstack-models.md"), sheet);
+    }
+    const [executable, shellDir] = vibeShells[shell]();
+    const env = {
+      ...windowsHookEnv(fixture, profile),
+      PATH: `${shellDir};${join(process.env.SystemRoot, "System32")}`,
+      PLUGIN_ROOT: plugin,
+      PLUGIN_DATA: join(fixture, "plugin data"),
+    };
+    if (vibeHome !== undefined) {
+      env.VIBE_HOME = vibeHome(dir);
+      // The UNC case needs the runner's administrative share; fail here, not in the hook, when it has none.
+      if (env.VIBE_HOME.startsWith("\\\\")) expect(existsSync(join(env.VIBE_HOME, "pstack-models.md"))).toBe(true);
+    }
+    if (sessionHook !== undefined) env.PSTACK_SESSION_HOOK = sessionHook;
+    const argv = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", vibePrelude + vibeCommand];
+    const result = spawnSync(executable, [list2cmdline(argv)], {
+      cwd: plugin,
+      env,
+      input: JSON.stringify({ hook_event_name: "session_start", session_id: "pstack-test", cwd: fixture }),
+      encoding: "utf8",
+      windowsVerbatimArguments: true,
+    });
+    if (result.error) throw result.error;
+    return { status: result.status, out: result.stdout, err: result.stderr };
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}
+
+describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe SessionStart hook in a PowerShell session", () => {
+  for (const shell of Object.keys(vibeShells)) {
+    describe.skipIf(process.platform === "win32" && !required && !vibeShellInstalled(shell))(shell, () => {
+      test("injects the mandate", () => {
+        const result = runVibePowerShellHook(shell);
+        expect({ status: result.status, err: result.err }).toEqual({ status: 0, err: "" });
+        expect(JSON.parse(result.out)).toEqual(vibeContext);
+      });
+
+      test("injects nothing when PSTACK_SESSION_HOOK is off", () => {
+        expect(runVibePowerShellHook(shell, { sessionHook: "off" })).toEqual({ status: 0, out: "", err: "" });
+      });
+
+      // Vibe reports a session_start hook as failed only on a non-zero exit. A
+      // missing script takes the same `if (!$?)` branch as one that does not
+      // parse, but PowerShell first searches its modules for a command of that
+      // name, which took from 3 s to over 30 s in CI, so only the parse case runs.
+      test.each([
+        ["session-start.ps1 does not parse", (plugin) => writeFileSync(join(plugin, "hooks/session-start.ps1"), "if ( {\n")],
+        ["the context cannot be read", (plugin) => rmSync(join(plugin, "hooks/session-start-context.md"))],
+      ])("fails when %s", (_, breakPlugin) => {
+        const result = runVibePowerShellHook(shell, { breakPlugin });
+        expect(result.status).not.toBe(0);
+        expect(result.out).toBe("");
+        expect(result.err).not.toBe("");
+      });
+
+      // Vibe reads VIBE_HOME as Path(value).expanduser().resolve(). The
+      // folder names that start with t and n catch a backslash read as an
+      // escape.
+      const elsewhere = (profile) => join(profile, "..", "tvibe home", "nested");
+      test.each([
+        ["USERPROFILE\\.vibe when VIBE_HOME is unset", undefined, undefined],
+        ["USERPROFILE\\.vibe when VIBE_HOME is relative", () => "relative-home", undefined],
+        ["a drive-letter VIBE_HOME written with backslashes", (dir) => dir, elsewhere],
+        ["a drive-letter VIBE_HOME written with forward slashes", (dir) => dir.replaceAll("\\", "/"), elsewhere],
+        ["a ~ VIBE_HOME", () => "~", (profile) => profile],
+        ["a ~\\ VIBE_HOME", () => "~\\tvibe\\nested", (profile) => join(profile, "tvibe", "nested")],
+        ["a ~/ VIBE_HOME", () => "~/tvibe/nested", (profile) => join(profile, "tvibe", "nested")],
+        // One leading separator names a folder on the current drive, and the hook runs in the plugin root on the fixture's drive.
+        ["a VIBE_HOME rooted on the current drive with a backslash", (dir) => dir.slice(2), elsewhere],
+        ["a VIBE_HOME rooted on the current drive with a slash", (dir) => dir.slice(2).replaceAll("\\", "/"), elsewhere],
+        ["a UNC VIBE_HOME", (dir) => `\\\\localhost\\${dir[0]}$${dir.slice(2)}`, elsewhere],
+      ])("reads the sheet from %s", (_, vibeHome, sheetDir) => {
+        expect(runVibePowerShellHook(shell, { sheet: "session hook: off\n", vibeHome, sheetDir })).toEqual({ status: 0, out: "", err: "" });
+      });
+    });
+  }
 });
 
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
@@ -234,7 +399,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
       expect({ status: r.status, out: r.stdout, err: r.stderr.trimEnd() }).toEqual({
         status: 2,
         out: "",
-        err: `session-start.ps1: unknown runtime '${arg}' (expected codex, copilot, or muse)`,
+        err: `session-start.ps1: unknown runtime '${arg}' (expected codex, copilot, muse, or vibe)`,
       });
     });
   }
@@ -454,6 +619,12 @@ const sheetChecks = {
     const names = typeof sheet === "string" && /^bug-fix: configured-model$/m.test(sheet);
     const text = names ? `${agyMandate}\n\n${ignoredNote}\nbug-fix` : agyMandate;
     expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
+  },
+  // Vibe picks PowerShell 7 before Windows PowerShell when both are on PATH.
+  Vibe: (sheet, off) => {
+    const shell = required || vibeShellInstalled("PowerShell 7") ? "PowerShell 7" : "Windows PowerShell";
+    const { status, out, err } = runVibePowerShellHook(shell, { sheet });
+    expect({ status, out: off ? out : JSON.parse(out), err }).toEqual({ status: 0, out: off ? "" : vibeContext, err: "" });
   },
 };
 

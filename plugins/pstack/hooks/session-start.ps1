@@ -115,8 +115,23 @@ switch -CaseSensitive ($Runtime) {
         $sheet = Join-Path $sheetRoot 'pstack-models.md'
         $context = 'session-start-context.md'
     }
+    'vibe' {
+        # Vibe reads VIBE_HOME as Path(value).expanduser().resolve(): a
+        # leading ~ before either separator is the user profile, and a value
+        # rooted at a drive, a share, or the current drive's root names that
+        # folder. The hook runs in the plugin root, so any other relative
+        # value would name another folder than Vibe's; ignore it, as
+        # session-start.sh does. The sheet path is joined as text, since
+        # Join-Path fails on a drive that is not mapped.
+        $vibeHome = $env:VIBE_HOME
+        $sheetRoot = if ($vibeHome -cmatch '^~(?:$|[\\/])') { $env:USERPROFILE + $vibeHome.Substring(1) }
+            elseif ($vibeHome -match '^(?:[A-Za-z]:)?[\\/]') { $vibeHome }
+            else { Join-Path $env:USERPROFILE '.vibe' }
+        $sheet = [System.IO.Path]::Combine($sheetRoot, 'pstack-models.md')
+        $context = 'session-start-context.md'
+    }
     default {
-        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected codex, copilot, or muse)")
+        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected codex, copilot, muse, or vibe)")
         exit 2
     }
 }
@@ -164,6 +179,13 @@ if ($Runtime -ceq 'copilot') {
     $close = $output.IndexOf('</EXTREMELY_IMPORTANT>', [System.StringComparison]::Ordinal)
     if ($close -ge 0) { $output = $output.Substring(0, $close) + "`n" + $notes + "`n" + $output.Substring($close) } else { $output += "`n" + $notes }
     $output = (ConvertTo-Json -InputObject @{ additionalContext = $output + "`n" } -Compress) + "`n"
+}
+# Vibe reads one JSON object and adds hook_specific_output.additional_context
+# to the session's next user message: the mandate without its final newline,
+# as vibe-context.awk joins its lines.
+if ($Runtime -ceq 'vibe') {
+    $text = AsText $output
+    $output = (ConvertTo-Json -InputObject @{ hook_specific_output = @{ additional_context = $text } } -Compress) + "`n"
 }
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::Write($output)

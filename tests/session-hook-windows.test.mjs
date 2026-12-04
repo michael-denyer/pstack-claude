@@ -295,9 +295,11 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
 
       // Vibe reports a session_start hook as failed only on a non-zero exit. A
       // missing script sends PowerShell looking for a command of that name,
-      // which took over 10 s under Windows PowerShell in CI.
+      // which took 38 s under Windows PowerShell in CI and 3 s under
+      // PowerShell 7, so only PowerShell 7 runs that case. The parse case
+      // reaches the same `if (!$?)` branch in both.
       test.each([
-        ["session-start.ps1 is missing", (plugin) => rmSync(join(plugin, "hooks/session-start.ps1"))],
+        ...(shell === "PowerShell 7" ? [["session-start.ps1 is missing", (plugin) => rmSync(join(plugin, "hooks/session-start.ps1"))]] : []),
         ["session-start.ps1 does not parse", (plugin) => writeFileSync(join(plugin, "hooks/session-start.ps1"), "if ( {\n")],
         ["the context cannot be read", (plugin) => rmSync(join(plugin, "hooks/session-start-context.md"))],
       ])("fails when %s", (_, breakPlugin) => {
@@ -305,7 +307,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
         expect(result.status).not.toBe(0);
         expect(result.out).toBe("");
         expect(result.err).not.toBe("");
-      }, 60_000);
+      }, 30_000);
 
       // Vibe reads VIBE_HOME as Path(value).expanduser().resolve(). The
       // folder names that start with t and n catch a backslash read as an

@@ -7,6 +7,8 @@ import { Value } from "typebox/value";
 
 const STDERR_CAP = 8 * 1024;
 const CLOSE_AFTER_EXIT_MS = 2000;
+// How often terminateGroup checks whether the group's leader is gone.
+const EXIT_POLL_MS = 50;
 
 // What this reader takes from pi's stdout. The stream is pi's, but a line, or
 // the part of one a field comes from, is checked against these before the
@@ -123,6 +125,7 @@ export class PiChild {
         if (done) return;
         done = true;
         this.open = false;
+        clearTimeout(this.closeTimer);
         stdout.end();
         if (spawnError) this.errorMessage = spawnError.message;
         for (const settle of this.pending.values()) settle(undefined);
@@ -214,7 +217,7 @@ export class PiChild {
   }
 
   private terminate(graceMs: number): void {
-    if (this.pid) terminateGroup(this.pid, () => this.running, graceMs);
+    if (this.pid) terminateGroup(this.pid, () => this.running, graceMs, this.exited);
   }
 
   // Signals the child's group only while the child itself is alive: once it
@@ -313,15 +316,26 @@ export function signalGroup(pid: number, signal: NodeJS.Signals): void {
 
 // SIGTERM to the group now, SIGKILL if `ours` still holds after the grace
 // period. `ours` guards both signals, since a reused pid is not ours to signal.
-// Resolves when the signal attempt ends, not when the process exits. A restored
-// orphan can retry if either identity check was unavailable during this attempt.
-export function terminateGroup(pid: number, ours: () => boolean, graceMs: number): Promise<void> {
+// Resolves when the signal attempt ends, or earlier once the leader is gone,
+// so no timer outlives it: a poll watches for that, and a caller whose `ours`
+// fails once its run's `exited` settles passes it to end the wait at once. A
+// restored orphan can retry if either identity check was unavailable during
+// this attempt.
+export function terminateGroup(pid: number, ours: () => boolean, graceMs: number, exited?: Promise<unknown>): Promise<void> {
   if (!ours()) return Promise.resolve();
   signalGroup(pid, "SIGTERM");
   return new Promise((resolve) => {
-    setTimeout(() => {
-      if (ours()) signalGroup(pid, "SIGKILL");
+    const end = () => {
+      clearTimeout(timer);
+      clearInterval(poll);
       resolve();
+    };
+    const timer = setTimeout(() => {
+      if (ours()) signalGroup(pid, "SIGKILL");
+      end();
     }, graceMs).unref();
+    const poll = setInterval(() => !alive(pid) && end(), EXIT_POLL_MS).unref();
+    const settled = () => !ours() && end();
+    void exited?.then(settled, settled);
   });
 }

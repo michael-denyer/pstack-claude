@@ -123,10 +123,12 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
     ["injects saved role lines", undefined, "bug-fix: pro\r\ninterrogate reviewers: flash_lite, inherit\r\n", false, ["bug-fix: pro", "interrogate reviewers: flash_lite, inherit"]],
     ["honors the environment opt-out", "off", undefined, true, []],
     ["honors the sheet opt-out", undefined, Buffer.from("\ufeffsession hook: off\r\n", "utf16le"), true, []],
+    ["keeps saved role lines without the mandate under the sheet opt-out", undefined, "bug-fix: pro\r\nsession hook: off\r\n", true, ["bug-fix: pro"]],
   ])("%s with only Git cmd on PATH", (_, sessionHook, sheet, off, roles) => {
     const { out, mandate, note } = runAgyHook({ sheet, sessionHook });
-    const text = roles.length ? `${mandate}\n\n${note}\n${roles.join("\n")}` : mandate;
-    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
+    const parts = off ? [] : [mandate];
+    if (roles.length) parts.push(`${note}\n${roles.join("\n")}`);
+    expect(out).toEqual(parts.length ? { injectSteps: [{ systemMessage: { systemMessage: parts.join("\n\n") } }] } : {});
   });
 });
 
@@ -343,6 +345,75 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
       });
     });
   }
+});
+
+// A sandboxed agent-server session runs a hook through asyncio's
+// create_subprocess_shell, and CPython starts that on Windows as
+// `<ComSpec> /c "<command>"`, which cmd.exe runs with the outer quotes
+// stripped. This PATH has no sh, Git, or PowerShell, so only the cmd.exe half,
+// which names Windows PowerShell by its full path, can inject.
+function runVibeCmdHook({ sheet, sessionHook, breakPlugin } = {}) {
+  const fixture = mkdtempSync(join(tmpdir(), "pstack windows vibe cmd "));
+  try {
+    const plugin = join(fixture, "plugin with spaces");
+    const profile = join(fixture, "user profile");
+    cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
+    breakPlugin?.(plugin);
+    if (sheet !== undefined) {
+      mkdirSync(join(profile, ".vibe"), { recursive: true });
+      writeSheet(join(profile, ".vibe", "pstack-models.md"), sheet);
+    }
+    const env = {
+      ...windowsHookEnv(fixture, profile),
+      PATH: join(process.env.SystemRoot, "System32"),
+      PLUGIN_ROOT: plugin,
+      PLUGIN_DATA: join(fixture, "plugin data"),
+    };
+    if (sessionHook !== undefined) env.PSTACK_SESSION_HOOK = sessionHook;
+    const result = spawnSync(process.env.ComSpec ?? join(process.env.SystemRoot, "System32", "cmd.exe"), [`/c "${vibeCommand}"`], {
+      cwd: plugin,
+      env,
+      input: JSON.stringify({ hook_event_name: "session_start", session_id: "pstack-test", cwd: fixture }),
+      encoding: "utf8",
+      windowsVerbatimArguments: true,
+    });
+    if (result.error) throw result.error;
+    return { status: result.status, out: result.stdout, err: result.stderr };
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}
+
+describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe SessionStart hook in a sandboxed session's cmd.exe", () => {
+  test("injects the mandate", () => {
+    const result = runVibeCmdHook();
+    expect({ status: result.status, err: result.err }).toEqual({ status: 0, err: "" });
+    expect(JSON.parse(result.out)).toEqual(vibeContext);
+  });
+
+  test("injects nothing when PSTACK_SESSION_HOOK is off", () => {
+    expect(runVibeCmdHook({ sessionHook: "off" })).toEqual({ status: 0, out: "", err: "" });
+  });
+
+  test("injects nothing when the sheet turns the hook off", () => {
+    expect(runVibeCmdHook({ sheet: "bug-fix: m-1\r\nsession hook: off\r\n" })).toEqual({ status: 0, out: "", err: "" });
+  });
+
+  // Vibe reports a session_start hook as failed only on a non-zero exit.
+  // powershell.exe checks a -File path before it loads any module, so a
+  // missing script fails at once here. Each case looks for the -File argument
+  // or the error id PowerShell writes, which cmd.exe's own errors would not
+  // match. PowerShell translates its message text and wraps it at the console
+  // width.
+  test.each([
+    ["session-start.ps1 is missing", (plugin) => rmSync(join(plugin, "hooks/session-start.ps1")), "hooks\\session-start.ps1"],
+    ["session-start.ps1 does not parse", (plugin) => writeFileSync(join(plugin, "hooks/session-start.ps1"), "if ( {\n"), "MissingEndCurlyBrace"],
+    ["the context cannot be read", (plugin) => rmSync(join(plugin, "hooks/session-start-context.md")), "FileNotFoundException"],
+  ])("fails when %s", (_, breakPlugin, error) => {
+    const result = runVibeCmdHook({ breakPlugin });
+    expect(result.status).toBe(1);
+    expect(result.err).toContain(error);
+  });
 });
 
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
@@ -612,13 +683,14 @@ const sheetChecks = {
       err: "",
     });
   },
-  // The sheet cases' only role line, `bug-fix: configured-model`, is no
-  // Antigravity tier, so the hook names bug-fix as ignored when that line is there.
+  // The sheet cases' only role lines, `bug-fix: configured-model` and one
+  // holding a NUL, are no Antigravity tier, so the hook names bug-fix as
+  // ignored when one is there. Off drops the mandate and keeps that note.
   Antigravity: (sheet, off) => {
     const { out, mandate: agyMandate, ignoredNote } = runAgyHook({ sheet });
-    const names = typeof sheet === "string" && /^bug-fix: configured-model$/m.test(sheet);
-    const text = names ? `${agyMandate}\n\n${ignoredNote}\nbug-fix` : agyMandate;
-    expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: text } }] });
+    const parts = off ? [] : [agyMandate];
+    if (typeof sheet === "string" && /^bug-fix: /m.test(sheet)) parts.push(`${ignoredNote}\nbug-fix`);
+    expect(out).toEqual(parts.length ? { injectSteps: [{ systemMessage: { systemMessage: parts.join("\n\n") } }] } : {});
   },
   // Vibe picks PowerShell 7 before Windows PowerShell when both are on PATH.
   Vibe: (sheet, off) => {
@@ -647,7 +719,7 @@ test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))
 for (const { runtime, file } of sheetReadersIn(TESTS)) {
   describe.skipIf(process.platform !== "win32" && !required)(`Windows ${runtime} SessionStart hook, through ${file.split("/").at(-1)}`, () => {
     for (const { name, sheet, off } of sheetCasesFor(runtime, file, TESTS)) {
-      test(`${off ? "injects nothing" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
+      test(`${off ? "leaves out the mandate" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
     }
   });
 }

@@ -77,6 +77,15 @@ describe("before_agent_start", () => {
     expect(results.find((r) => r?.systemPrompt)).toEqual({ systemPrompt: ["base", ...sections].join("\n\n") });
   });
 
+  test("on omo, a preview of the next turn's system prompt gets the sections that turn gets", async () => {
+    const { pi, ctx } = setup();
+    const event = { systemPrompt: "base", systemPromptOptions: {} };
+    const [preview] = await pi.emit("before_agent_start", { ...event, prompt: "", preview: true }, ctx);
+    const [turn] = await pi.emit("before_agent_start", { ...event, prompt: "hi" }, ctx);
+    expect(turn.systemPrompt).toContain(piMandate);
+    expect(preview).toEqual(turn);
+  });
+
   test("the tool mapping pointer names the installed pi-tools.md, which exists", async () => {
     const { pi, ctx } = setup();
     expect((await sectionsAfterStart(pi, ctx))["pstack-pi-tools"]).toContain(piTools);

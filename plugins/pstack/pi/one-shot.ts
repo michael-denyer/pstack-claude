@@ -34,15 +34,17 @@ async function noRunReason(pi: ExtensionAPI, prompt: string, ctx: ExtensionConte
 }
 
 // Resolves once Pi has a queued message, which is the same condition Pi checks
-// after agent_before_settle returns to decide whether the run continues.
-function pendingMessage(ctx: ExtensionContext, signal: { done: boolean }): Promise<void> {
+// after agent_before_settle returns to decide whether the run continues. Stops
+// polling the moment `signal` aborts, so no timer is left armed.
+function pendingMessage(ctx: ExtensionContext, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setInterval(() => {
-      if (!signal.done && !ctx.hasPendingMessages()) return;
+    const stop = () => {
       clearInterval(timer);
       resolve();
-    }, PENDING_POLL_MS);
+    };
+    const timer = setInterval(() => ctx.hasPendingMessages() && stop(), PENDING_POLL_MS);
     timer.unref();
+    signal.addEventListener("abort", stop, { once: true });
   });
 }
 
@@ -67,9 +69,12 @@ export function registerOneShot(pi: ExtensionAPI, settings: Settings, runner: Pi
   });
   pi.on("agent_before_settle", async (_event, ctx) => {
     if (!exits(ctx) || ctx.hasPendingMessages()) return;
-    const signal = { done: false };
-    await Promise.race([runner.nextExit(), pendingMessage(ctx, signal)]);
-    signal.done = true;
+    const done = new AbortController();
+    try {
+      await Promise.race([runner.nextExit(), pendingMessage(ctx, done.signal)]);
+    } finally {
+      done.abort();
+    }
   });
   pi.on("agent_settled", settle);
   return {

@@ -10,10 +10,12 @@ import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
 import { envScript } from "../../plugins/pstack/pi/hc-child.ts";
 import { OrcaChild, orcaSession, SETTLE_POLL_MS, settledRun } from "../../plugins/pstack/pi/orca-child.ts";
 import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
+import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 
 const FAKE_ORCA = fileURLToPath(new URL("./fake-orca.mjs", import.meta.url));
 const FAKE_PI = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
 const GRACE = 300;
+afterEach(stopRecording);
 
 const scratch = [];
 const scratchDir = () => {
@@ -128,6 +130,15 @@ describe("OrcaChild", () => {
     expect(run.calls("send")).toEqual([]);
     run.child.end(GRACE);
     await run.child.exited;
+  });
+
+  test("a stopped run leaves no grace timer armed once it has exited", async () => {
+    const run = launch("start", { script: { hang: true } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    recordTimers();
+    run.child.end(5000);
+    await run.child.exited;
+    expectNoneLeft();
   });
 
   test("a steer with no text, which pi's editor would drop, is refused, not typed", async () => {

@@ -590,7 +590,7 @@ describe("open-pstack CLI", () => {
       // Code spans are not links, so the link rewrite leaves them. They name
       // repository paths, including ones outside plugin/, and the staged copy
       // says so on its first line. The repository's own notices stay as written.
-      const pathNote = `Backticked paths name files in the [repository at this release](https://github.com/michael-denyer/pstack-claude/tree/v${version}), not in this package.`;
+      const pathNote = `Backticked paths are repository paths at [this release](https://github.com/michael-denyer/pstack-claude/tree/v${version}). This package holds \`plugins/pstack/\` as \`plugin/\`.`;
       const notice = readFileSync(join(tarball, "NOTICE.md"), "utf8");
       const skillsNotice = readFileSync(join(tarball, "NOTICE-skills.md"), "utf8");
       expect(notice.startsWith(`${pathNote}\n`)).toBe(true);

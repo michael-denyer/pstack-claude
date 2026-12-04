@@ -35,7 +35,7 @@ for (const name of besidePackage) {
 // first line of each staged notice says so.
 const pkg = JSON.parse(readFileSync(join(installer, "package.json"), "utf8"));
 const tagTree = `${pkg.repository.url.replace(/^git\+/, "").replace(/\.git$/, "")}/blob/v${pkg.version}`;
-const pathNote = `Backticked paths name files in the [repository at this release](${tagTree.replace("/blob/", "/tree/")}), not in this package.\n\n`;
+const pathNote = `Backticked paths are repository paths at [this release](${tagTree.replace("/blob/", "/tree/")}). This package holds \`plugins/pstack/\` as \`plugin/\`.\n\n`;
 for (const name of besidePackage.filter((n) => n.endsWith(".md"))) {
   const file = join(installer, name);
   const text = readFileSync(file, "utf8").replace(/\]\(([^)\s]+)\)/g, (link, target) =>

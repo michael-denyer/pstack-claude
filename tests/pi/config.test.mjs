@@ -70,6 +70,13 @@ test("only an exact pi agent host: orca line runs agents in Orca terminals", () 
   }
 });
 
+test("only an exact pi agent host: rex line runs agents in Rex tabs", () => {
+  expect(parseSheet("bug-fix: opus\r\npi agent host: rex\r\n").rexHost).toBe(true);
+  for (const sheet of ["bug-fix: opus\n", "pi agent host: orca\n", "pi agent host: rex \n", "agent host: rex\n", "pi agent host: Rex\n"]) {
+    expect({ sheet, rex: parseSheet(sheet).rexHost }).toEqual({ sheet, rex: false });
+  }
+});
+
 test("an agent file loads as pstack:<name> with its body and model, and an effort is checked against models.json", () => {
   const root = mkdtempSync(join(tmpdir(), "pstack-agents-"));
   try {

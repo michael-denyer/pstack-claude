@@ -12,6 +12,7 @@ interface WorkflowRun {
   readonly conclusion: string | null;
   readonly createdAt: string;
   readonly name: string;
+  readonly path: string;
   readonly link: string;
 }
 
@@ -76,6 +77,7 @@ function parseWorkflowRun(run: Record<string, unknown>): WorkflowRun {
     conclusion,
     createdAt,
     name: workflowDisplayName(run),
+    path: typeof run.path === "string" ? run.path : "",
     link:
       typeof run.html_url === "string"
         ? run.html_url
@@ -159,6 +161,19 @@ export function replacedRunIds(
           )
       )
       .map((run) => run.id)
+  );
+}
+
+// The suites on `head` of an agent's workflow, such as Copilot's code review,
+// which gh pr checks leaves out. A run with no path is not an agent's.
+export function agentSuiteIds(
+  pages: unknown,
+  head: string
+): ReadonlySet<number> {
+  return new Set(
+    runsOnHead(pages, head)
+      .filter((run) => run.path.startsWith("dynamic/agents/"))
+      .map((run) => run.checkSuiteId)
   );
 }
 

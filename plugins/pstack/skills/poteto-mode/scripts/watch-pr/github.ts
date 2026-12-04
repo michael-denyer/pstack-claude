@@ -7,6 +7,7 @@ import {
 } from "./check-suites.ts";
 import { baseRefTargetOid, text } from "./landing.ts";
 import {
+  agentSuiteIds,
   mergeWorkflowRunChecks,
   resolveWorkflowRunChecks,
 } from "./workflow-runs.ts";
@@ -784,9 +785,22 @@ export class GhGitHubReader implements T.GitHubReader {
       );
       if (check !== null) betweenJobs.push({ suiteId: suite.id, check });
     }
-    const parsed = { ...read, entries: [...read.entries, ...betweenJobs] };
+    // gh does not list Copilot's code review, whose job starts queued.
+    let workflowPages =
+      betweenJobs.length > 0
+        ? await this.workflowRunPages(context, head)
+        : null;
+    const agents: ReadonlySet<number | null> =
+      workflowPages === null ? new Set() : agentSuiteIds(workflowPages, head);
+    const parsed = {
+      ...read,
+      entries: [
+        ...read.entries,
+        ...betweenJobs.filter((entry) => !agents.has(entry.suiteId)),
+      ],
+    };
     if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
-    const workflowPages = await this.workflowRunPages(context, head);
+    workflowPages ??= await this.workflowRunPages(context, head);
     return mergeWorkflowRunChecks(
       parsed,
       resolveWorkflowRunChecks(workflowPages, parsed, head)

@@ -465,11 +465,61 @@ describe("a workflow run between two of its jobs", () => {
     ).toBeNull();
   });
 
-  // gh does not list Copilot's code review, whose suite holds one run.
-  it("reads no check from a suite with no finished run", () => {
+  // gh does not list Copilot's code review, a suite of one run. Once that run
+  // has started, status cannot tell it from a workflow's single first job, so
+  // a suite whose runs have all started and none finished is left out.
+  it("reads no check from a suite whose only run is already in progress", () => {
     expect(
       betweenJobsCheck(running, runPages(started("in_progress", 1)), now)
     ).toBeNull();
+  });
+
+  // #649: a new run's first job can be created between the two reads. The
+  // suite then has queued runs and no finished run. A queued run that started
+  // before the window is not that race.
+  it("keeps a suite pending when its only runs are queued inside the window", () => {
+    for (const status of ["queued", "in_progress"])
+      expect(
+        betweenJobsCheck(
+          { id: 9333, status },
+          runPages(started("queued", 1)),
+          now
+        )
+      ).toMatchObject({
+        kind: "pending",
+        reportedState: status.toUpperCase(),
+      });
+    expect(
+      betweenJobsCheck(
+        running,
+        runPages(started("queued", BETWEEN_JOBS_MS / 1000)),
+        now
+      )
+    ).toMatchObject({ kind: "pending" });
+    expect(
+      betweenJobsCheck(
+        running,
+        runPages(started("queued", BETWEEN_JOBS_MS / 1000 + 1)),
+        now
+      )
+    ).toBeNull();
+  });
+
+  // The same race when a runner has already picked up one job of a first
+  // stage, or when the first job waits on an environment or a concurrency
+  // group. Only Actions sets waiting, pending and requested.
+  it("keeps a suite pending while some run has not started and none finished", () => {
+    for (const runs of [
+      [started("in_progress", 2), started("queued", 1)],
+      [started("queued", 1), started("in_progress", 2)],
+    ])
+      expect(betweenJobsCheck(running, runPages(...runs), now)).toMatchObject({
+        kind: "pending",
+      });
+    for (const status of ["waiting", "pending", "requested"])
+      expect(
+        betweenJobsCheck(running, runPages(started(status, 1)), now)
+      ).toMatchObject({ kind: "pending" });
   });
 
   it("fails closed on a check run it cannot date", () => {
@@ -489,8 +539,13 @@ describe("a workflow run between two of its jobs", () => {
   // The stand-in from #634: gh lists a passed job from finished run 332 and a
   // passed job from run 333, whose suite is still going. Each key of
   // suiteRuns adds an in_progress suite with runs, whose check-runs read
-  // returns those pages, or fails when they are null.
-  const readHead = (suiteRuns: Record<number, unknown>) => {
+  // returns those pages, or fails when they are null. The head's workflow
+  // runs list one run per key of paths, at that workflow path, so a suite
+  // missing from paths has no workflow run.
+  const readHead = (
+    suiteRuns: Record<number, unknown>,
+    paths: Record<number, string> = {}
+  ) => {
     const directory = mkdtempSync(join(tmpdir(), "watch-pr-between-jobs-"));
     try {
       const head = "a66c327af02be3cd643c1f0a163ee00967fbc6c0";
@@ -533,9 +588,24 @@ describe("a workflow run between two of its jobs", () => {
         reply(`runs-${id}.json`, suiteRuns[id]);
         return `  *check-suites/${id}/check-runs*) cat '${directory}/runs-${id}.json' ;;`;
       });
+      const workflowRuns = Object.entries(paths).map(([id, path]) => ({
+        id: Number(id) + 1000,
+        workflow_id: Number(id) + 2000,
+        check_suite_id: Number(id),
+        event: path.startsWith("dynamic/") ? "dynamic" : "pull_request",
+        head_sha: head,
+        status: "in_progress",
+        conclusion: null,
+        created_at: ago(5),
+        name: path,
+        path,
+      }));
+      reply("workflow-runs.json", [
+        { total_count: workflowRuns.length, workflow_runs: workflowRuns },
+      ]);
       writeFileSync(
         join(directory, "gh"),
-        `#!/bin/sh\ncase "$*" in\n  "pr checks"*) cat '${directory}/checks.json' ;;\n${cases.join("\n")}\n  *commits/${head}/check-suites*) cat '${directory}/suites.json' ;;\n  *) echo "unexpected gh $*" >&2; exit 2 ;;\nesac\n`,
+        `#!/bin/sh\ncase "$*" in\n  "pr checks"*) cat '${directory}/checks.json' ;;\n${cases.join("\n")}\n  *commits/${head}/check-suites*) cat '${directory}/suites.json' ;;\n  *actions/runs*head_sha=${head}*) cat '${directory}/workflow-runs.json' ;;\n  *) echo "unexpected gh $*" >&2; exit 2 ;;\nesac\n`,
         { mode: 0o755 }
       );
       const program = `import { GhGitHubReader } from ${JSON.stringify(import.meta.dir + "/github.ts")};
@@ -574,6 +644,39 @@ describe("a workflow run between two of its jobs", () => {
     expect(readHead({ 9333: runPages(done(5), started("queued", 1)) })).toEqual(
       pending
     );
+  });
+
+  it("keeps the head pending through the real reader when a new run's first job is queued", () => {
+    expect(readHead({ 9333: runPages(started("queued", 1)) })).toEqual(pending);
+    expect(
+      readHead(
+        { 9333: runPages(started("queued", 1)) },
+        { 9333: ".github/workflows/ci.yml" }
+      )
+    ).toEqual(pending);
+  });
+
+  // Copilot's code review is an Actions job that gh does not list. It is
+  // created queued and started 4 to 6 s later on 8 grafana/grafana reviews
+  // (2026-12-04). Its workflow path names it, as in cloud-reader.ts, which
+  // keeps other dynamic workflows such as CodeQL default setup.
+  it("reads the head clean through the real reader while Copilot's review is queued", () => {
+    const copilot = "dynamic/agents/copilot-pull-request-reviewer";
+    expect(
+      readHead({ 9333: runPages(started("queued", 1)) }, { 9333: copilot })
+    ).toEqual(passed);
+    expect(
+      readHead(
+        { 9333: runPages(started("queued", 1)) },
+        { 9333: "dynamic/github-code-scanning/codeql" }
+      )
+    ).toEqual(pending);
+    expect(
+      readHead(
+        { 9333: runPages(started("queued", 1)), 9334: runPages(done(5)) },
+        { 9333: copilot, 9334: ".github/workflows/ci.yml" }
+      )
+    ).toEqual(pending);
   });
 
   it("reads the head clean through the real reader once the suite is stuck", () => {

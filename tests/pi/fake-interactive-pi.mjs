@@ -16,7 +16,7 @@ const append = (entry) => appendFileSync(session, `${JSON.stringify(entry)}\n`);
 const write = (role, text, extra, id) => append({ type: "message", id, message: { role, content: [{ type: "text", text }], ...extra } });
 
 const files = readdirSync(flag("--session-dir")).filter((name) => !name.endsWith(".jsonl"));
-log({ argv, prompt, files, cwd: process.cwd(), env: { PSTACK_PROBE: process.env.PSTACK_PROBE, ORCA_PANE_KEY: process.env.ORCA_PANE_KEY, ORCA_PI_STATUS_OWNED: process.env.ORCA_PI_STATUS_OWNED } });
+log({ argv, prompt, files, cwd: process.cwd(), env: { PSTACK_PROBE: process.env.PSTACK_PROBE, ORCA_PANE_KEY: process.env.ORCA_PANE_KEY, ORCA_PI_STATUS_OWNED: process.env.ORCA_PI_STATUS_OWNED }, rexBlock: process.env.REX_BLOCK });
 if (script.exit !== undefined) {
   if (script.stderr) process.stderr.write(script.stderr);
   process.exit(script.exit);
@@ -38,6 +38,11 @@ if (script.hang) {
   const steer = JSON.parse(typed()[unsubmitted]);
   write("user", steer);
   write("assistant", `steered: ${steer}`, { stopReason: "stop" });
+} else if (script.steers) {
+  while (typed().length < unsubmitted + script.steers) await sleep(20);
+  const steers = typed().slice(unsubmitted).map((line) => JSON.parse(line));
+  for (const steer of steers) write("user", steer);
+  write("assistant", `steered: ${steers.join(" | ")}`, { stopReason: "stop" });
 } else if (script.retry) {
   const shorterThanAPoll = script.pollMs - 50;
   for (let attempt = 1; attempt <= 5; attempt++) {

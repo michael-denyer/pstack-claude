@@ -37,38 +37,45 @@ export interface ParsedSuiteRead {
 // Between two jobs of a workflow run, gh can list only passed jobs while the
 // run's suite is unfinished. The next job was created at most 11 s after the
 // job it waited on finished, over 158 such jobs on grafana, n8n and pytorch
-// (2026-12-04). GitHub can also leave a suite unfinished long after its last
-// run: on 8 such suites the newest run had finished 6 to 116 days before.
+// (2026-12-04), often before the suite's check runs were read. GitHub can also
+// leave a suite unfinished long after its last run: on 8 such suites the
+// newest run had finished 6 to 116 days before.
 export const BETWEEN_JOBS_MS = 120_000;
 
-// A suite whose runs have all finished, the newest within BETWEEN_JOBS_MS, is
-// between two jobs and still pending. A run still going is one gh did not
-// list, such as Copilot's code review, and the reported checks decide.
+// A suite with a finished run is between two jobs, and still pending, while
+// its newest finish or the start of a run still going falls within
+// BETWEEN_JOBS_MS. A queued run gets started_at when it is created. A suite
+// with no finished run, such as Copilot's code review, which gh does not
+// list, is left to the reported checks. now is the local clock against
+// GitHub's timestamps: a clock fast by more than BETWEEN_JOBS_MS reads every
+// such suite clean, and a slow one holds a stuck suite pending that much longer.
 export function betweenJobsCheck(
   suite: RunningActionsSuite,
   pages: unknown,
   now: number
 ): SuiteCheck | null {
   if (!Array.isArray(pages)) missing("check run pages", pages);
+  let finished = false;
   let newest = -Infinity;
   for (const page of pages) {
     if (!isRecord(page) || !Array.isArray(page.check_runs))
       missing("check_runs", page);
     for (const run of page.check_runs) {
       if (!isRecord(run)) missing("check run", run);
-      if (text(run.status, "check run.status").toLowerCase() !== "completed")
-        return null;
-      const completedAt = text(
-        run.completed_at,
-        "check run.completed_at of a completed run"
+      const done =
+        text(run.status, "check run.status").toLowerCase() === "completed";
+      finished ||= done;
+      const field = done ? "completed_at" : "started_at";
+      const at = text(
+        run[field],
+        `check run.${field} of ${done ? "a completed" : "an unfinished"} run`
       );
-      const time = Date.parse(completedAt);
-      if (!Number.isFinite(time))
-        missing("check run.completed_at", completedAt);
+      const time = Date.parse(at);
+      if (!Number.isFinite(time)) missing(`check run.${field}`, at);
       newest = Math.max(newest, time);
     }
   }
-  if (now - newest > BETWEEN_JOBS_MS) return null;
+  if (!finished || now - newest > BETWEEN_JOBS_MS) return null;
   return {
     kind: "pending",
     source: "check-suites",

@@ -96,7 +96,7 @@ if (scenario === 'graphql-rate-limited' && args[0] === 'api' && args[1] === 'gra
 } else if (scenario === 'reported-startup-pending' && args.some(a => a.endsWith('/check-suites/31/check-runs?filter=latest&per_page=100'))) {
   value = [{ total_count: 2, check_runs: [
     { status: 'completed', conclusion: 'success', completed_at: '2026-11-19T10:02:00Z' },
-    { status: 'in_progress', conclusion: null, completed_at: null },
+    { status: 'in_progress', conclusion: null, started_at: '2026-11-19T10:02:05Z', completed_at: null },
   ] }];
 } else if (args.some(a => a.includes('/actions/runs?head_sha=head'))) {
   if (!['startup-current', 'no-ci-startup-current', 'no-ci-startup-superseded', 'no-ci-startup-pending', 'no-ci-startup-racing', 'no-ci-startup-neutral', 'reported-startup-pending'].includes(scenario))

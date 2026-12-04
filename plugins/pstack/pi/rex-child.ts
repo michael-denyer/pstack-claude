@@ -101,17 +101,9 @@ export class RexChild {
       // Counted before the send, so the run cannot settle while the message is on its way.
       this.steers++;
       // One message at a time: pi's editor joins two pastes made before an Enter into one message.
-      const previous = this.sending;
-      let sent!: () => void;
-      this.sending = new Promise((resolve) => {
-        sent = resolve;
-      });
-      try {
-        await previous;
-        return await this.send(message);
-      } finally {
-        sent();
-      }
+      const result = this.sending.then(() => this.send(message));
+      this.sending = result.then(() => undefined, () => undefined);
+      return result;
     }
     return { response: undefined, taken: false };
   }

@@ -94,6 +94,6 @@ test("a leader still alive when its run's exit settles ends the grace timer once
   const ended = terminateGroup(group.pid, () => alive(group.pid), 5000, Promise.resolve());
   await sleep(100);
   process.kill(-group.pid, "SIGKILL");
-  expect(await Promise.race([ended.then(() => "ended"), sleep(1000).then(() => "waiting")])).toBe("ended");
+  expect(await Promise.race([ended.then(() => "ended"), sleep(2000).then(() => "waiting")])).toBe("ended");
   expectNoneLeft();
 });

@@ -39,8 +39,9 @@ function nonNegativeInteger(value: unknown): number | null {
     : null;
 }
 
-// Suites with runs have already been removed beside reported checks. With a
-// null rollup, even a suite with runs can be the only visible evidence of CI.
+// Beside reported checks, only an unfinished Actions suite with runs is left
+// among the suites with runs. With a null rollup, even a suite with runs can be
+// the only visible evidence of CI.
 // "uncounted" marks an unfinished suite with no runs from an app that may
 // never run, which the caller lists rather than waits on.
 export function classifySuite(
@@ -134,8 +135,15 @@ export function parseSuiteRead(
             value.latest_check_runs_count
           );
         // Reported checks already cover these runs, including superseded ones,
-        // but workflow-run correlation still needs their suite IDs.
-        if (runs > 0) {
+        // but workflow-run correlation still needs their suite IDs. gh lists
+        // only the jobs a workflow run has started, so between two of its jobs
+        // an unfinished Actions suite is the one sign the run is still going.
+        const running =
+          isActions &&
+          runs > 0 &&
+          text(value.status, "check suite.status").toLowerCase() !==
+            "completed";
+        if (runs > 0 && !running) {
           if (isActions && suiteId !== null)
             actionsSuites.set(suiteId, {
               id: suiteId,

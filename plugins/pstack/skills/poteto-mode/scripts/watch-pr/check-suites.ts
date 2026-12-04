@@ -20,11 +20,64 @@ export interface SuiteCheckEntry {
   readonly check: SuiteCheck;
 }
 
+export interface RunningActionsSuite {
+  readonly id: number;
+  readonly status: string;
+}
+
 export interface ParsedSuiteRead {
   readonly entries: readonly SuiteCheckEntry[];
   readonly queuedWithoutRuns: readonly SuiteApp[];
   readonly actionsSuites: ReadonlyMap<number, ActionsSuiteEvidence>;
   readonly startupFailureSuites: readonly StartupFailureSuite[];
+  /** Unfinished Actions suites with runs beside reported checks. */
+  readonly runningActionsSuites: readonly RunningActionsSuite[];
+}
+
+// Between two jobs of a workflow run, gh can list only passed jobs while the
+// run's suite is unfinished. The next job was created at most 11 s after the
+// job it waited on finished, over 158 such jobs on grafana, n8n and pytorch
+// (2026-12-04). GitHub can also leave a suite unfinished long after its last
+// run: on 8 such suites the newest run had finished 6 to 116 days before.
+export const BETWEEN_JOBS_MS = 120_000;
+
+// A suite whose runs have all finished, the newest within BETWEEN_JOBS_MS, is
+// between two jobs and still pending. A run still going is one gh did not
+// list, such as Copilot's code review, and the reported checks decide.
+export function betweenJobsCheck(
+  suite: RunningActionsSuite,
+  pages: unknown,
+  now: number
+): SuiteCheck | null {
+  if (!Array.isArray(pages)) missing("check run pages", pages);
+  let newest = -Infinity;
+  for (const page of pages) {
+    if (!isRecord(page) || !Array.isArray(page.check_runs))
+      missing("check_runs", page);
+    for (const run of page.check_runs) {
+      if (!isRecord(run)) missing("check run", run);
+      if (text(run.status, "check run.status").toLowerCase() !== "completed")
+        return null;
+      const completedAt = text(
+        run.completed_at,
+        "check run.completed_at of a completed run"
+      );
+      const time = Date.parse(completedAt);
+      if (!Number.isFinite(time))
+        missing("check run.completed_at", completedAt);
+      newest = Math.max(newest, time);
+    }
+  }
+  if (now - newest > BETWEEN_JOBS_MS) return null;
+  return {
+    kind: "pending",
+    source: "check-suites",
+    name: "GitHub Actions check suite",
+    reportedState: suite.status.toUpperCase(),
+    description: "has not finished",
+    link: "",
+    workflow: "",
+  };
 }
 
 function positiveInteger(value: unknown): number | null {
@@ -39,9 +92,8 @@ function nonNegativeInteger(value: unknown): number | null {
     : null;
 }
 
-// Beside reported checks, only an unfinished Actions suite with runs is left
-// among the suites with runs. With a null rollup, even a suite with runs can be
-// the only visible evidence of CI.
+// Suites with runs have already been removed beside reported checks. With a
+// null rollup, even a suite with runs can be the only visible evidence of CI.
 // "uncounted" marks an unfinished suite with no runs from an app that may
 // never run, which the caller lists rather than waits on.
 export function classifySuite(
@@ -106,6 +158,7 @@ export function parseSuiteRead(
   const queuedWithoutRuns: SuiteApp[] = [];
   const actionsSuites = new Map<number, ActionsSuiteEvidence>();
   const startupFailureSuites: StartupFailureSuite[] = [];
+  const runningActionsSuites: RunningActionsSuite[] = [];
   for (const page of pages) {
     if (!isRecord(page)) missing("check_suites", page);
     if (!("check_suites" in page)) missing("check_suites");
@@ -135,15 +188,8 @@ export function parseSuiteRead(
             value.latest_check_runs_count
           );
         // Reported checks already cover these runs, including superseded ones,
-        // but workflow-run correlation still needs their suite IDs. gh lists
-        // only the jobs a workflow run has started, so between two of its jobs
-        // an unfinished Actions suite is the one sign the run is still going.
-        const running =
-          isActions &&
-          runs > 0 &&
-          text(value.status, "check suite.status").toLowerCase() !==
-            "completed";
-        if (runs > 0 && !running) {
+        // but workflow-run correlation still needs their suite IDs.
+        if (runs > 0) {
           if (isActions && suiteId !== null)
             actionsSuites.set(suiteId, {
               id: suiteId,
@@ -152,6 +198,16 @@ export function parseSuiteRead(
                 typeof value.conclusion === "string"
                   ? value.conclusion.toLowerCase()
                   : null,
+            });
+          if (
+            isActions &&
+            suiteId !== null &&
+            typeof value.status === "string" &&
+            value.status.toLowerCase() !== "completed"
+          )
+            runningActionsSuites.push({
+              id: suiteId,
+              status: value.status.toLowerCase(),
             });
           continue;
         }
@@ -191,7 +247,13 @@ export function parseSuiteRead(
       else if (check !== null) entries.push({ suiteId, check });
     }
   }
-  return { entries, queuedWithoutRuns, actionsSuites, startupFailureSuites };
+  return {
+    entries,
+    queuedWithoutRuns,
+    actionsSuites,
+    startupFailureSuites,
+    runningActionsSuites,
+  };
 }
 
 export function unsettledSuiteChecks(

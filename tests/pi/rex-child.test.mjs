@@ -94,7 +94,8 @@ describe("RexChild", () => {
   }, 15_000);
 
   test("two steers sent at once reach pi as two messages, and the run settles on both", async () => {
-    const run = launch("start", { script: { steers: 2 } });
+    // Enter lags its paste, so unordered steers would paste twice before either Enter.
+    const run = launch("start", { script: { steers: 2, delay: { "send-key -b": 500 } } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 1);
     const taken = { response: { success: true }, taken: true };
     expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([taken, taken]);

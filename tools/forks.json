@@ -230,7 +230,7 @@
     },
     "plugins/pstack/skills/show-me-your-work/SKILL.md": {
       "kind": "policy",
-      "why": "Documents that log.sh also neutralizes a cell opening with a double quote.",
+      "why": "Documents that log.sh also neutralizes a cell opening with a double quote, and adds three lines from a six-week run (#568): call log.sh directly or through a shell function because zsh does not word-split a command held in a variable, keep what a later step or a rerun needs out of session scratch and make a second slip against the run's own rule a built guard, and run the trail audit over the rows since the last one and the cross-model review at each landing a run goes on past instead of handing back, with `reviewed by` naming the model that read the trail.",
       "since": "0.9.41",
       "upstream": "not-proposed"
     },

@@ -243,6 +243,31 @@ const rules = [
     file: "figure-it-out/SKILL.md",
     phrase: "ask once for the class rule and a control that proves membership",
   },
+  {
+    source: "#568 item 4 log.sh is not called through a command string in a variable",
+    file: "show-me-your-work/SKILL.md",
+    phrase: "fails in zsh, which does not word-split an unquoted variable.",
+  },
+  {
+    source: "#568 item 2 what a rerun needs leaves session scratch",
+    file: "show-me-your-work/SKILL.md",
+    phrase: "in a committed or out-of-session location, not session scratch.",
+  },
+  {
+    source: "#568 item 2 a second slip becomes a built guard",
+    file: "show-me-your-work/SKILL.md",
+    phrase: "makes the next row a built guard, not a promise.",
+  },
+  {
+    source: "#568 item 1 a run that goes on past a landing reviews its trail there",
+    file: "show-me-your-work/SKILL.md",
+    phrase: "A run that goes on past a landing instead of handing back runs the audit above and this review at that landing.",
+  },
+  {
+    source: "#568 item 1 reviewed by names the trail's reader",
+    file: "show-me-your-work/SKILL.md",
+    phrase: "The `reviewed by` line names the model that read the trail, not a unit's code reviewer.",
+  },
 ];
 
 describe("port-local skill rules", () => {

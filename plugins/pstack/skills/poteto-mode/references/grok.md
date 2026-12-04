@@ -19,7 +19,7 @@ Grok Build loads the pstack plugin's skills. It does not translate Claude Code t
 | Tasks (`TaskCreate` / `TaskUpdate` / `TodoWrite`) | `todo_write` |
 | Questions (`AskUserQuestion`) | `ask_user_question` |
 | MCP (`mcp__<server>__<tool>`) | `search_tool`, then `use_tool` |
-| Wake-up (`ScheduleWakeup`) | For user-authorized recurring work, `scheduler_create` schedules a background subagent while the session is open; `scheduler_list` and `scheduler_delete` inspect or remove it. It is not a one-shot wake-up. |
+| Wake-up (`ScheduleWakeup`) | For user-authorized recurring work, `scheduler_create` schedules a background subagent while the session is open; `scheduler_list` and `scheduler_delete` inspect or remove it. It is not a one-shot wake-up. Nothing here shows that the subagent's run returns to this session after the turn ends, so count the session as unable to wake itself. |
 | Claude transcript search | Grok stores sessions under `${GROK_HOME:-~/.grok}/sessions`; inspect the relevant session there rather than Claude's projects directory |
 
 Grok does not inject the Claude SessionStart hook output. The Grok-only routing skill asks the model to read poteto-mode through its description; this is a model-followed hint, not guaranteed injection. The pstack `session hook: off` setting does not suppress it. Disable the plugin to remove the hint and its other skills.

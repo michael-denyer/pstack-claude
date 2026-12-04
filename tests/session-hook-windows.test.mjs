@@ -533,6 +533,13 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Muse Session
     });
   }
 
+  for (const { name, sheet, roles } of roleCases) {
+    test(`with PSTACK_SESSION_HOOK off, adds ${roles.length ? roles.join(", ") : "no role lines"} without the mandate for a sheet with ${name}`, () => {
+      const out = roles.length ? `${museSheetNote}${roles.join("\n")}\n` : "";
+      expect(runMuseHook({ sheet, sessionHook: "off" })).toEqual({ status: 0, out, err: "" });
+    });
+  }
+
   test("XDG_CONFIG_HOME moves the sheet, and USERPROFILE is the fallback", () => {
     expect(runMuseHook({ sheet: "session hook: off\n", xdg: true })).toEqual({ status: 0, out: "", err: "" });
     expect(runMuseHook({ sheet: "session hook: off\n" })).toEqual({ status: 0, out: "", err: "" });
@@ -591,7 +598,7 @@ const roleLines = (set = {}) =>
   models.roles.map(({ role, models: tier }) => `${role}: ${role in set ? set[role] : tier === "panel" ? PANEL : "claude-sonnet-5"}`);
 const fullSheet = (lines) => ["# pstack model overrides", "", ...lines, "session hook: on", ""].join("\n");
 
-function runCopilotHook(event, { sheet, input = "" } = {}) {
+function runCopilotHook(event, { sheet, input = "", sessionHook } = {}) {
   const fixture = mkdtempSync(join(tmpdir(), "pstack windows copilot hook "));
   try {
     const plugin = join(fixture, "plugin with spaces");
@@ -603,6 +610,7 @@ function runCopilotHook(event, { sheet, input = "" } = {}) {
       writeSheet(join(profile, ".copilot", "pstack-models.md"), sheet);
     }
     const env = { ...windowsHookEnv(fixture, profile), COPILOT_PLUGIN_ROOT: plugin };
+    if (sessionHook !== undefined) env.PSTACK_SESSION_HOOK = sessionHook;
     const command = copilotHooks[event][0].hooks[0].powershell;
     const result = spawnSync("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")], {
       env,
@@ -616,8 +624,8 @@ function runCopilotHook(event, { sheet, input = "" } = {}) {
   }
 }
 
-function copilotSessionContext(sheet) {
-  const r = runCopilotHook("SessionStart", { sheet });
+function copilotSessionContext(sheet, sessionHook) {
+  const r = runCopilotHook("SessionStart", { sheet, sessionHook });
   expect({ status: r.status, err: r.err }).toEqual({ status: 0, err: "" });
   const { additionalContext, ...rest } = JSON.parse(r.out);
   expect(rest).toEqual({});
@@ -651,6 +659,19 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Copilot Sess
     });
   }
 
+  test("with the session hook off, a valid sheet injects its role lines alone", () => {
+    const lines = [...roleLines(), "default effort: high"];
+    const want = `${asText(copilotRead("session-start-copilot-sheet.md"))}\n\n${lines.join("\n")}\n`;
+    expect(copilotSessionContext(fullSheet([...lines, "session hook: off"]))).toBe(want);
+    expect(copilotSessionContext(fullSheet(lines), "off")).toBe(want);
+  });
+
+  test("with the session hook off, an invalid sheet or no sheet injects nothing", () => {
+    const invalid = fullSheet([...roleLines({ "bug-fix": "" }), "session hook: off"]);
+    expect(runCopilotHook("SessionStart", { sheet: invalid })).toEqual({ status: 0, out: "", err: "" });
+    expect(runCopilotHook("SessionStart", { sessionHook: "off" })).toEqual({ status: 0, out: "", err: "" });
+  });
+
   test("panel vendors: any accepts a one-vendor panel", () => {
     const lines = [...roleLines({ "arena runners": "claude-opus-5, claude-sonnet-5" }), "panel vendors: any"];
     expect(copilotSessionContext(fullSheet(lines))).not.toContain("sheet invalid");
@@ -668,20 +689,23 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Copilot PreT
 // row's entry asserts what its hook prints for a sheet that turns injection
 // off or leaves it on. The Muse context grows by the sheet's usable role
 // lines, and the cases name too few roles to be a valid Copilot sheet, so
-// each injecting Copilot case gets setup's note.
+// each injecting Copilot case gets setup's note and each off one prints nothing.
 const sheetChecks = {
   Codex: (sheet, off) => expect(runHook({ sheet })).toEqual({ status: 0, out: off ? "" : mandate, err: "" }),
   "GitHub Copilot": (sheet, off) => {
     if (off) expect(runCopilotHook("SessionStart", { sheet })).toEqual({ status: 0, out: "", err: "" });
     else expect(copilotSessionContext(sheet)).toEndWith(`\n\n${setupBlock}\n${asText(mandate.slice(mandate.indexOf(close)))}\n`);
   },
+  // The cases' only usable Muse line is `bug-fix: configured-model`. Off drops
+  // the mandate and keeps that line.
   Muse: (sheet, off) => {
     const result = runMuseHook({ sheet });
-    expect({ status: result.status, injected: result.out.startsWith(museMandate), err: result.err }).toEqual({
-      status: 0,
-      injected: !off,
-      err: "",
-    });
+    if (off) {
+      const saved = typeof sheet === "string" && /^bug-fix: configured-model\r?$/m.test(sheet) ? `${museSheetNote}bug-fix: configured-model\n` : "";
+      expect(result).toEqual({ status: 0, out: saved, err: "" });
+    } else {
+      expect({ status: result.status, injected: result.out.startsWith(museMandate), err: result.err }).toEqual({ status: 0, injected: true, err: "" });
+    }
   },
   // The sheet cases' only role lines, `bug-fix: configured-model` and one
   // holding a NUL, are no Antigravity tier, so the hook names bug-fix as

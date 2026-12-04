@@ -4,9 +4,9 @@
 // Windows PowerShell 5.1's `>` writes. A leading byte-order mark is dropped,
 // lines end at LF, and one CR before the LF is dropped; any other CR is part of
 // the line, and so is a NUL. Only a line that is then exactly
-// `session hook: off` disables injection. A sheet that cannot be read as a
+// `session hook: off` turns the hook off. A sheet that cannot be read as a
 // file, or that starts with the UTF-16 LE byte-order mark but is not valid
-// UTF-16 LE, leaves injection on, as a missing sheet does.
+// UTF-16 LE, leaves the hook on, as a missing sheet does.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 
 import { sheetReadersIn } from "../tools/runtimes.mjs";
@@ -69,7 +69,7 @@ export function sheetCasesFor(runtime, file, tests) {
 // comma-separated entry is a model ID (`[a-z0-9][a-z0-9.-]*`), `auto`, or
 // `inherit-parent`, each with an optional known `@effort`. A usable default
 // effort follows, and roles print in models.json order. `roles` is what follows
-// the mandate and sheet note; an empty list means the mandate alone.
+// the mandate and sheet note; an empty list means the mandate alone, or nothing with the hook off.
 // PSTACK_SESSION_HOOK values as [label, value, turns the hook off]. Only the
 // exact bytes `off` count, so a zero-width or soft-hyphen variant injects in
 // PowerShell as it does in sh.

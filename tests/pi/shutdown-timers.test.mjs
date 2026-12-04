@@ -12,6 +12,7 @@ const setup = useWorld();
 const extensionDir = join(pluginRoot, "pi");
 const native = { setTimeout, setInterval, clearTimeout, clearInterval };
 const armed = new Map();
+let recorded = 0;
 
 // The frame that called the timer function: omo charges a timer to its creator.
 const creator = () =>
@@ -30,6 +31,7 @@ function recordTimers() {
         callback(...args);
       }, ...rest);
       armed.set(handle, at.trim());
+      recorded++;
       return handle;
     };
   const release = (clear) => (handle) => {
@@ -45,7 +47,14 @@ function recordTimers() {
 afterEach(() => {
   Object.assign(globalThis, native);
   armed.clear();
+  recorded = 0;
 });
+
+// A recorder that saw no extension timer at all would pass vacuously.
+function expectNoneLeft() {
+  expect(recorded).toBeGreaterThan(0);
+  expect([...armed.values()]).toEqual([]);
+}
 
 describe("session_shutdown leaves no timer armed", () => {
   test("after a foreground agent that exited on its own", async () => {
@@ -53,7 +62,7 @@ describe("session_shutdown leaves no timer armed", () => {
     recordTimers();
     await pi.call("agent", { description: "done", prompt: "x" }, ctx);
     await pi.emit("session_shutdown", { reason: "quit" }, ctx);
-    expect([...armed.values()]).toEqual([]);
+    expectNoneLeft();
   });
 
   test("after an agent it stopped has exited", async () => {
@@ -62,7 +71,7 @@ describe("session_shutdown leaves no timer armed", () => {
     await pi.call("agent", { description: "running", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");
     await pi.emit("session_shutdown", { reason: "quit" }, ctx);
-    expect([...armed.values()]).toEqual([]);
+    expectNoneLeft();
   });
 
   test("after a print run's settle", async () => {
@@ -70,6 +79,6 @@ describe("session_shutdown leaves no timer armed", () => {
     recordTimers();
     await pi.emit("agent_before_settle", { entries: [], continue: false, outcome: "completed" }, ctx);
     await pi.emit("session_shutdown", { reason: "quit" }, ctx);
-    expect([...armed.values()]).toEqual([]);
+    expectNoneLeft();
   });
 });

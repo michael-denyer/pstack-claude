@@ -1,0 +1,73 @@
+[
+  {
+    "name": "octocat-hello-world-34-no-checks",
+    "owner": "octocat",
+    "repo": "Hello-World",
+    "pr": 34,
+    "head": "466b43dba94438a264452fea015a95c0217fb74f",
+    "property": "no-checks-and-no-suites",
+    "expected": {
+      "status": { "exitCode": 0, "kind": "STATUS", "ci": "ci-unreported" },
+      "watch": { "exitCode": 0, "kind": "READY", "detail": null, "failed": [] }
+    },
+    "because": "The repository runs no CI: gh pr checks says no checks were reported, the head has no rollup and no check suite, and no commit on the pull request ever reported one. One read cannot tell that from a head whose checks have not registered yet, so a status-only pass reports ci-unreported. A watch sees the same head again 60 seconds later, which confirms there are no checks. GitHub reports MERGEABLE and CLEAN, no review is required and no thread is open, so the watch ends READY."
+  },
+  {
+    "name": "grafana-139602-cancelled-suites-beside-green",
+    "owner": "grafana",
+    "repo": "grafana",
+    "pr": 139602,
+    "head": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+    "property": "cancelled-suite-beside-green-checks",
+    "expected": {
+      "status": { "exitCode": 0, "kind": "STATUS", "ci": "ci-failing" },
+      "watch": {
+        "exitCode": 4,
+        "kind": "BLOCKER",
+        "detail": "failing-checks",
+        "failed": [
+          "STARTUP_FAILURE: Auto-milestone workflow",
+          "STARTUP_FAILURE: External PR Notify Trigger workflow",
+          "STARTUP_FAILURE: PR automation workflow"
+        ]
+      }
+    },
+    "because": "Every check gh pr checks lists passed or was skipped, and GitHub's rollup is SUCCESS. Two Actions suites concluded cancelled: Integration Tests and Build Go (matrix) were each cancelled and then succeeded in a later run on the same head, so the cancelled suites are replaced runs and must not be named as failures. Three other workflows (PR automation, Auto-milestone, External PR Notify Trigger) each have one run on the head, which concluded startup_failure with no check run and no later run. watch-pr counts a workflow that failed to start and was not run again as a failed check, because no check read shows it. So the verdict is a failing-checks blocker that names those three workflows and neither cancelled one."
+  },
+  {
+    "name": "grafana-139612-cancelled-check-beside-green",
+    "owner": "grafana",
+    "repo": "grafana",
+    "pr": 139612,
+    "head": "8c63a54b5334bc97775bbfcfe858424434ff2d1f",
+    "property": "cancelled-check-beside-green-checks",
+    "expected": {
+      "status": { "exitCode": 0, "kind": "STATUS", "ci": "ci-failing" },
+      "watch": {
+        "exitCode": 4,
+        "kind": "BLOCKER",
+        "detail": "failing-checks",
+        "failed": ["CANCELLED: Build ${{ matrix.target }} frontend"]
+      }
+    },
+    "because": "gh pr checks lists one cancelled check among the passing and skipped ones: a Bundle size job cancelled before its matrix expanded, so its name matches no later check and gh keeps it. This answer was recorded before the recorder kept each check's link, so the check names no run. watch-pr drops a cancelled check only when its link names a run that a later run of the same workflow and event on the head replaced, so here the check stays failed and the verdict is a failing-checks blocker that names it. The read stops there and never reaches the suites, where five workflows that failed to start would block as well. On 2026-12-03 the live answer carried the link to run 47100668579, which run 47139247402 of the same workflow and event replaced with a success, so a live read drops the check and goes on to the suites. The PR has since merged, so this fixture can't be refreshed to show that."
+  },
+  {
+    "name": "grafana-139606-approval-gated",
+    "owner": "grafana",
+    "repo": "grafana",
+    "pr": 139606,
+    "head": "6750dab797744e09f02ff1563e647fd7474b3c1f",
+    "property": "approval-gated-suites-beside-pending-checks",
+    "expected": {
+      "status": { "exitCode": 0, "kind": "STATUS", "ci": "ci-pending" },
+      "watch": {
+        "exitCode": 5,
+        "kind": "TIMEOUT",
+        "detail": "pending-checks",
+        "failed": []
+      }
+    },
+    "because": "gh pr checks lists two pending commit statuses from policy-bot beside four passes, and no failure. watch-pr reads a head's suites only when no listed check failed or is pending, so it reports ci-pending and waits; the review-required gate is deferred while checks are pending. Nothing on a recorded head changes, so the watch polls until its deadline and ends TIMEOUT, waiting on pending checks. Open question, pinned here and not decided: 35 Actions suites on this head concluded action_required with no check run, which means a maintainer must approve the workflows. When no check is pending watch-pr reports that gate as a blocker at once, and here the pending statuses keep it from being read."
+  }
+]

@@ -1,0 +1,921 @@
+{
+  "pr": "grafana/grafana#139602",
+  "head": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+  "recorded": "2026-12-03",
+  "evidence": {
+    "pullRequest": {"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewDecision":null},
+    "headRollup": "SUCCESS",
+    "unresolvedThreads": 0,
+    "checks": {"pass":106,"skipping":43},
+    "checksNotPassing": [],
+    "suites": {
+      "claude queued, no check runs": 1,
+      "cursor success, with check runs": 1,
+      "github-actions cancelled, with check runs": 2,
+      "github-actions skipped, with check runs": 6,
+      "github-actions startup_failure, no check runs": 3,
+      "github-actions success, with check runs": 21,
+      "github-advanced-security success, with check runs": 1,
+      "grafana-assistant queued, no check runs": 1,
+      "grafana-assistant-mcp-dev queued, no check runs": 1,
+      "grafana-assistant-ops queued, no check runs": 1,
+      "meticulous queued, no check runs": 1,
+      "qa-wolf queued, no check runs": 1,
+      "renovate-sh-app queued, no check runs": 1,
+      "semgrep-code-grafana success, with check runs": 1,
+      "socket-security success, with check runs": 1
+    },
+    "workflowsWithACancelledOrStartupFailedRun": [
+      "Auto-milestone (pull_request_target): startup_failure",
+      "Build Go (matrix) (pull_request): cancelled, then success",
+      "External PR Notify Trigger (pull_request_target): startup_failure",
+      "Integration Tests (pull_request): cancelled, then success",
+      "PR automation (pull_request_target): startup_failure"
+    ]
+  },
+  "calls": {
+    "graphql PullRequestFacts owner=grafana repo=grafana pr=139602": {
+      "code": 0,
+      "json": {
+        "data": {
+          "repository": {
+            "pullRequest": {
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN",
+              "reviewDecision": null,
+              "headRefOid": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "headRefName": "feat/pr-commands-workflow-run",
+              "baseRefName": "feat/resolve-workflow-run-pr",
+              "baseRef": {"target":{"oid":"234ae3706a370523502e37bdbba6c47455c44ce0"}},
+              "state": "OPEN",
+              "mergedAt": null,
+              "isDraft": false
+            }
+          }
+        }
+      }
+    },
+    "graphql ReviewThreads owner=grafana repo=grafana pr=139602": {
+      "code": 0,
+      "json": {
+        "data": {
+          "repository": {
+            "pullRequest": {
+              "reviewThreads": {
+                "pageInfo": {"hasNextPage":false,"endCursor":"Y3Vyc29yOnYyOpK0MjAyNi0xMi0wM1QxMDozMjowN1rOvxlf0Q=="},
+                "nodes": [
+                  {
+                    "id": "PRRT_kwDOAOaWjc6_GV_R",
+                    "isResolved": true,
+                    "comments": {"nodes":[{"body":"","createdAt":"2026-12-03T10:32:07Z","path":".github/workflows/pr-commands.yml","line":50,"author":{"login":"someone"}}]}
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "pr checks 139602 --repo grafana/grafana --json name,state,description,link,workflow,bucket": {
+      "code": 0,
+      "json": [
+        {"name":"Push PR Docker image","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"Run Meticulous tests","state":"SKIPPED","bucket":"skipping","workflow":"PR build Docker image"},
+        {"name":"build / variants (targz) / ubuntu-slim","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"build / variants (targz) / distroless","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"build / variants (targz) / distroless-slim","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"build / variants (targz) / alpine","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"build / variants (targz) / ubuntu","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"build / variants (targz) / alpine-slim","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"Playwright test report","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Report Playwright benchmarks","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"build / source tarball","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"Build Go (linux/s390x)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Build Go (linux/arm64)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Postgres Enterprise (4/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (9/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (15/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (5/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (1/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (7/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (2/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (7/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (4/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (11/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (7/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (6/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (13/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (4/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (2/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (16/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (3/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (12/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (8/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (14/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (5/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (10/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (16/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (6/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Build Go (linux/amd64)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Build Go (linux/armv6)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Postgres Enterprise (3/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"build / frontend","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"Build Go (linux/armv7)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Build Go (darwin/amd64)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"verify rpm stig (linux/amd64)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Build Go (windows/amd64)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"build / backend (linux-amd64)","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"Build Go (windows/arm64)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Build Go (darwin/arm64)","state":"SUCCESS","bucket":"pass","workflow":"Build Go (matrix)"},
+        {"name":"Postgres Enterprise (9/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (8/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Build ${{ matrix.target }} frontend","state":"SKIPPED","bucket":"skipping","workflow":"Bundle size"},
+        {"name":"Check bundle size impact","state":"SKIPPED","bucket":"skipping","workflow":"Bundle size"},
+        {"name":"Postgres Enterprise (2/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (11/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (14/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (10/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (1/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (8/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (5/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite (${{ matrix.shard }})","state":"SKIPPED","bucket":"skipping","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (6/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Sqlite Enterprise (3/8)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL Enterprise (1/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (12/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (15/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"MySQL (${{ matrix.shard }})","state":"SKIPPED","bucket":"skipping","workflow":"Integration Tests"},
+        {"name":"Postgres Enterprise (13/16)","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests"},
+        {"name":"Postgres (${{ matrix.shard }})","state":"SKIPPED","bucket":"skipping","workflow":"Integration Tests"},
+        {"name":"Cursor Bugbot","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"PR build Docker image"},
+        {"name":"Detect frontend changes","state":"SUCCESS","bucket":"pass","workflow":"Bundle size"},
+        {"name":"pgvector","state":"SUCCESS","bucket":"pass","workflow":"Integration Tests (pgvector)"},
+        {"name":"Playwright E2E tests (2/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Playwright E2E tests (8/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Playwright E2E tests (3/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Playwright E2E tests (7/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Diagnostics e2e (on-prem) / Download diagnostics e2e (on-prem)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Playwright E2E tests (6/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Playwright E2E tests (5/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Playwright E2E tests (4/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Playwright E2E tests (1/8)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Publish metrics","state":"SKIPPED","bucket":"skipping","workflow":"End-to-end tests"},
+        {"name":"Build frontend","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Build backend","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Run zizmor / Send zizmor metrics to Prometheus via Grafana Bench","state":"SUCCESS","bucket":"pass","workflow":"zizmor GitHub Actions static analysis"},
+        {"name":"Run zizmor / Delete branch with dangerous-trigger vulnerability","state":"SKIPPED","bucket":"skipping","workflow":"zizmor GitHub Actions static analysis"},
+        {"name":"Verify Storybook (Playwright)","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"zizmor","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"go-fmt","state":"SKIPPED","bucket":"skipping","workflow":"golangci-lint"},
+        {"name":"lint-go","state":"SKIPPED","bucket":"skipping","workflow":"golangci-lint"},
+        {"name":"Generate golden files","state":"SKIPPED","bucket":"skipping","workflow":"Frontend tests"},
+        {"name":"Unit tests (${{ matrix.shard }} / ${{ matrix.total }})","state":"SKIPPED","bucket":"skipping","workflow":"Frontend tests"},
+        {"name":"Grafana (${{ matrix.shard }})","state":"SKIPPED","bucket":"skipping","workflow":"Backend Unit Tests"},
+        {"name":"Decoupled plugin tests","state":"SKIPPED","bucket":"skipping","workflow":"Frontend tests"},
+        {"name":"Packages unit tests","state":"SKIPPED","bucket":"skipping","workflow":"Frontend tests"},
+        {"name":"Rspack plugin tests","state":"SKIPPED","bucket":"skipping","workflow":"Frontend tests"},
+        {"name":"Grafana Enterprise (${{ matrix.shard }})","state":"SKIPPED","bucket":"skipping","workflow":"Backend Unit Tests"},
+        {"name":"Validate Backend Configs","state":"SKIPPED","bucket":"skipping","workflow":"Backend Code Checks"},
+        {"name":"Feature toggles documentation is in sync with source","state":"SKIPPED","bucket":"skipping","workflow":"Feature toggles CI"},
+        {"name":"Verify committed API specs match","state":"SKIPPED","bucket":"skipping","workflow":"Swagger generated code"},
+        {"name":"Typecheck","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"Verify OpenAPI specs","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"Lint","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"Verify packed frontend packages","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"Check circular dependencies","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"Validate frontend dependencies","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"lint-knip","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"Run Storybook a11y tests (${{ matrix.STORYBOOK_THEME }} theme)","state":"SKIPPED","bucket":"skipping","workflow":"Run Storybook a11y tests"},
+        {"name":"MySQL Enterprise (${{ matrix.shard }})","state":"SKIPPED","bucket":"skipping","workflow":"Integration Tests"},
+        {"name":"GitHub Actions lint","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"End-to-end tests"},
+        {"name":"Run zizmor / Generate and upload zizmor results 🌈","state":"SUCCESS","bucket":"pass","workflow":"zizmor GitHub Actions static analysis"},
+        {"name":"Postgres Enterprise (${{ matrix.shard }})","state":"SKIPPED","bucket":"skipping","workflow":"Integration Tests"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Backend Unit Tests"},
+        {"name":"Build frontend","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Frontend tests"},
+        {"name":"Comment that the build started","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"golangci-lint"},
+        {"name":"Check PR is eligible","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Shellcheck scripts","state":"SUCCESS","bucket":"pass","workflow":"Shellcheck"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Feature toggles CI"},
+        {"name":"Lint GitHub Actions files","state":"SUCCESS","bucket":"pass","workflow":"Actionlint"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Backend Code Checks"},
+        {"name":"Capture PR event for pr-commands","state":"SUCCESS","bucket":"pass","workflow":"PR automation trigger"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Swagger generated code"},
+        {"name":"reject-gh-secrets","state":"SUCCESS","bucket":"pass","workflow":"Reject GitHub secrets"},
+        {"name":"Run Trufflehog","state":"SUCCESS","bucket":"pass","workflow":"Trufflehog"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Lint Frontend"},
+        {"name":"Check whether there are things to scan","state":"SUCCESS","bucket":"pass","workflow":"zizmor GitHub Actions static analysis"},
+        {"name":"Socket Security: Pull Request Alerts","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"React to the command comment with the result","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Detect whether code changed","state":"SUCCESS","bucket":"pass","workflow":"Run Storybook a11y tests"},
+        {"name":"Verify API clients (enterprise)","state":"SUCCESS","bucket":"pass","workflow":"Lint Frontend"},
+        {"name":"verify-i18n / verify-i18n","state":"SUCCESS","bucket":"pass","workflow":"Verify i18n"},
+        {"name":"main","state":"SKIPPED","bucket":"skipping","workflow":"PR Checks"},
+        {"name":"Deploy preview assets","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Verify API clients","state":"SKIPPED","bucket":"skipping","workflow":"Lint Frontend"},
+        {"name":"Comment that the deploy was cancelled","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"build / variants (targz)","state":"SKIPPED","bucket":"skipping","workflow":"PR build Docker image"},
+        {"name":"dashboard-schema-v2-e2e","state":"SKIPPED","bucket":"skipping","workflow":"Run dashboard schema v2 e2e"},
+        {"name":"Label PR for future deploys","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Comment that the deploy failed","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Comment that the PR is backend-only","state":"SKIPPED","bucket":"skipping","workflow":"Deploy frontend preview"},
+        {"name":"Socket Security: Project Report","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"semgrep-cloud-platform/scan","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"license/cla","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"policy-bot","state":"SUCCESS","bucket":"pass","workflow":""},
+        {"name":"policy-bot: feat/resolve-workflow-run-pr","state":"SUCCESS","bucket":"pass","workflow":""}
+      ]
+    },
+    "api --paginate --slurp repos/grafana/grafana/commits/d2ae7ba331660a4a5b160b12745973e64e7a3971/check-suites?per_page=100": {
+      "code": 0,
+      "json": [
+        {
+          "check_suites": [
+            {"id":127389343495,"head_sha":"d2ae7ba331660a4a5b160b12745973e64e7a3971","status":"completed","conclusion":"success","latest_check_runs_count":1,"app":{"slug":"cursor","name":"Cursor"}},
+            {
+              "id": 127389344616,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "queued",
+              "conclusion": null,
+              "latest_check_runs_count": 0,
+              "app": {"slug":"renovate-sh-app","name":"renovate-sh-app"}
+            },
+            {
+              "id": 127389345212,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 2,
+              "app": {"slug":"socket-security","name":"Socket Security"}
+            },
+            {
+              "id": 127389345909,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "queued",
+              "conclusion": null,
+              "latest_check_runs_count": 0,
+              "app": {"slug":"grafana-assistant-mcp-dev","name":"Grafana Assistant MCP dev"}
+            },
+            {
+              "id": 127389346623,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "queued",
+              "conclusion": null,
+              "latest_check_runs_count": 0,
+              "app": {"slug":"grafana-assistant","name":"Grafana Assistant"}
+            },
+            {
+              "id": 127389347262,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "queued",
+              "conclusion": null,
+              "latest_check_runs_count": 0,
+              "app": {"slug":"grafana-assistant-ops","name":"Grafana Assistant - Ops"}
+            },
+            {"id":127389347915,"head_sha":"d2ae7ba331660a4a5b160b12745973e64e7a3971","status":"queued","conclusion":null,"latest_check_runs_count":0,"app":{"slug":"claude","name":"Claude"}},
+            {"id":127389348561,"head_sha":"d2ae7ba331660a4a5b160b12745973e64e7a3971","status":"queued","conclusion":null,"latest_check_runs_count":0,"app":{"slug":"meticulous","name":"Meticulous"}},
+            {
+              "id": 127389349148,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"semgrep-code-grafana","name":"Semgrep Code - grafana"}
+            },
+            {"id":127389349872,"head_sha":"d2ae7ba331660a4a5b160b12745973e64e7a3971","status":"queued","conclusion":null,"latest_check_runs_count":0,"app":{"slug":"qa-wolf","name":"QA Wolf"}},
+            {
+              "id": 127389375828,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "startup_failure",
+              "latest_check_runs_count": 0,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389396935,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397125,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "cancelled",
+              "latest_check_runs_count": 4,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397201,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "cancelled",
+              "latest_check_runs_count": 14,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397209,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397220,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 7,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397259,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397281,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397373,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 2,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397382,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 3,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397389,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 2,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397397,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397463,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 3,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397485,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 2,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397507,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "latest_check_runs_count": 7,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397549,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 12,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397563,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 2,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397573,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "latest_check_runs_count": 9,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397577,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397701,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397818,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "latest_check_runs_count": 3,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389397987,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 16,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389398114,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389398917,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 4,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389399580,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127389561969,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 2,
+              "app": {"slug":"github-advanced-security","name":"GitHub Advanced Security"}
+            },
+            {
+              "id": 127391051611,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "startup_failure",
+              "latest_check_runs_count": 0,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127391052219,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 3,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127391052338,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 44,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127391052463,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 10,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127391052671,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 1,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127391053002,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "latest_check_runs_count": 12,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            },
+            {
+              "id": 127391056979,
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "startup_failure",
+              "latest_check_runs_count": 0,
+              "app": {"slug":"github-actions","name":"GitHub Actions"}
+            }
+          ]
+        }
+      ]
+    },
+    "api --paginate --slurp repos/grafana/grafana/actions/runs?head_sha=d2ae7ba331660a4a5b160b12745973e64e7a3971&per_page=100": {
+      "code": 0,
+      "json": [
+        {
+          "workflow_runs": [
+            {
+              "id": 47104336827,
+              "workflow_id": 148860590,
+              "check_suite_id": 127391052338,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:18:34Z",
+              "name": "Integration Tests"
+            },
+            {
+              "id": 47104337070,
+              "workflow_id": 241474482,
+              "check_suite_id": 127391053002,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:18:34Z",
+              "name": "PR build Docker image"
+            },
+            {
+              "id": 47104336873,
+              "workflow_id": 248363705,
+              "check_suite_id": 127391052463,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:18:34Z",
+              "name": "Build Go (matrix)"
+            },
+            {
+              "id": 47104336943,
+              "workflow_id": 274809282,
+              "check_suite_id": 127391052671,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:18:34Z",
+              "name": "Integration Tests (pgvector)"
+            },
+            {
+              "id": 47104338575,
+              "workflow_id": 244087081,
+              "check_suite_id": 127391056979,
+              "event": "pull_request_target",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "startup_failure",
+              "created_at": "2026-12-03T12:18:34Z",
+              "name": "External PR Notify Trigger"
+            },
+            {
+              "id": 47104336755,
+              "workflow_id": 342766777,
+              "check_suite_id": 127391052219,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:18:34Z",
+              "name": "Bundle size"
+            },
+            {
+              "id": 47104336553,
+              "workflow_id": 63358541,
+              "check_suite_id": 127391051611,
+              "event": "pull_request_target",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "startup_failure",
+              "created_at": "2026-12-03T12:18:33Z",
+              "name": "Auto-milestone"
+            },
+            {
+              "id": 47103729830,
+              "workflow_id": 169316499,
+              "check_suite_id": 127389399580,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:51Z",
+              "name": "Verify i18n"
+            },
+            {
+              "id": 47103729127,
+              "workflow_id": 141236551,
+              "check_suite_id": 127389397701,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Run dashboard schema v2 e2e"
+            },
+            {
+              "id": 47103729294,
+              "workflow_id": 439477152,
+              "check_suite_id": 127389398114,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "PR automation trigger"
+            },
+            {
+              "id": 47103729078,
+              "workflow_id": 248046282,
+              "check_suite_id": 127389397573,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Deploy frontend preview"
+            },
+            {
+              "id": 47103728957,
+              "workflow_id": 169068936,
+              "check_suite_id": 127389397281,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Shellcheck"
+            },
+            {
+              "id": 47103729077,
+              "workflow_id": 161489242,
+              "check_suite_id": 127389397577,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Reject GitHub secrets"
+            },
+            {
+              "id": 47103728991,
+              "workflow_id": 146200280,
+              "check_suite_id": 127389397373,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Feature toggles CI"
+            },
+            {
+              "id": 47103728925,
+              "workflow_id": 149805509,
+              "check_suite_id": 127389397220,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Frontend tests"
+            },
+            {
+              "id": 47103729003,
+              "workflow_id": 151051222,
+              "check_suite_id": 127389397382,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Backend Unit Tests"
+            },
+            {
+              "id": 47103729033,
+              "workflow_id": 128124472,
+              "check_suite_id": 127389397463,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "golangci-lint"
+            },
+            {
+              "id": 47103729037,
+              "workflow_id": 147039469,
+              "check_suite_id": 127389397485,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Backend Code Checks"
+            },
+            {
+              "id": 47103729589,
+              "workflow_id": 159224677,
+              "check_suite_id": 127389398917,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "zizmor GitHub Actions static analysis"
+            },
+            {
+              "id": 47103729066,
+              "workflow_id": 147658934,
+              "check_suite_id": 127389397549,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Lint Frontend"
+            },
+            {
+              "id": 47103729007,
+              "workflow_id": 274809282,
+              "check_suite_id": 127389397397,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Integration Tests (pgvector)"
+            },
+            {
+              "id": 47103729056,
+              "workflow_id": 241474482,
+              "check_suite_id": 127389397507,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "PR build Docker image"
+            },
+            {
+              "id": 47103728824,
+              "workflow_id": 16241122,
+              "check_suite_id": 127389396935,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "PR Checks"
+            },
+            {
+              "id": 47103729162,
+              "workflow_id": 342766777,
+              "check_suite_id": 127389397818,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "skipped",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Bundle size"
+            },
+            {
+              "id": 47103728997,
+              "workflow_id": 176572273,
+              "check_suite_id": 127389397389,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Run Storybook a11y tests"
+            },
+            {
+              "id": 47103728947,
+              "workflow_id": 160500224,
+              "check_suite_id": 127389397259,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Actionlint"
+            },
+            {
+              "id": 47103728933,
+              "workflow_id": 161839077,
+              "check_suite_id": 127389397209,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Trufflehog"
+            },
+            {
+              "id": 47103729079,
+              "workflow_id": 169233853,
+              "check_suite_id": 127389397563,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Swagger generated code"
+            },
+            {
+              "id": 47103728901,
+              "workflow_id": 248363705,
+              "check_suite_id": 127389397125,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "cancelled",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Build Go (matrix)"
+            },
+            {
+              "id": 47103728921,
+              "workflow_id": 148860590,
+              "check_suite_id": 127389397201,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "cancelled",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "Integration Tests"
+            },
+            {
+              "id": 47103729246,
+              "workflow_id": 150563563,
+              "check_suite_id": 127389397987,
+              "event": "pull_request",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "success",
+              "created_at": "2026-12-03T12:14:50Z",
+              "name": "End-to-end tests"
+            },
+            {
+              "id": 47103721225,
+              "workflow_id": 6822774,
+              "check_suite_id": 127389375828,
+              "event": "pull_request_target",
+              "head_sha": "d2ae7ba331660a4a5b160b12745973e64e7a3971",
+              "status": "completed",
+              "conclusion": "startup_failure",
+              "created_at": "2026-12-03T12:14:47Z",
+              "name": "PR automation"
+            }
+          ]
+        }
+      ]
+    },
+    "graphql PrCommitStatuses owner=grafana repo=grafana pr=139602": {"code":0,"json":{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"d2ae7ba331660a4a5b160b12745973e64e7a3971","statusCheckRollup":{"state":"SUCCESS"}}}]}}}}}}
+  }
+}

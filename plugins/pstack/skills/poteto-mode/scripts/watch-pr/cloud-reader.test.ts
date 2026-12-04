@@ -62,10 +62,19 @@ if (path === prefix + 'pulls/1') {
     : scenario === 'replaced' ? [run('build', 'cancelled', 2, '2026-11-23T09:00:00Z'), run('build', 'success'), run('test', 'success')]
     // Two jobs of one workflow run, started in the same second, one still running.
     : scenario === 'tie' ? [run('build', 'success'), run('build'), run('test', 'success')]
+    // A job of a run cancelled before its matrix expanded, whose name no job of the later run has.
+    : scenario.startsWith('matrix-') ? [run('build-matrix', 'cancelled', 2, '2026-11-23T09:00:00Z'), run('build', 'success'), run('test', 'success')]
     : scenario === 'codeql' ? [run('build', 'success'), run('test', 'success'), run('Analyze (javascript)', null, 3)]
     : scenario === 'copilot-agent' ? [run('build', 'success'), run('test', 'success'), run('copilot-pull-request-reviewer', null, 4)]
     : [run('build', 'success'), run('test', 'success')];
   value = [{ total_count: scenario === 'short-page' ? runs.length + 1 : runs.length, check_runs: runs }];
+} else if (path === prefix + 'actions/runs?head_sha=head&per_page=100' && scenario.startsWith('matrix-')) {
+  // The later run is of the same workflow when it replaced the cancelled one, and of another when not.
+  const workflowRun = (id, workflowId, conclusion, created) => ({ id, check_suite_id: id, workflow_id: workflowId, name: 'CI', event: 'pull_request', path: '.github/workflows/ci-' + workflowId + '.yml', head_sha: 'head', status: 'completed', conclusion, created_at: created });
+  value = [{ total_count: 2, workflow_runs: [
+    workflowRun(1, scenario === 'matrix-replaced' ? 100 : 200, 'success', '2026-11-23T10:00:00Z'),
+    workflowRun(2, 100, 'cancelled', '2026-11-23T09:00:00Z'),
+  ] }];
 } else if (path === prefix + 'actions/runs?head_sha=head&per_page=100') {
   value = [{ total_count: 4, workflow_runs: [
     { id: 1, check_suite_id: 1, name: 'CI', event: 'pull_request', path: '.github/workflows/ci.yml' },
@@ -226,6 +235,18 @@ it("keeps only the newest run per name, workflow, and event, as gh pr checks doe
         `${check.name}/${check.workflow}`
     )
   ).toEqual(["build/CI", "test/CI"]);
+});
+
+it("drops a cancelled job that a later run of its workflow replaced, and keeps one that no later run replaced", () => {
+  expect(
+    watch("matrix-replaced", ["--status-only"]).verdict.rows[0].ci
+  ).toMatchObject({ kind: "ci-clean", failed: [] });
+  expect(
+    watch("matrix-alone", ["--status-only"]).verdict.rows[0].ci
+  ).toMatchObject({
+    kind: "ci-failing",
+    failed: [expect.objectContaining({ name: "build-matrix" })],
+  });
 });
 
 it("counts CodeQL's dynamic workflow, as GitHub's rollup does, and leaves out Copilot's review agent", () => {

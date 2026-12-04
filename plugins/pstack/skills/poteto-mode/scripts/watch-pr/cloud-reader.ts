@@ -105,6 +105,9 @@ export class FallbackGitHubReader implements T.GitHubReader {
       reader.unsettledSuites(context, head, checksRead, expectedApps)
     );
   }
+  workflowRunPages(context: T.PrContext, head: string) {
+    return this.read((reader) => reader.workflowRunPages(context, head));
+  }
 }
 
 // One check as `gh pr checks --json` reports it, which parseFastCheck reads.
@@ -615,5 +618,9 @@ export class CloudSessionReader implements T.GitHubReader {
     expectedApps: readonly string[]
   ) {
     return this.local.unsettledSuites(context, head, checksRead, expectedApps);
+  }
+  // A REST read, which the proxy serves, so the local reader makes it.
+  workflowRunPages(context: T.PrContext, head: string) {
+    return this.local.workflowRunPages(context, head);
   }
 }

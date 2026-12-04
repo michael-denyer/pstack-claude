@@ -17,6 +17,7 @@ The role lines are the same everywhere. What differs is the sheet path, how the 
 | OMP | `~/.omp/pstack-models.md` (global across profiles; hook only) | read by the OMP plugin for routing | `omp models --kind chat`; model roles use OMP configuration, see [omp-tools.md](../../poteto-mode/references/omp-tools.md#model-names) | installation, skill access, and the routing toggle checked on OMP 18.16.0 with a synthetic provider; model compliance untested |
 | Grok Build | `${GROK_HOME:-~/.grok}/pstack-models.md` | read by the agent before a role-model skill; the `session hook` line does not control the Grok routing hint | the `spawn_subagent` tool's advertised models; use overrides only at the user's explicit request; see [grok.md](../../poteto-mode/references/grok.md#model-names) | synthetic-provider plugin and skill loading tested |
 | OpenCode 2 | `${XDG_CONFIG_HOME:-~/.config}/opencode/pstack-models.md` | add the path to the `instructions` array in `opencode.jsonc`; the plugin reads the hook setting directly | the `models` command in the session; see [opencode-tools.md](../../poteto-mode/references/opencode-tools.md#model-names) | native skill activation and routing tested on 2.2.5 with a loopback provider |
+| Vibe | `${VIBE_HOME:-~/.vibe}/pstack-models.md` | the routing hook reads its `session hook` line; the agent reads its role lines | the `[[models]]` aliases in `config.toml`, see [vibe-tools.md](../../poteto-mode/references/vibe-tools.md#model-names) | native plugin load, routing hook, and subagent registration checked on Vibe 3.2.0 |
 | DeepSeek Harness | no role sheet | use the native delegation defaults | `list_subagent_models` when exposed, see [dsh-tools.md](../../poteto-mode/references/dsh-tools.md#model-names) | skills-only; no SessionStart hook or native pstack extension |
 | Gemini CLI | `~/.gemini/pstack-models.md` | `@~/.gemini/pstack-models.md` in `~/.gemini/GEMINI.md` | the `model` slash command in the session | from published docs, no live session |
 | Prime Agent | no documented sheet path; Prime's configuration chooses models | | | no live session |
@@ -52,6 +53,12 @@ Follow [the Copilot setup](../copilot.md); its opening names the steps it replac
 
 - **Steps 2, 6, and 7 (protected path).** `~/.gemini/config/pstack-models.md` sits behind Antigravity's system protection boundary, so agent file tools may be blocked from reading or writing it directly. When reading is blocked, start from `inherit` (or any role lines injected by `SessionStart`). When writing is blocked, print the exact sheet path and full file contents for the user to save; the plugin's `SessionStart` hook injects valid role lines on the next session, so no include line in `AGENTS.md` is needed when the plugin hook is active (skills-only installs can paste the role lines into `AGENTS.md` or `GEMINI.md`).
 - **Steps 3 and 5 (effort, validate).** `invoke_subagent` takes a `Model` tier enum (`inherit`, `flash_lite`, `flash`, `pro`) and no effort parameter. Skip the effort questions in step 3 and effort validation in step 5, and omit the `default effort` line and `@<level>` suffixes. Default roles to `inherit` (or `inherit-parent` / `auto`) unless the user explicitly wants a fixed tier (`pro`, `flash`, `flash_lite`).
+
+## Vibe
+
+- **Steps 3 and 5 (effort, validate).** `agents.spawn` has no model or effort field. Skip the effort questions in step 3 and effort validation in step 5, and omit the `default effort` line and `@<level>` suffixes.
+- **Step 4 (session hook).** The native plugin's `session_start` hook reads the sheet's `session hook` line.
+- **Step 7 (wire it in).** No include line: the hook reads the sheet, and the agent reads its role lines when a role model is needed.
 
 ## Kimi Code CLI
 

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import pstack from "../plugins/pstack/omp/index.mjs";
 import { RUNTIMES, validateOmpPackage } from "../tools/runtimes.mjs";
 import { mappingCoverage } from "./mapping-coverage.mjs";
-import { sheetCases, writeSheet } from "./session-hook-sheets.mjs";
+import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 mappingCoverage(RUNTIMES.find((r) => r.name === "OMP"), [
   ["AskUserQuestion", "`AskUserQuestion`"],
@@ -86,7 +86,7 @@ describe("OMP marketplace plugin", () => {
         return JSON.parse(result.stdout);
       };
       expect(run().main.systemPrompt[1]).toContain("<EXTREMELY_IMPORTANT>");
-      for (const { sheet: contents, off } of sheetCases) {
+      for (const { sheet: contents, off } of sheetCasesFor("OMP", "plugins/pstack/omp/index.mjs", "tests/omp.test.mjs")) {
         rmSync(sheet, { recursive: true, force: true });
         writeSheet(sheet, contents);
         const result = run();

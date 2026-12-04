@@ -21,7 +21,7 @@ export function describeStep(step) {
     case "copy":
       return `copy: ${step.from} -> ${step.to}`;
     case "stage":
-      return `stage: ${step.from} -> ${step.to}${step.exclude?.length ? ` (without ${step.exclude.join(", ")})` : ""}`;
+      return `stage: ${step.from} -> ${step.to}${step.exclude?.length ? ` (without ${step.exclude.join(", ")})` : ""}${step.warning ? `\n    warning: ${step.warning}` : ""}`;
     case "link-skills":
       return `link each skill under ${step.from} into ${step.to}`;
     case "manual":
@@ -90,8 +90,8 @@ const EXECUTORS = {
     }
   },
   stage: (step) => {
-    stagePlugin(step.from, step.to, { exclude: step.exclude });
-    return { ok: true };
+    const warnings = stagePlugin(step.from, step.to, { exclude: step.exclude, add: step.add });
+    return warnings.length ? { ok: true, detail: warnings.join("\n  ") } : { ok: true };
   },
   "link-skills": (step, ctx) => {
     mkdirSync(step.to, { recursive: true });

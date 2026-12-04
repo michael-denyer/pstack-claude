@@ -56,7 +56,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
-import { PLATFORM_ADAPTATION_OPEN, platformAdaptation, RUNTIMES, roleSkills } from "./runtimes.mjs";
+import { declaredUnknowns, OBLIGED, obligationFaults, PLATFORM_ADAPTATION_OPEN, platformAdaptation, RUNTIMES, roleSkills } from "./runtimes.mjs";
 import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree, walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -87,6 +87,7 @@ export const PORTABLE_ASSETS = [
 export const OWNED_DIRS = [
   `${SKILLS}/poteto-mode/references/agents`,
   `${SKILLS}/poteto-mode/references/licenses`,
+  `${PLUGIN}/vibe/ai.mistral.vibe/agents`,
 ];
 
 // Codex's per-skill metadata, planned for every principle leaf.
@@ -108,7 +109,7 @@ export function stampVersion(text, version, file) {
 // A fence opens at three or more
 // backticks or tildes indented at most three spaces, and closes at the next
 // line that holds nothing but at least as many of the same character.
-function* markdownBlocks(lines) {
+export function* markdownBlocks(lines) {
   for (let i = 0; i < lines.length; i++) {
     const start = i;
     const line = lines[i];
@@ -124,20 +125,29 @@ function* markdownBlocks(lines) {
   }
 }
 
+// The release entries' headings in a changelog, newest first, outside code
+// blocks. An entry is a heading whose first word carries a version, at any
+// level or decoration: "# 1.2.3", "## v1.2.3", "## [1.2.3]". A heading without
+// one is not read as an entry, because "## Unreleased" over forgotten work has
+// the shape of a preamble section such as "## About this file". The word is
+// taken whole and searched from the start of each run of digits, so a long
+// run of hashes or digits is read once.
+export function versionHeadings(changelog) {
+  const leadsWithVersion = (line) => /(?:^|\D)\d+\.\d+\.\d/.test(line.match(/^#+\s*(\S*)/)?.[1] ?? "");
+  return proseLines(changelog).filter(leadsWithVersion);
+}
+
+// A Markdown file's lines outside fenced code blocks.
+export const proseLines = (markdown) =>
+  [...markdownBlocks(markdown.split("\n"))].filter((block) => block.close === undefined).map((block) => block.line);
+
 // Plugin auto-update installs by version number (CONTRIBUTING, Releasing), so
 // a CHANGES entry whose VERSION bump was forgotten ships nothing.
 export function assertChangesHeading(changelog, version) {
-  const lines = [...markdownBlocks(changelog.split("\n"))].filter((block) => block.close === undefined).map((block) => block.line);
+  const lines = proseLines(changelog);
   const current = lines.find((line) => line.startsWith(`## ${version} `));
   if (!current) throw new Error(`CHANGES.md has no "## ${version} - <title>" heading`);
-  // An entry is a heading whose first word carries a version, at any level or
-  // decoration: "# 1.2.3", "## v1.2.3", "## [1.2.3]". A heading without one is
-  // not read as an entry, because "## Unreleased" over forgotten work has the
-  // shape of a preamble section such as "## About this file". The word is
-  // taken whole and searched from the start of each run of digits, so a long
-  // run of hashes or digits is read once.
-  const leadsWithVersion = (line) => /(?:^|\D)\d+\.\d+\.\d/.test(line.match(/^#+\s*(\S*)/)?.[1] ?? "");
-  const newest = lines.find(leadsWithVersion);
+  const newest = versionHeadings(changelog)[0];
   if (newest !== current) throw new Error(`CHANGES.md's newest release heading is "${newest}", but VERSION is ${version}`);
   const headings = lines.filter((line) => /^## \d+\.\d+\.\d+/.test(line));
   const malformed = headings.filter((line) => !/^## \d+\.\d+\.\d+ - \S/.test(line));
@@ -868,6 +878,52 @@ export function validateHooks(hooksJson, { statOf, file = "hooks/hooks.json", ro
 // computed from the sources under `root` without writing. Any other entry in
 // an owned directory is an orphan. Throws when a source cannot be planned.
 // Without `models`, plan loads the model policy from `root` itself.
+// The Claude agents, as Vibe's native plugin format needs them: the frontmatter
+// name and description, and the body after the frontmatter as instructions.
+export function claudeAgents(root) {
+  const dir = `${PLUGIN}/agents`;
+  return readdirSync(join(root, dir))
+    .filter((file) => file.endsWith(".md"))
+    .sort()
+    .map((file) => {
+      const text = readFileSync(join(root, dir, file), "utf8");
+      const front = text.match(/^---\n([\s\S]*?)\n---\n/);
+      if (!front) throw new Error(`${dir}/${file}: no frontmatter`);
+      const name = front[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
+      const description = front[1].match(/^description:\s*(.+)$/m)?.[1]?.trim();
+      if (!name || !description) throw new Error(`${dir}/${file}: frontmatter needs name and description`);
+      return { file: `${dir}/${file}`, name, description, instructions: text.slice(front[0].length).trim() };
+    });
+}
+
+// Vibe caps a subagent description at 300 characters. Cut at the last sentence
+// that fits, and refuse a first sentence that does not, so a human shortens the
+// source rather than the generator inventing a description.
+export function vibeDescription(description, file) {
+  if (description.length <= 300) return description;
+  let out = "";
+  for (const sentence of description.match(/[^.!?]+[.!?]+/g) ?? []) {
+    if ((out + sentence).trim().length > 300) break;
+    out += sentence;
+  }
+  out = out.trim();
+  if (!out) throw new Error(`${file}: the first sentence exceeds Vibe's 300-character description limit`);
+  return out;
+}
+
+// One Vibe subagent document. JSON string escaping is a subset of TOML's basic
+// string escapes, so the instructions survive quotes, backslashes and newlines.
+export function vibeAgentToml({ file, name, description, instructions }) {
+  return [
+    `# Generated from ${file} by tools/generate.mjs.`,
+    "schema_version = 1",
+    'agent_type = "subagent"',
+    `description = ${JSON.stringify(vibeDescription(description, file))}`,
+    `instructions = ${JSON.stringify(instructions)}`,
+    "",
+  ].join("\n");
+}
+
 export function plan(root, models) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
   const version = read("VERSION").trim();
@@ -924,6 +980,9 @@ export function plan(root, models) {
     put(path, read(source));
   }
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
+  for (const agent of claudeAgents(root)) {
+    put(`${PLUGIN}/vibe/ai.mistral.vibe/agents/${agent.name}.toml`, vibeAgentToml(agent));
+  }
   return { files, ownedDirs: OWNED_DIRS };
 }
 
@@ -1043,7 +1102,7 @@ export function problems(root, models) {
   // Windows stat modes cannot represent the POSIX execute bits; Unix checks
   // still verify them, and every host checks that the hook paths exist.
   const checkExecutable = process.platform !== "win32";
-  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)) }));
+  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
   attempt(() => validatePluginLayout(pluginRoot));
   attempt(() => validateAgentFrontmatter(pluginRoot));
   const hooksFiles = [
@@ -1054,6 +1113,13 @@ export function problems(root, models) {
   ];
   for (const { file, root } of hooksFiles) {
     attempt(() => validateHooks(readFileSync(join(pluginRoot, file), "utf8"), { statOf, file, root, checkExecutable }));
+  }
+  // Each runtime's Windows hook form, sheet readers, and reflect folder, as its row declares them.
+  for (const subject of OBLIGED) {
+    attempt(() => {
+      const faults = obligationFaults(subject, { read, exists: pathExists });
+      if (faults.length) throw new Error(`tools/runtimes.mjs:\n  ${faults.join("\n  ")}`);
+    });
   }
   return failures;
 }
@@ -1081,7 +1147,9 @@ function main() {
   if (pending?.length === 0) console.log(`ok: ${Object.keys(intended.files).length} generated files current`);
   for (const failure of failures) console.error(`FAIL: ${failure}`);
   if (failures.length) process.exit(1);
-  console.log("ok: skill links, prose paths, model slugs, runtime packaging, plugin layout, agent frontmatter, and hooks pass their checks");
+  console.log("ok: skill links, prose paths, model slugs, runtime packaging, runtime obligations, plugin layout, agent frontmatter, and hooks pass their checks");
+  // Facts a row declares unknown instead of guessing, listed so each stays in view until someone establishes it.
+  for (const unknown of declaredUnknowns()) console.log(`unknown: ${unknown}`);
 }
 
 // Guarded so importing the generator's validation and rendering functions does

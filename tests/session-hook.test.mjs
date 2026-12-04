@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { agentSkills } from "../tools/generate.mjs";
-import { MUSE_HOOKS, SESSION_START_STATUS } from "../tools/runtimes.mjs";
-import { roleCases, sessionHookValues, sheetCases, writeSheet } from "./session-hook-sheets.mjs";
+import { MUSE_HOOKS, SESSION_START_STATUS, sheetReadersIn } from "../tools/runtimes.mjs";
+import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
 const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
@@ -28,6 +28,26 @@ const sessionStart = Object.fromEntries(
     JSON.parse(readFileSync(join(pluginRoot, file), "utf8")).hooks.SessionStart[0],
   ]),
 );
+
+const museMandate = readFileSync(join(pluginRoot, "hooks/session-start-muse.md"), "utf8");
+// Muse declares the hook inline in its native manifest and runs it with
+// MUSE_PLUGIN_ROOT set; its stdout is plain additional context. The argv is
+// the one the generator stamps into the manifest.
+const museCommand = MUSE_HOOKS.find((hook) => hook.id === "session-start").command;
+
+// The declared reader every runtime below runs, and the RUNTIMES row (or
+// Claude Code) each key's first word stands for. sheetCasesFor refuses a pair
+// that tools/runtimes.mjs does not declare with this file as its cases.
+const SESSION_START_SH = "plugins/pstack/hooks/session-start.sh";
+const ROWS = {
+  agy: "Antigravity",
+  claude: "Claude Code",
+  codex: "Codex",
+  copilot: "GitHub Copilot",
+  minimax: "MiniMax Code",
+  muse: "Muse",
+  vibe: "Vibe",
+};
 
 // Codex puts the plugin's path into the command string itself, so a hook can
 // run without CLAUDE_PLUGIN_ROOT in its environment.
@@ -98,6 +118,64 @@ const runtimes = {
     sheetDir: ".minimax",
     env: (sheetRoot) => ({ MINIMAX_PLUGIN_ROOT: pluginRoot, MINIMAX_DATA_DIR: join(sheetRoot, "..", "minimax-data") }),
   },
+  // Muse spawns the hook's argv from the plugin root. Its context grows by the
+  // sheet's usable role lines, so a case compares how the output opens.
+  muse: {
+    command: museCommand.join(" "),
+    cwd: pluginRoot,
+    sheetDir: ".config/muse",
+    env: () => ({ CLAUDE_PLUGIN_ROOT: undefined, MUSE_PLUGIN_ROOT: pluginRoot }),
+    injected: museMandate,
+    parse: (out) => (out.startsWith(museMandate) ? museMandate : out),
+  },
+  // Vibe's native plugin hook runs the script through sh, because Vibe's
+  // session staging does not keep the executable bit.
+  vibe: {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: ".vibe",
+    env: () => ({ PLUGIN_ROOT: pluginRoot }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
+  // Vibe reads its home from VIBE_HOME. The hook runs in the plugin root, so a
+  // relative value is ignored and the sheet stays in ~/.vibe.
+  "vibe with VIBE_HOME": {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: "vibe-home",
+    env: (sheetRoot) => ({ PLUGIN_ROOT: pluginRoot, VIBE_HOME: sheetRoot }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
+  "vibe with a relative VIBE_HOME": {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: ".vibe",
+    env: () => ({ PLUGIN_ROOT: pluginRoot, VIBE_HOME: "relative-home" }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
+  // Vibe expands a leading ~ in VIBE_HOME, so the hook does too.
+  "vibe with a ~ VIBE_HOME": {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: pluginRoot,
+    sheetDir: "vibe-tilde",
+    env: () => ({ PLUGIN_ROOT: pluginRoot, VIBE_HOME: "~/vibe-tilde" }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
+  // Under Git Bash on Windows, VIBE_HOME holds a drive-letter path. Here the
+  // same value is a relative name, so the hook runs in the test home and finds
+  // the sheet there.
+  "vibe with a drive-letter VIBE_HOME": {
+    command: Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command,
+    cwd: (home) => home,
+    sheetDir: "C:\\vibe-home",
+    env: () => ({ PLUGIN_ROOT: pluginRoot, VIBE_HOME: "C:\\vibe-home" }),
+    injected: { hook_specific_output: { additional_context: mandate.trimEnd() } },
+    parse: JSON.parse,
+  },
 };
 
 function runHook(runtime, sheet, command, extraEnv = {}) {
@@ -111,7 +189,7 @@ function runHook(runtime, sheet, command, extraEnv = {}) {
   }
   try {
     const r = spawnSync("sh", ["-c", command], {
-      cwd,
+      cwd: typeof cwd === "function" ? cwd(home) : cwd,
       env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, ...env(sheetRoot), ...extraEnv },
       encoding: "utf8",
     });
@@ -158,9 +236,17 @@ describe("SessionStart hook", () => {
       const r = runHook("claude", null, `"\${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" ${arg}`);
       expect(r.status).not.toBe(0);
       expect(r.out).toBe("");
-      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, or muse)`]);
+      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, muse, or vibe)`]);
     });
   }
+
+  test("every row that names this file for session-start.sh runs the sheet cases here", () => {
+    const run = [...new Set(Object.keys(runtimes).map((runtime) => ROWS[runtime.split(" ")[0]]))].sort();
+    const declared = sheetReadersIn("tests/session-hook.test.mjs")
+      .filter((reader) => reader.file === SESSION_START_SH)
+      .map((reader) => reader.runtime);
+    expect(run).toEqual(declared.sort());
+  });
 
   for (const [runtime, config] of Object.entries(runtimes)) {
     // Copilot wraps the mandate in JSON; the sheet cases name too few roles to
@@ -174,7 +260,7 @@ describe("SessionStart hook", () => {
         expect({ ...r, out: wrap(r.out) }).toEqual({ status: 0, out: expected(false), err: "" });
       });
 
-      for (const { name, sheet, off } of sheetCases) {
+      for (const { name, sheet, off } of sheetCasesFor(ROWS[runtime.split(" ")[0]], SESSION_START_SH, "tests/session-hook.test.mjs")) {
         test(`${off ? "injects nothing" : "injects the mandate"} when the sheet has ${name}`, () => {
           const r = runHook(runtime, sheet);
           expect({ ...r, out: off && runtime !== "agy" ? r.out : wrap(r.out) }).toEqual({ status: 0, out: expected(off), err: "" });
@@ -489,15 +575,10 @@ describe("Codex SessionStart without CLAUDE_PLUGIN_ROOT", () => {
     }));
 });
 
-const museMandate = readFileSync(join(pluginRoot, "hooks/session-start-muse.md"), "utf8");
 // The note as the hook prints it, line ending included: a Windows checkout
 // may give it CRLF, which muse-context.awk keeps.
 const museSheetNote = readFileSync(join(pluginRoot, "hooks/session-start-muse-sheet.md"), "utf8");
 
-// Muse declares the hook inline in its native manifest and runs it with
-// MUSE_PLUGIN_ROOT set; its stdout is plain additional context. The argv is
-// the one the generator stamps into the manifest.
-const museCommand = MUSE_HOOKS.find((hook) => hook.id === "session-start").command;
 function runMuseHook(sheet, env = {}, plugin = pluginRoot) {
   const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
   const config = env.XDG_CONFIG_HOME ?? join(home, ".config");

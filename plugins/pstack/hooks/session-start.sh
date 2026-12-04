@@ -102,10 +102,13 @@ else
   normalized=
 fi
 # PSTACK_SESSION_HOOK=off reaches sessions whose home starts empty, such as
-# Claude Code cloud sessions, where no user sheet survives.
+# Claude Code cloud sessions, where no user sheet survives. Off drops the
+# mandate. Antigravity's agent cannot read its sheet, so that hook goes on
+# below to inject the sheet's checked lines without the mandate.
+off=0
 if [ "${PSTACK_SESSION_HOOK:-}" = off ] || printf '%s\n' "$normalized" | grep -qx 'session hook: off'; then
-  [ "$runtime" != agy ] || printf '{}\n'
-  exit 0
+  [ "$runtime" = agy ] || exit 0
+  off=1
 fi
 
 # Antigravity parses stdout as one JSON object with injectSteps. Its sheet sits
@@ -113,7 +116,7 @@ fi
 # and adds its known role lines to the mandate, and the agent never reads the
 # file.
 if [ "$runtime" = agy ]; then
-  printf '%s\n' "$normalized" | PSTACK_HOOKS=./hooks LC_ALL=C awk -v found="$found" \
+  printf '%s\n' "$normalized" | PSTACK_HOOKS=./hooks LC_ALL=C awk -v found="$found" -v off="$off" \
     -f ./hooks/json.awk \
     -f ./skills/setup-pstack/scripts/sheet.awk \
     -f ./hooks/agy-context.awk

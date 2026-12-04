@@ -130,11 +130,18 @@ export class T3Child {
     }
   }
 
-  // T3 Code has no kill, so after graceMs the agent stops waiting for the thread to settle.
+  // T3 Code has no kill, so after graceMs the agent stops waiting for the thread to
+  // settle. Once the run has ended there is nothing left to wait for, so a steer
+  // still waiting on it stops then.
   end(graceMs: number): void {
     this.ending = true;
     void this.cancel();
-    setTimeout(() => this.stopWaiting.abort(new Error(`T3 Code had not settled thread ${this.threadId} ${graceMs} ms after the cancel of task ${this.taskId}.`)), graceMs).unref();
+    const timer = setTimeout(() => this.stopWaiting.abort(new Error(`T3 Code had not settled thread ${this.threadId} ${graceMs} ms after the cancel of task ${this.taskId}.`)), graceMs).unref();
+    const ended = () => {
+      clearTimeout(timer);
+      this.stopWaiting.abort();
+    };
+    void this.exited.then(ended, ended);
   }
 
   // The exit hook runs synchronously, so a task_cancel would never go out; a resumed session inside T3 Code cancels the task as an orphan.

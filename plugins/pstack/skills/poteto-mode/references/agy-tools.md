@@ -51,7 +51,7 @@ Skills name Claude Code model aliases in their Models sections. Those aliases do
 
 ## Session routing hook
 
-Antigravity runs the plugin's `SessionStart` hook when a new session starts. The hook outputs an `injectSteps` `systemMessage` JSON payload containing the Antigravity routing mandate, any valid saved role lines from `~/.gemini/config/pstack-models.md` (rebuilt from checked values so the agent never needs to read that protected file), and the names of any roles whose line it ignored, unless `~/.gemini/config/pstack-models.md` contains `session hook: off`.
+Antigravity runs the plugin's `SessionStart` hook when a new session starts. The hook outputs an `injectSteps` `systemMessage` JSON payload containing the Antigravity routing mandate, any valid saved role lines from `~/.gemini/config/pstack-models.md` (rebuilt from checked values so the agent never needs to read that protected file), and the names of any roles whose line it ignored. When that sheet contains `session hook: off`, the payload leaves out the mandate and keeps the role lines and ignored-role names, since the agent cannot read the sheet itself. With none of those left, the hook prints `{}`.
 
 ## Driver and bundled skills pstack references
 

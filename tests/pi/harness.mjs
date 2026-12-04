@@ -49,8 +49,8 @@ export function fakePi() {
     registerTool: (tool) => tools.set(tool.name, tool),
     registerCommand: (name, options) => commands.set(name, options),
     getCommands: () => [...commands.keys()].map((name) => ({ name, source: "extension" })).concat(slashCommands),
-    on(event, handler) {
-      handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+    on(event, handler, options) {
+      handlers.set(event, [...(handlers.get(event) ?? []), { handler, options }]);
       return () => {};
     },
     sendMessage: (message, options) => messages.push({ message, options }),
@@ -67,9 +67,14 @@ export function fakePi() {
     userMessages,
     slashCommands,
     entries,
+    // A preview, which omo sends to compose the next turn's system prompt, reaches
+    // only the handlers registered with { previewSafe: true }, as in omo.
     async emit(event, payload, ctx) {
       const results = [];
-      for (const h of handlers.get(event) ?? []) results.push(await h({ type: event, ...payload }, ctx));
+      for (const { handler, options } of handlers.get(event) ?? []) {
+        if (payload.preview === true && options?.previewSafe !== true) continue;
+        results.push(await handler({ type: event, ...payload }, ctx));
+      }
       return results;
     },
     call(name, params, ctx, signal) {

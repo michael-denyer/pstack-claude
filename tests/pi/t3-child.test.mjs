@@ -6,11 +6,13 @@ import { join } from "node:path";
 import { cancelOrphan, T3Child, t3Session } from "../../plugins/pstack/pi/t3-child.ts";
 import { writeSheet } from "../session-hook-sheets.mjs";
 import { agentBody, agentEntry, flag, gitRepo, listAgents, recordWith, restore, resultText, useWorld, waitFor } from "./harness.mjs";
+import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 
 const LIVE_SESSION = t3Session();
 const T3_ENV = ["T3_MCP_URL", "T3_MCP_BEARER_TOKEN"];
 const saved = Object.fromEntries(T3_ENV.map((name) => [name, process.env[name]]));
 let server;
+afterEach(stopRecording);
 
 afterEach(() => {
   server?.stop(true);
@@ -163,6 +165,25 @@ describe("T3Child", () => {
       expect(calls.map((c) => c.name)).toContain("t3_thread_read");
       server.stop(true);
     }
+  });
+
+  test("a stopped run leaves no timer armed once it has exited inside the grace", async () => {
+    let cancelled;
+    const cancel = new Promise((resolve) => (cancelled = resolve));
+    const { session } = fakeT3({
+      orchestrator_capabilities: capabilities,
+      delegate_task: () => reply(delegated),
+      t3_thread_wait: async () => (await cancel, reply({ timedOut: false })),
+      task_cancel: () => (cancelled(), reply({ taskId: "task-1", status: "cancel_requested" })),
+      task_status: () => reply({ status: "interrupted", summary: null }),
+    });
+    let started;
+    const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: (task) => (started = task) }, "do it");
+    await waitFor(() => started !== undefined);
+    recordTimers();
+    child.end(5000);
+    expect((await child.exited).settled).toBe(false);
+    expectNoneLeft();
   });
 
   test("a stopped worktree run waits at most 1 s for the thread's checkout, not the grace", async () => {

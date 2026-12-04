@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // `window new` runs its command as Rex does: in a session of its own, with the terminal's environment and not the caller's.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = process.env.FAKE_ORCA_DIR;
 const argv = process.argv.slice(2);
 const script = existsSync(join(dir, "script.json")) ? JSON.parse(readFileSync(join(dir, "script.json"), "utf8")) : {};
 const windowsFile = join(dir, "rex-windows.json");
+const editor = join(dir, "rex-editor.txt");
 const windows = () => (existsSync(windowsFile) ? JSON.parse(readFileSync(windowsFile, "utf8")) : (script.windows ?? []));
 const answer = (result) => {
   console.log(JSON.stringify(result, null, 2));
@@ -35,8 +36,20 @@ if (command === "window new") {
 } else if (command === "block call" && argv.at(-1) === "program_status") {
   answer({ records: script.status ?? [{ state: "working", app: "pi", effective_app: "pi" }] });
 } else if (command === "api call") {
-  appendFileSync(join(dir, "inbox.jsonl"), `${JSON.stringify(JSON.parse(argv.at(-1)).event.payload.text)}\n`);
+  // Pi's editor holds a paste until Enter submits it, so two pastes before an Enter become one message.
+  appendFileSync(editor, JSON.parse(argv.at(-1)).event.payload.text);
   answer({});
+} else if (command === "send-key -b" && argv.at(-1) === "enter") {
+  const taken = `${editor}.${process.pid}`;
+  try {
+    renameSync(editor, taken);
+  } catch {
+    process.exit(0);
+  }
+  const text = readFileSync(taken, "utf8");
+  unlinkSync(taken);
+  if (text.trim()) appendFileSync(join(dir, "inbox.jsonl"), `${JSON.stringify(text)}\n`);
+  process.exit(0);
 } else if (command === "window ls") {
   answer({ windows: windows() });
 } else if (command === "capture -b") {

@@ -77,6 +77,7 @@ export class RexChild {
   private block?: string;
   private terminalPid?: number;
   private steers = 0;
+  private sending: Promise<void> = Promise.resolve();
   private settled = false;
   private ending = false;
 
@@ -99,26 +100,42 @@ export class RexChild {
     if (!this.settled && !this.ending) {
       // Counted before the send, so the run cannot settle while the message is on its way.
       this.steers++;
-      // Pi keeps text typed into the tab before it has started in its editor, unsubmitted.
-      const begun = await Promise.race([this.begun.then(() => true), this.exited.then(() => false)]);
-      const block = begun && !this.settled && !this.ending ? this.block : undefined;
-      let refusal: string | undefined;
-      let tooLong = false;
+      // One message at a time: pi's editor joins two pastes made before an Enter into one message.
+      const previous = this.sending;
+      let sent!: () => void;
+      this.sending = new Promise((resolve) => {
+        sent = resolve;
+      });
       try {
-        refusal = block && (await this.dialog(block));
-        if (block && !refusal) {
-          const paste = { block_id: block, event: { type: "paste", payload: { text: message } } };
-          await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
-          await this.exec(["send-key", "-b", block, "enter"]);
-          if (!this.ending) return { response: { success: true }, taken: true };
-        }
-      } catch (e) {
-        tooLong = (e as NodeJS.ErrnoException).code === "E2BIG";
+        await previous;
+        return await this.send(message);
+      } finally {
+        sent();
       }
-      this.steers--;
-      if (refusal) return { response: { success: false, error: refusal }, taken: false };
-      if (tooLong) return { response: { success: false, error: "the message is longer than one command-line argument can be; put it in a file and name the file" }, taken: false };
     }
+    return { response: undefined, taken: false };
+  }
+
+  private async send(message: string): Promise<{ response: { success: boolean; error?: string } | undefined; taken: boolean }> {
+    // Pi keeps text typed into the tab before it has started in its editor, unsubmitted.
+    const begun = await Promise.race([this.begun.then(() => true), this.exited.then(() => false)]);
+    const block = begun && !this.settled && !this.ending ? this.block : undefined;
+    let refusal: string | undefined;
+    let tooLong = false;
+    try {
+      refusal = block && (await this.dialog(block));
+      if (block && !refusal) {
+        const paste = { block_id: block, event: { type: "paste", payload: { text: message } } };
+        await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
+        await this.exec(["send-key", "-b", block, "enter"]);
+        if (!this.ending) return { response: { success: true }, taken: true };
+      }
+    } catch (e) {
+      tooLong = (e as NodeJS.ErrnoException).code === "E2BIG";
+    }
+    this.steers--;
+    if (refusal) return { response: { success: false, error: refusal }, taken: false };
+    if (tooLong) return { response: { success: false, error: "the message is longer than one command-line argument can be; put it in a file and name the file" }, taken: false };
     return { response: undefined, taken: false };
   }
 
@@ -139,32 +156,32 @@ export class RexChild {
     return blocked && `the agent is waiting on a ${blocked.kind ? `${blocked.kind} ` : ""}dialog in its Rex tab; answer it there`;
   }
 
-  private async open(argv: string[], opts: RexOptions): Promise<{ block: string; pid: number }> {
+  private async open(argv: string[], opts: RexOptions): Promise<number> {
     const { env, prompt, script, err } = this.files;
     const launch = `. ${quote(env)} && rm -- ${quote(env)} && p=$(cat ${quote(prompt)}; printf x) && p=\${p%x} && rm -- ${quote(prompt)} && cd ${quote(opts.cwd)} && exec ${argv.map(quote).join(" ")} -- "$p" 2>>${quote(err)}\n`;
     writeFileSync(script, launch, { mode: 0o600 });
     const parent = opts.session.block;
     const created = await this.rex(createResult, ["window", "new", "-s", parent, "--focus=false", "--shell=none", "--cwd", opts.cwd, "--json", "--", "sh", script]);
-    const block = created.block_ids[0];
-    const { child } = await this.rex(processResult, ["block", "call", "-b", block, "process"]);
+    // Kept as soon as each is known, so a failure from here on still closes the tab and a stop still reaches pi.
+    this.block = created.block_ids[0];
+    const { child } = await this.rex(processResult, ["block", "call", "-b", this.block, "process"]);
+    this.terminalPid = child.pid;
+    opts.onStart(child.pid);
+    if (this.ending) this.stop(opts.graceMs);
     // The label and the tab order are for the person watching; a run never fails on them.
     await this.exec(["window", "rename", "-s", parent, created.window_id, "--", opts.title]).catch(() => undefined);
     const after = await this.rex(windowsResult, ["window", "ls", "-s", parent, "--json"]).then((ls) => placeAfter(ls.windows, parent, created.window_id), () => undefined);
     if (after) await this.exec(["window", "move", "-s", parent, created.window_id, "--after", after]).catch(() => undefined);
-    return { block, pid: child.pid };
+    return child.pid;
   }
 
-  private async drive(created: Promise<{ block: string; pid: number }>, from: number, opts: RexOptions): Promise<ChildExit> {
+  private async drive(created: Promise<number>, from: number, opts: RexOptions): Promise<ChildExit> {
     const written = () => {
       const file = opts.transcript();
       return file ? jsonLines(readFileSync(file).subarray(from).toString("utf8")) : [];
     };
     try {
-      const { block, pid } = await created;
-      this.block = block;
-      this.terminalPid = pid;
-      opts.onStart(pid);
-      if (this.ending) this.stop(opts.graceMs);
+      const pid = await created;
       let run: Pick<ChildExit, "interruption"> | undefined;
       // Pi writes a failed reply before the context edit that drops it for a retry.
       let seen = -1;
@@ -173,7 +190,7 @@ export class RexChild {
         if (!alive(pid)) break;
         const entries = written();
         if (entries.some(userMessage)) this.begin();
-        const ready = settledRun(entries, this.steers);
+        const ready = settledRun(entries, this.steers, "Rex");
         run = ready && entries.length === seen ? ready : undefined;
         seen = ready ? entries.length : -1;
       }

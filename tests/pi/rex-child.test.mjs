@@ -93,6 +93,14 @@ describe("RexChild", () => {
     expect(await run.child.steer("too late")).toEqual({ response: undefined, taken: false });
   }, 15_000);
 
+  test("two steers sent at once reach pi as two messages, and the run settles on both", async () => {
+    const run = launch("start", { script: { steers: 2 } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 1);
+    const taken = { response: { success: true }, taken: true };
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([taken, taken]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: first | second" });
+  }, 15_000);
+
   test("a steer while pi shows a dialog is refused, not typed, and the run goes on", async () => {
     const run = launch("start", { script: { hang: true, status: [{ state: "blocked", kind: "permission", app: "pi", effective_app: "pi" }] } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
@@ -145,6 +153,27 @@ describe("RexChild", () => {
     expect(await run.child.exited).toMatchObject({ settled: false, errorMessage: "session target \"block:parent\" not found" });
     expect(run.pi()).toEqual([]);
     expect(run.leftovers()).toEqual([]);
+  });
+
+  test("a Rex CLI failure after the tab opens still closes the tab", async () => {
+    const run = launch("x", { script: { hang: true, fail: { "block call": "no process" } } });
+    expect(await run.child.exited).toMatchObject({ settled: false, errorMessage: "no process" });
+    expect(run.calls("block", "close")).toEqual([["block", "close", "block:child"]]);
+    expect(run.leftovers()).toEqual([]);
+  });
+
+  test("pi's pid is known before the tab is labelled, so a stop then reaches pi", async () => {
+    const run = launch("start", { script: { hang: true, delay: { "window rename": 6000 } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    const [pi] = run.pi();
+    run.child.end(GRACE);
+    await waitFor(() => !alive(pi.pid));
+    await run.child.exited;
+  }, 15_000);
+
+  test("an aborted turn is a run stopped in Rex", async () => {
+    const run = launch("x", { script: { stopReason: "aborted" } });
+    expect(await run.child.exited).toMatchObject({ settled: true, interruption: "stopped in Rex" });
   });
 
   test("the tab goes after the parent's tab and the agent tabs already following it", async () => {

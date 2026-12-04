@@ -54,13 +54,13 @@ export async function opensTabs(session: OrcaSession): Promise<boolean> {
   );
 }
 
-export function settledRun(entries: unknown[], steers: number): Pick<ChildExit, "interruption"> | undefined {
+export function settledRun(entries: unknown[], steers: number, host = "Orca"): Pick<ChildExit, "interruption"> | undefined {
   const last = entries.filter((entry) => Value.Check(messageEntry, entry) || (Value.Check(noticeEntry, entry) && entry.details.triggerTurn)).at(-1);
   if (!Value.Check(messageEntry, last) || last.message.role !== "assistant" || last.message.stopReason === "toolUse") return undefined;
   // Pi drops a failed reply it is about to retry with a context edit.
   if (entries.some((entry) => Value.Check(droppedEntry, entry) && entry.targetId === last.id)) return undefined;
   // Pi puts a steer still queued at an abort back in its editor, so it never arrives.
-  if (last.message.stopReason === "aborted") return { interruption: "stopped in Orca" };
+  if (last.message.stopReason === "aborted") return { interruption: `stopped in ${host}` };
   // Counted, not matched by text: a TUI may reshape pasted text.
   const users = entries.filter(userMessage).length;
   if (users < 1 + steers) return undefined;

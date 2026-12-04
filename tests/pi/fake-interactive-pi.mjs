@@ -38,6 +38,11 @@ if (script.hang) {
   const steer = JSON.parse(typed()[unsubmitted]);
   write("user", steer);
   write("assistant", `steered: ${steer}`, { stopReason: "stop" });
+} else if (script.steers) {
+  while (typed().length < unsubmitted + script.steers) await sleep(20);
+  const steers = typed().slice(unsubmitted).map((line) => JSON.parse(line));
+  for (const steer of steers) write("user", steer);
+  write("assistant", `steered: ${steers.join(" | ")}`, { stopReason: "stop" });
 } else if (script.retry) {
   const shorterThanAPoll = script.pollMs - 50;
   for (let attempt = 1; attempt <= 5; attempt++) {

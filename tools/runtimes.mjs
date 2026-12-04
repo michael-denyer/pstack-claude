@@ -751,7 +751,8 @@ export function agyModelNamesSection(models) {
     "subagents to fixed tier models instead of the parent session's active model.\n\n" +
     "- The model sheet is `~/.gemini/config/pstack-models.md`. It sits behind Antigravity's system protection boundary, " +
     "so outside `/setup-pstack`, do not read or write it directly from agent tools. The plugin's `SessionStart` " +
-    "hook reads it and appends any valid role lines to the session context as the user's saved pstack model choices. Take role overrides from that " +
+    "hook reads it and appends any valid role lines to the session context as the user's saved pstack model choices, " +
+    "without a reasoning effort, which `invoke_subagent` does not take. It then names each role whose saved line it ignored. Take role overrides from that " +
     "block (or from `AGENTS.md` / `GEMINI.md` when pasted there).\n" +
     `- When no saved role override is present for a role-model skill (${roleSkills(models).map(code).join(", ")}), ` +
     "omit `Model` (equivalent to `inherit`) so subagents run on the parent session's active model. Do not run " +

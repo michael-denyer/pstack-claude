@@ -1,9 +1,10 @@
 // PiChild against small scripted children, for stream edge cases the fake pi
 // cannot produce.
 import { expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 
-import { PiChild } from "../../plugins/pstack/pi/child.ts";
-import { sleep } from "./harness.mjs";
+import { PiChild, terminateGroup } from "../../plugins/pstack/pi/child.ts";
+import { alive, sleep } from "./harness.mjs";
 
 const opts = { cwd: process.cwd(), exitGraceMs: 1000 };
 const scripted = (script) => new PiChild(process.execPath, ["-e", script], opts, "p");
@@ -58,4 +59,19 @@ test("a multibyte character split across two stdout chunks reaches the final tex
   const exit = await child.exited;
   expect(exit.finalText).toBe("café ok");
   expect(exit.settled).toBe(true);
+});
+
+test("a group still ours when its run's exit settles gets SIGKILL after the grace", async () => {
+  // sh and the sleep it starts both ignore SIGTERM.
+  const group = spawn("sh", ["-c", "trap '' TERM; sleep 30"], { detached: true, stdio: "ignore" });
+  const exit = new Promise((resolve) => group.on("exit", (_code, signal) => resolve(signal)));
+  try {
+    await sleep(100);
+    await terminateGroup(group.pid, () => alive(group.pid), 300, Promise.resolve());
+    expect(await Promise.race([exit, sleep(2000).then(() => "still running")])).toBe("SIGKILL");
+  } finally {
+    try {
+      process.kill(-group.pid, "SIGKILL");
+    } catch {}
+  }
 });

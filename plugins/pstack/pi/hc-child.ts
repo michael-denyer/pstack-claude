@@ -123,7 +123,7 @@ export class HcChild {
   private stop(graceMs: number): void {
     const termination = terminalTermination(process.platform, this.terminalPid);
     if (termination.kind === "hc") void quiet(["kill", this.name]);
-    else void terminateGroup(termination.pid, () => alive(termination.pid), graceMs);
+    else void terminateGroup(termination.pid, () => alive(termination.pid), graceMs, this.exited);
   }
 
   private async turn(prompt: string): Promise<WaitResult> {

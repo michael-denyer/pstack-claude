@@ -1,61 +1,13 @@
-// omo, a Pi fork, closes every timer an extension's own code armed and still
-// holds once its session_shutdown handlers return, and warns on stderr that the
-// extension left handles open. This file records timers the way omo does: a
-// setTimeout counts until it fires or is cleared, a setInterval until it is
-// cleared, and only one armed by code under plugins/pstack/pi counts.
+// omo, a Pi fork, warns when an extension leaves a timer armed after its
+// session_shutdown handlers return. See timer-recorder.mjs for how one counts.
 import { afterEach, describe, expect, test } from "bun:test";
-import { join } from "node:path";
 
 import { registerOneShot } from "../../plugins/pstack/pi/one-shot.ts";
-import { fakeCtx, fakePi, pluginRoot, useWorld } from "./harness.mjs";
+import { alive, fakeCtx, fakePi, restore, useWorld, waitFor } from "./harness.mjs";
+import { expectNoneLeft, recordTimers, stopRecording, timersLeft } from "./timer-recorder.mjs";
 
 const setup = useWorld();
-const extensionDir = join(pluginRoot, "pi");
-const native = { setTimeout, setInterval, clearTimeout, clearInterval };
-const armed = new Map();
-let recorded = 0;
-
-// The frame that called the timer function: omo charges a timer to its creator.
-const creator = () =>
-  new Error().stack
-    .split("\n")
-    .slice(1)
-    .find((line) => !line.includes(import.meta.path)) ?? "";
-
-function recordTimers() {
-  const record = (arm, once) =>
-    function (callback, ...rest) {
-      const at = creator();
-      if (!at.includes(extensionDir)) return arm(callback, ...rest);
-      const handle = arm((...args) => {
-        if (once) armed.delete(handle);
-        callback(...args);
-      }, ...rest);
-      armed.set(handle, at.trim());
-      recorded++;
-      return handle;
-    };
-  const release = (clear) => (handle) => {
-    armed.delete(handle);
-    clear(handle);
-  };
-  globalThis.setTimeout = record(native.setTimeout, true);
-  globalThis.setInterval = record(native.setInterval, false);
-  globalThis.clearTimeout = release(native.clearTimeout);
-  globalThis.clearInterval = release(native.clearInterval);
-}
-
-afterEach(() => {
-  Object.assign(globalThis, native);
-  armed.clear();
-  recorded = 0;
-});
-
-// A recorder that saw no extension timer at all would pass vacuously.
-function expectNoneLeft() {
-  expect(recorded).toBeGreaterThan(0);
-  expect([...armed.values()]).toEqual([]);
-}
+afterEach(stopRecording);
 
 describe("session_shutdown leaves no timer armed", () => {
   test("after a foreground agent that exited on its own", async () => {
@@ -89,6 +41,19 @@ describe("session_shutdown leaves no timer armed", () => {
     recordTimers();
     const settle = pi.emit("agent_before_settle", { entries: [], continue: false, outcome: "completed" }, fakeCtx({ mode: "print" }));
     await expect(settle).rejects.toThrow("no exit");
+    expectNoneLeft();
+  });
+
+  test("once a restored orphan it reaped has exited on SIGTERM, well inside the kill grace", async () => {
+    const { w, pi, ctx } = setup({ script: { default: [{ sleep: 30000 }] } });
+    await pi.call("agent", { description: "orphan", prompt: "x", run_in_background: true }, ctx);
+    await w.until("invocation");
+    // restore() installs the next instance with the world's settings.
+    w.settings.killGraceMs = 5000;
+    recordTimers();
+    await restore(w, pi.entries);
+    await waitFor(() => w.log().every((r) => !alive(r.pid)));
+    await waitFor(() => timersLeft().length === 0, 1000);
     expectNoneLeft();
   });
 });

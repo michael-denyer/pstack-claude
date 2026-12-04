@@ -274,9 +274,14 @@ const rules = [
     phrase: "Request no merge that can outlast the turn, queued or automatic, and start no unattended work.",
   },
   {
-    source: "#536 Shipping reports a gated merge pending on entry as unwatched",
+    source: "#535 Shipping's wake-up limit cancels no gated merge pending on entry, and reports one left at turn end",
     file: "poteto-mode/playbooks/shipping.md",
-    phrase: "A gated merge already pending on entry stays as step 1 leaves it, and you report that nothing watches it after the turn.",
+    phrase: "The limit alone is no reason to cancel a gated merge already pending on entry. If one is still pending when the turn ends, report that nothing watches it.",
+  },
+  {
+    source: "#272 Shipping cancels a pending merge without step 4's gates on entry",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Inspect pending merge requests on entry, and cancel and read back any that lack the verification gates in step 4 before a lengthy review.",
   },
   {
     source: "#536 Autopilot-full arms no tick when the session can't wake itself",

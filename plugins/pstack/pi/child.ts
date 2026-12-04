@@ -7,7 +7,7 @@ import { Value } from "typebox/value";
 
 const STDERR_CAP = 8 * 1024;
 const CLOSE_AFTER_EXIT_MS = 2000;
-// How often terminateGroup checks whether a leader with no exit event to wait on is gone.
+// How often terminateGroup checks whether the group's leader is gone.
 const EXIT_POLL_MS = 50;
 
 // What this reader takes from pi's stdout. The stream is pi's, but a line, or
@@ -316,11 +316,11 @@ export function signalGroup(pid: number, signal: NodeJS.Signals): void {
 
 // SIGTERM to the group now, SIGKILL if `ours` still holds after the grace
 // period. `ours` guards both signals, since a reused pid is not ours to signal.
-// Resolves when the signal attempt ends, or earlier once the leader is gone:
-// when the caller's `exited` settles and `ours` no longer holds, or, for a
-// process with no exit to wait on, such as a restored orphan, when a poll
-// finds the leader gone. Either way no timer outlives the process. A restored
-// orphan can retry if either identity check was unavailable during this attempt.
+// Resolves when the signal attempt ends, or earlier once the leader is gone,
+// so no timer outlives it: a poll watches for that, and a caller whose `ours`
+// fails once its run's `exited` settles passes it to end the wait at once. A
+// restored orphan can retry if either identity check was unavailable during
+// this attempt.
 export function terminateGroup(pid: number, ours: () => boolean, graceMs: number, exited?: Promise<unknown>): Promise<void> {
   if (!ours()) return Promise.resolve();
   signalGroup(pid, "SIGTERM");
@@ -334,7 +334,7 @@ export function terminateGroup(pid: number, ours: () => boolean, graceMs: number
       if (ours()) signalGroup(pid, "SIGKILL");
       end();
     }, graceMs).unref();
-    const poll = exited ? undefined : setInterval(() => !alive(pid) && end(), EXIT_POLL_MS).unref();
+    const poll = setInterval(() => !alive(pid) && end(), EXIT_POLL_MS).unref();
     const settled = () => !ours() && end();
     void exited?.then(settled, settled);
   });

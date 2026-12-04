@@ -284,7 +284,7 @@ const rules = [
     phrase: "Inspect pending merge requests on entry, and cancel and read back any that lack the verification gates in step 4 before a lengthy review.",
   },
   {
-    source: "#73 Shipping resolves the driver skill through poteto-mode's Non-negotiables",
+    source: "#73 Shipping resolves the driver skill through poteto-mode's Non-negotiables, a line tools/generate.mjs stamps as DRIVER_LINE",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "Resolve the driver skill through [poteto-mode's Non-negotiables](../SKILL.md#non-negotiables).",
   },
@@ -300,9 +300,20 @@ const rules = [
       "When GitHub refuses GraphQL, as in a Claude Code cloud session where `ship-pr inspect` reports `unavailable`, nothing lands.",
   },
   {
+    source: "#529 the watcher still reports PR status over REST when GraphQL is refused",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "The watcher still reports PR status there, over REST.",
+  },
+  {
     source: "#515 Shipping without GraphQL stops at merge-ready and reads PR state over REST",
     file: "poteto-mode/playbooks/shipping.md",
-    phrase: "Stop at merge-ready, report the limit, and read PR state with the REST commands in",
+    phrase:
+      "Stop at merge-ready, report the limit, and read PR state with the REST commands in [Reading a PR from a Claude Code cloud session](../references/cloud-session-pr-reads.md).",
+  },
+  {
+    source: "#536 Shipping's wake-up limits apply only when the session can't wake itself",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "When the session cannot wake itself after the turn ends, nothing watches a request that outlasts the turn.",
   },
   {
     source: "#536 Shipping stops a PR that needs a merge outlasting the turn at merge-ready",
@@ -322,7 +333,7 @@ const rules = [
       "Read [Merge and restack safety](../references/merge-safety.md) before merging, arming, rebasing, or retargeting.",
   },
   {
-    source: "#55 Shipping records each verdict's head, base, and patch-id",
+    source: "upstream's verdict record, kept by #272 when upstream cut it, with the base branch from #82",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "Record each verdict's head SHA, base SHA, base branch, and stable `git patch-id` of the base-to-head diff.",
   },
@@ -330,6 +341,11 @@ const rules = [
     source: "#82 a matching patch-id keeps a review only where it still applies",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "A matching patch-id keeps a review only after you check that it applies to the new destination and dependencies",
+  },
+  {
+    source: "#82 Shipping reruns checks and mergeability after every rewrite or retarget",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "and rerun checks and mergeability after every rewrite or retarget.",
   },
   {
     source: "#82 Shipping merges under a service-enforced head condition",
@@ -388,7 +404,7 @@ const rules = [
       "replay only its own commits onto the merge result from the recorded old parent boundary, as in the safety reference, and push with a lease on the remote SHA captured before the rewrite.",
   },
   {
-    source: "#55 Shipping runs the installed plugin's stack watcher under /loop in dynamic mode",
+    source: "#55 Shipping runs the installed plugin's stack watcher; #272 kept upstream's \"under /loop in dynamic mode\" when upstream cut it",
     file: "poteto-mode/playbooks/shipping.md",
     phrase:
       "`skills/poteto-mode/scripts/watch-pr/watch-pr --queued-stack` under the installed plugin, under `/loop` in dynamic mode",
@@ -400,9 +416,14 @@ const rules = [
       "At each wakeup, compare the landing revision, including the base OID, with the approved record through `ship-pr inspect`, and cancel a pending request whose evidence no longer applies.",
   },
   {
-    source: "#82 the watcher owns GitHub blocker classification",
+    source: "#56 the watcher owns blocker classification, GitHub's since #82",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "The watcher owns GitHub blocker classification.",
+  },
+  {
+    source: "#56 and #82 Shipping keeps BLOCKER reasons and routes them through babysit",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Preserve `BLOCKER` reasons and route them through `playbooks/babysit.md`:",
   },
   {
     source: "#223 Shipping routes behind-base to the topology owner",
@@ -411,17 +432,17 @@ const rules = [
       "conflicts and `behind-base` to the topology owner, threads and CI to the PR owner, human approval gates to a wait.",
   },
   {
-    source: "#82 Shipping does not rearm an unchanged blocker",
+    source: "#56 Shipping does not rearm an unchanged blocker",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "Do not rearm an unchanged blocker.",
   },
   {
-    source: "#82 WAITING and pending checks are not terminal",
+    source: "#56 WAITING is non-terminal, and #82 pending checks are neither failure nor completion",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "`WAITING`, including `merge-queue`, is non-terminal. Pending checks are neither failure nor completion.",
   },
   {
-    source: "#56 unknown watcher state never permits a merge",
+    source: "#56 Shipping diagnoses TIMEOUT and status-query blockers, and #82 unknown state never permits a merge",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "Diagnose `TIMEOUT` and `status-query` blockers, since unknown state never permits a merge.",
   },

@@ -268,6 +268,26 @@ const rules = [
     file: "show-me-your-work/SKILL.md",
     phrase: "The `reviewed by` line names the model that read the trail, not a unit's code reviewer.",
   },
+  {
+    source: "#536 Shipping requests no merge that outlasts a turn it can't wake from",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Request no merge that can outlast the turn, queued or automatic, and start no unattended work.",
+  },
+  {
+    source: "#535 Shipping's wake-up limit cancels no gated merge pending on entry, and reports one left at turn end",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "The limit alone is no reason to cancel a gated merge already pending on entry. If one is still pending when the turn ends, report that nothing watches it.",
+  },
+  {
+    source: "#82 Shipping cancels a pending merge without step 4's gates on entry",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Inspect pending merge requests on entry, and cancel and read back any that lack the verification gates in step 4 before a lengthy review.",
+  },
+  {
+    source: "#536 Autopilot-full arms no tick when the session can't wake itself",
+    file: "poteto-mode/playbooks/autopilot-full.md",
+    phrase: "there is no tick to arm, so start no unattended work and report the limit to the operator before the first owner starts.",
+  },
 ];
 
 describe("port-local skill rules", () => {

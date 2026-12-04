@@ -57,8 +57,9 @@ case "$runtime" in
     : "${PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
     # Vibe reads $VIBE_HOME when it is set and expands a leading ~. The hook
     # runs in the plugin root, so any other relative value would name another
-    # directory than Vibe's; ignore it. Under Git Bash on Windows an absolute
-    # value starts with a drive letter.
+    # directory than Vibe's; ignore it. Under Git Bash on Windows the block
+    # below first turns each form Vibe reads into a drive-letter, `//` or `~/`
+    # value.
     vibe_home=${VIBE_HOME:-}
     # On Windows a backslash separates folders, so `~\vibe` is the `~/` form
     # and `\\server\share\vibe` the `//` form. One leading separator names a

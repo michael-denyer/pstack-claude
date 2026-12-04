@@ -343,9 +343,10 @@ const rules = [
     phrase: "A matching patch-id keeps a review only after you check that it applies to the new destination and dependencies",
   },
   {
-    source: "#82 Shipping reruns checks and mergeability after every rewrite or retarget",
+    source: "#82 Shipping re-verifies changed or uncertain behavior and reruns checks after every rewrite or retarget",
     file: "poteto-mode/playbooks/shipping.md",
-    phrase: "and rerun checks and mergeability after every rewrite or retarget.",
+    phrase:
+      "so re-verify changed behavior or uncertain applicability, and rerun checks and mergeability after every rewrite or retarget.",
   },
   {
     source: "#82 Shipping merges under a service-enforced head condition",
@@ -357,7 +358,7 @@ const rules = [
     source: "#82 a GitHub merge pins the head and confirms the destination first",
     file: "poteto-mode/playbooks/shipping.md",
     phrase:
-      "--match-head-commit <verified-head>`, and confirm the destination right before the request, since the head guard does not guard the base.",
+      "--repo <owner/repo> --squash --match-head-commit <verified-head>`, and confirm the destination right before the request, since the head guard does not guard the base.",
   },
   {
     source: "#82 an Origin merge waits for a proven server-side head condition",

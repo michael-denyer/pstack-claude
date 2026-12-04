@@ -28,7 +28,7 @@ const messageEntry = Type.Object({
 const droppedEntry = Type.Object({ type: Type.Literal("context_edit"), targetId: Type.String(), replacement: Type.Null() });
 const agentEntry = Type.Object({ type: Type.Literal("custom"), customType: Type.Literal(AGENTS_ENTRY), data: Type.Object({ agent: Type.Object({ id: Type.String() }), status: Type.String() }) });
 const noticeEntry = Type.Object({ type: Type.Literal("custom_message"), customType: Type.Literal(NOTICE_TYPE), details: Type.Object({ triggerTurn: Type.Boolean() }) });
-const userMessage = (entry: unknown): boolean => Value.Check(messageEntry, entry) && entry.message.role === "user";
+export const userMessage = (entry: unknown): boolean => Value.Check(messageEntry, entry) && entry.message.role === "user";
 
 export interface OrcaSession {
   cli: string;

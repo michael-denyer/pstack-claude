@@ -16,7 +16,7 @@ const append = (entry) => appendFileSync(session, `${JSON.stringify(entry)}\n`);
 const write = (role, text, extra, id) => append({ type: "message", id, message: { role, content: [{ type: "text", text }], ...extra } });
 
 const files = readdirSync(flag("--session-dir")).filter((name) => !name.endsWith(".jsonl"));
-log({ argv, prompt, files, cwd: process.cwd(), env: { PSTACK_PROBE: process.env.PSTACK_PROBE, ORCA_PANE_KEY: process.env.ORCA_PANE_KEY, ORCA_PI_STATUS_OWNED: process.env.ORCA_PI_STATUS_OWNED } });
+log({ argv, prompt, files, cwd: process.cwd(), env: { PSTACK_PROBE: process.env.PSTACK_PROBE, ORCA_PANE_KEY: process.env.ORCA_PANE_KEY, ORCA_PI_STATUS_OWNED: process.env.ORCA_PI_STATUS_OWNED }, rexBlock: process.env.REX_BLOCK });
 if (script.exit !== undefined) {
   if (script.stderr) process.stderr.write(script.stderr);
   process.exit(script.exit);

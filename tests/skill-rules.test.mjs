@@ -54,6 +54,17 @@ const rules = [
       "If the judge's family is unknown or repeats the winner's family, report the skipped cross-family check and continue with Phase D scoring.",
   },
   {
+    source: "#665 a Codex scheduled task under admin-required approvals wakes only a step that needs none",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase: "so it is a wake-up only when none of the step's commands would wait for an approval.",
+  },
+  {
+    source: "#665 the Codex CLI and IDE extension count no wake-up the docs don't show",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase:
+      "the docs don't say that one can return to a Codex CLI or IDE extension session, so count that session as unable to wake itself after the turn ends.",
+  },
+  {
     source: "#71 callable driver policy",
     file: "poteto-mode/SKILL.md",
     phrase: "fall back to `run` when the repo has none",
@@ -287,6 +298,12 @@ const rules = [
     source: "#536 Autopilot-full arms no tick when the session can't wake itself",
     file: "poteto-mode/playbooks/autopilot-full.md",
     phrase: "there is no tick to arm, so start no unattended work and report the limit to the operator before the first owner starts.",
+  },
+  {
+    source: "#658 Autonomous run picks no wake mechanism when the session can't wake itself",
+    file: "poteto-mode/playbooks/autonomous-run.md",
+    phrase:
+      "When the session cannot wake itself after the turn ends, there is no wake mechanism to pick. Say so before the first iteration, and run only while the turn is active.",
   },
 ];
 

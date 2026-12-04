@@ -1,6 +1,6 @@
 // The live suite's model prediction, against a stand-in for Pi's catalog commands.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 function catalogWorld() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pstack-live-harness-")));
+  const root = mkdtempSync(join(tmpdir(), "pstack-live-harness-"));
   roots.push(root);
   const bin = join(root, "bin");
   const agentDir = join(root, "agent");

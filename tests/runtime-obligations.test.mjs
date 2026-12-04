@@ -96,7 +96,7 @@ describe("a declared Windows hook form the hook source lacks", () => {
       "Vibe",
       "powershell-polyglot",
       edited(vibeHooks, (text) => text.replace(/^command = .*$/m, () => `command = 'sh "$PLUGIN_ROOT/hooks/session-start.sh" vibe'`)),
-      /^Vibe: windowsHook declares "powershell-polyglot", but .*hooks\.toml has no PowerShell half free of sh expansions that exits before the sh half in: sh /,
+      /^Vibe: windowsHook declares "powershell-polyglot", but .*hooks\.toml has no PowerShell half free of sh expansions and cmd\.exe operators that exits before the sh half, then a cmd\.exe half after "# >NUL 2>NUL &", in: sh /,
     ],
   ])("%s declares %s and fails when its hooks file drops it", (name, form, over, fault) => {
     expect(row(name).windowsHook.form).toBe(form);
@@ -109,7 +109,25 @@ describe("a declared Windows hook form the hook source lacks", () => {
   // expands `$(`, backticks, and `${`.
   test.each(["$(whoami)", "`whoami`", "${HOME}"])("Vibe fails a PowerShell half holding %s", (text) => {
     const over = edited(vibeHooks, (source) => source.replace("session-start.ps1 vibe", () => `session-start.ps1 vibe ${text}`));
-    expect(faultsOf("Vibe", {}, over)).toEqual([expect.stringMatching(/hooks\.toml has no PowerShell half .*that exits before the sh half in: set pstack /)]);
+    expect(faultsOf("Vibe", {}, over)).toEqual([expect.stringMatching(/hooks\.toml has no PowerShell half .*that exits before the sh half, .* in: set pstack /)]);
+  });
+
+  // cmd.exe reads Vibe's PowerShell half outside any quote, where it acts on
+  // these characters before its own half runs.
+  test.each(["&", "|", "<", ">", "^", "%"])("Vibe fails a PowerShell half holding %s", (text) => {
+    const over = edited(vibeHooks, (source) => source.replace("session-start.ps1 vibe ;", () => `session-start.ps1 vibe ${text} ;`));
+    expect(faultsOf("Vibe", {}, over)).toEqual([expect.stringMatching(/hooks\.toml has no PowerShell half .* in: set pstack /)]);
+  });
+
+  // The command before #648 had no cmd.exe half, and an unpaired quote in the
+  // sh half would leave cmd.exe inside a string at the `&`.
+  test.each([
+    ["no cmd.exe half", (source) => source.replace(/ # >NUL 2>NUL & [^']*/, "")],
+    ["an sh half with an unpaired quote", (source) => source.replace("vibe # >NUL", () => 'vibe" # >NUL')],
+  ])("Vibe fails a command with %s", (_, edit) => {
+    const over = edited(vibeHooks, edit);
+    expect(over[vibeHooks]).not.toBe(readFileSync(join(root, vibeHooks), "utf8"));
+    expect(faultsOf("Vibe", {}, over)).toEqual([expect.stringMatching(/hooks\.toml has no PowerShell half .* in: set pstack /)]);
   });
 
   // The form check passes an argv that starts powershell.exe; the command

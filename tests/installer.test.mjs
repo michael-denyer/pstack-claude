@@ -587,6 +587,19 @@ describe("open-pstack CLI", () => {
       expect(readFileSync(join(tarball, "NOTICE.md"), "utf8")).toContain(
         `](https://github.com/michael-denyer/pstack-claude/blob/v${version}/CHANGES.md)`,
       );
+      // Code spans are not links, so the link rewrite leaves them. They name
+      // repository paths, including ones outside plugin/, and the staged copy
+      // says so on its first line. The repository's own notices stay as written.
+      const pathNote = `Backticked paths name files in the [repository at this release](https://github.com/michael-denyer/pstack-claude/tree/v${version}), not in this package.`;
+      const notice = readFileSync(join(tarball, "NOTICE.md"), "utf8");
+      const skillsNotice = readFileSync(join(tarball, "NOTICE-skills.md"), "utf8");
+      expect(notice.startsWith(`${pathNote}\n`)).toBe(true);
+      expect(skillsNotice.startsWith(`${pathNote}\n`)).toBe(true);
+      expect(notice).toContain("`plugins/pstack/.codex-plugin/plugin.json`");
+      expect(notice).toContain("`.agents/plugins/marketplace.json`");
+      expect(skillsNotice).toContain("`tools/forks.json`");
+      expect(readFileSync(join(repoRoot, "NOTICE.md"), "utf8").includes(pathNote)).toBe(false);
+      expect(readFileSync(join(repoRoot, "NOTICE-skills.md"), "utf8").includes(pathNote)).toBe(false);
     } finally {
       rmSync(tarball, { recursive: true, force: true });
       for (const staged of ["plugin", "LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "NOTICE.md", "NOTICE-skills.md"])

@@ -27,7 +27,16 @@ export function liveModels(root, head = "") {
 // model rather than the pi table's, when pi lists it. pi has no
 // machine-readable model list, so this reads its table and fails if the
 // parent's model is not in it.
+//
+// An RPC session refreshes pi's catalog from pi.dev in the background and
+// stores it in the agent dir, while --list-models fetches nothing and lists
+// pi's built-in models plus what is stored, so on a fresh agent dir the two disagree once pi.dev lists a model the
+// installed pi does not (gpt-6.2-sol on pi 1.5.1). Refreshing first stores
+// pi.dev's catalog for the listing and for every session started after it,
+// and a session skips its own fetch for four hours after a refresh.
 export function agentModels(root, sheet, parentModel, env, aliases) {
+  const refresh = spawnSync("pi", ["update", "--models"], { env, encoding: "utf8" });
+  if (refresh.status !== 0) throw new Error(`pi update --models failed: ${refresh.stderr}`);
   const run = spawnSync("pi", ["--list-models"], { env, encoding: "utf8" });
   if (run.status !== 0) throw new Error(`pi --list-models failed: ${run.stderr}`);
   const listed = new Set(run.stdout.split("\n").map((line) => line.trim().split(/\s+/).slice(0, 2).join("/")));

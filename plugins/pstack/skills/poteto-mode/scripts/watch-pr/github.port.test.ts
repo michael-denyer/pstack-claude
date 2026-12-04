@@ -509,13 +509,13 @@ describe("a workflow run between two of its jobs", () => {
   // stage, or when the first job waits on an environment or a concurrency
   // group. Only Actions sets waiting, pending and requested.
   it("keeps a suite pending while some run has not started and none finished", () => {
-    expect(
-      betweenJobsCheck(
-        running,
-        runPages(started("in_progress", 2), started("queued", 1)),
-        now
-      )
-    ).toMatchObject({ kind: "pending" });
+    for (const runs of [
+      [started("in_progress", 2), started("queued", 1)],
+      [started("queued", 1), started("in_progress", 2)],
+    ])
+      expect(betweenJobsCheck(running, runPages(...runs), now)).toMatchObject({
+        kind: "pending",
+      });
     for (const status of ["waiting", "pending", "requested"])
       expect(
         betweenJobsCheck(running, runPages(started(status, 1)), now)
@@ -658,12 +658,19 @@ describe("a workflow run between two of its jobs", () => {
 
   // Copilot's code review is an Actions job that gh does not list. It is
   // created queued and started 4 to 6 s later on 8 grafana/grafana reviews
-  // (2026-12-04). Its workflow path names it, as in cloud-reader.ts.
+  // (2026-12-04). Its workflow path names it, as in cloud-reader.ts, which
+  // keeps other dynamic workflows such as CodeQL default setup.
   it("reads the head clean through the real reader while Copilot's review is queued", () => {
     const copilot = "dynamic/agents/copilot-pull-request-reviewer";
     expect(
       readHead({ 9333: runPages(started("queued", 1)) }, { 9333: copilot })
     ).toEqual(passed);
+    expect(
+      readHead(
+        { 9333: runPages(started("queued", 1)) },
+        { 9333: "dynamic/github-code-scanning/codeql" }
+      )
+    ).toEqual(pending);
     expect(
       readHead(
         { 9333: runPages(started("queued", 1)), 9334: runPages(done(5)) },

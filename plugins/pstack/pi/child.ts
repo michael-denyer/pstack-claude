@@ -123,6 +123,7 @@ export class PiChild {
         if (done) return;
         done = true;
         this.open = false;
+        clearTimeout(this.closeTimer);
         stdout.end();
         if (spawnError) this.errorMessage = spawnError.message;
         for (const settle of this.pending.values()) settle(undefined);
@@ -214,7 +215,7 @@ export class PiChild {
   }
 
   private terminate(graceMs: number): void {
-    if (this.pid) terminateGroup(this.pid, () => this.running, graceMs);
+    if (this.pid) terminateGroup(this.pid, () => this.running, graceMs, this.exited);
   }
 
   // Signals the child's group only while the child itself is alive: once it
@@ -315,13 +316,19 @@ export function signalGroup(pid: number, signal: NodeJS.Signals): void {
 // period. `ours` guards both signals, since a reused pid is not ours to signal.
 // Resolves when the signal attempt ends, not when the process exits. A restored
 // orphan can retry if either identity check was unavailable during this attempt.
-export function terminateGroup(pid: number, ours: () => boolean, graceMs: number): Promise<void> {
+// A caller whose `ours` can never hold again once `exited` settles passes it,
+// so no timer outlives the process.
+export function terminateGroup(pid: number, ours: () => boolean, graceMs: number, exited?: Promise<unknown>): Promise<void> {
   if (!ours()) return Promise.resolve();
   signalGroup(pid, "SIGTERM");
   return new Promise((resolve) => {
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       if (ours()) signalGroup(pid, "SIGKILL");
       resolve();
     }, graceMs).unref();
+    void exited?.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
   });
 }

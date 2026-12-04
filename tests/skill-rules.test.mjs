@@ -268,6 +268,21 @@ const rules = [
     file: "show-me-your-work/SKILL.md",
     phrase: "The `reviewed by` line names the model that read the trail, not a unit's code reviewer.",
   },
+  {
+    source: "#536 Shipping requests no merge that outlasts a turn it can't wake from",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "Request no merge that can outlast the turn, queued or automatic, and start no unattended work.",
+  },
+  {
+    source: "#536 Shipping reports a gated merge pending on entry as unwatched",
+    file: "poteto-mode/playbooks/shipping.md",
+    phrase: "A gated merge already pending on entry stays as step 1 leaves it, and you report that nothing watches it after the turn.",
+  },
+  {
+    source: "#536 Autopilot-full arms no tick when the session can't wake itself",
+    file: "poteto-mode/playbooks/autopilot-full.md",
+    phrase: "there is no tick to arm, so start no unattended work and report the limit to the operator before the first owner starts.",
+  },
 ];
 
 describe("port-local skill rules", () => {

@@ -44,6 +44,14 @@ describe("registry", () => {
     expect(flag(second, "--session-id")).toBe(flag(first, "--session-id"));
   });
 
+  test("list_agents survives a reload on omo, whose getEntries returns a Promise", async () => {
+    const { w, pi, ctx } = setup();
+    const { details } = await pi.call("agent", { description: "remember me", prompt: "x", model: "haiku" }, ctx);
+
+    const reloaded = await restore(w, pi.entries, "reload", { asyncEntries: true });
+    expect(await listAgents(reloaded, ctx)).toMatchObject([{ id: details.agentId, status: "completed" }]);
+  });
+
   test("a restored agent whose process outlived its parent is killed, and an unrelated pid is left alone", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "running" }, { sleep: 30000 }] } });
     await pi.call("agent", { description: "orphan", prompt: "x", run_in_background: true }, ctx);

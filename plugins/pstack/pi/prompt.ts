@@ -36,10 +36,15 @@ export function registerPromptSections(pi: ExtensionAPI, settings: Settings): vo
   const mandateFile = join(settings.pluginRoot, "hooks", "session-start-context.md");
   pi.on("before_agent_start", (event, ctx) => {
     const sheet = readSheet(settings.agentDir, ctx.cwd);
-    const sections = event.systemPromptOptions.sections;
-    sections[PARALLEL_SECTION] = PARALLEL_CALLS;
-    sections[TOOLS_SECTION] = piToolsNote(settings.pluginRoot);
+    const sections: Record<string, string> = {
+      [PARALLEL_SECTION]: PARALLEL_CALLS,
+      [TOOLS_SECTION]: piToolsNote(settings.pluginRoot),
+    };
     if (settings.depth === 0 && !sheet?.hookOff) sections[MANDATE_SECTION] = piMandate(settings.pluginRoot, readFileSync(mandateFile, "utf8"));
     if (sheet) sections[SHEET_SECTION] = sheet.text;
+    // omo, a Pi fork, has no sections map; there they join the turn's system prompt.
+    const target = event.systemPromptOptions.sections;
+    if (!target) return { systemPrompt: [event.systemPrompt, ...Object.values(sections)].join("\n\n") };
+    Object.assign(target, sections);
   });
 }

@@ -78,7 +78,7 @@ export function fakePi() {
   };
 }
 
-export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id: "parent-model" }, mode = "tui", hasUI = false, ui = { notify() {} }, idle = true, pending = () => false, auth = "configured" } = {}) {
+export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id: "parent-model" }, mode = "tui", hasUI = false, ui = { notify() {} }, idle = true, pending = () => false, auth = "configured", asyncEntries = false } = {}) {
   return {
     cwd,
     mode,
@@ -91,7 +91,8 @@ export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id
     },
     isIdle: () => (typeof idle === "function" ? idle() : idle),
     hasPendingMessages: pending,
-    sessionManager: { getSessionId: () => "parent-session", getEntries: () => entries },
+    // asyncEntries: omo's SessionManager returns the entries as a Promise.
+    sessionManager: { getSessionId: () => "parent-session", getEntries: () => (asyncEntries ? Promise.resolve(entries) : entries) },
   };
 }
 

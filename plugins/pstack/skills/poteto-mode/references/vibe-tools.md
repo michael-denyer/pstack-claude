@@ -1,6 +1,6 @@
 # Vibe mapping
 
-Vibe loads pstack as a native plugin. Its manifest registers each skill as `pstack:<name>`, so `poteto-mode` is invoked as `pstack:poteto-mode` with the `skill` tool, and it declares a `session_start` hook that adds the poteto-mode mandate to the session's next user message. The four bundled agents load as subagent configurations under their `pstack:` names. Vibe's native format needs the manifest at the plugin root, so the installer copies the build's manifest and its `ai.mistral.vibe` directory there after the shared tree.
+Vibe loads pstack as a native plugin. Its manifest registers each skill as `pstack:<name>`, so `poteto-mode` is invoked as `pstack:poteto-mode` with the `skill` tool, and it declares a `session_start` hook that adds the poteto-mode mandate to the session's next user message. On native Windows the hook runs in the session's shell, as Vibe 3.2 picks it: Git Bash runs `session-start.sh`, and PowerShell, which Vibe uses when it finds no Git Bash, runs `session-start.ps1`. The four bundled agents load as subagent configurations under their `pstack:` names. Vibe's native format needs the manifest at the plugin root, so the installer copies the build's manifest and its `ai.mistral.vibe` directory there after the shared tree.
 
 ## Tool actions
 

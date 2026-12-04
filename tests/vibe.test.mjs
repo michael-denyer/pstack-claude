@@ -76,7 +76,7 @@ test("the Vibe build carries the native manifest, the routing hook, and one docu
   expect(hooks).toContain("session-start.sh");
   // Vibe's session staging drops the executable bit, so the hook runs the
   // script through sh rather than executing it directly.
-  expect(hooks).toContain('command = "sh ');
+  expect(Bun.TOML.parse(hooks).hooks[0].command).toEndWith(' ; sh "$PLUGIN_ROOT/hooks/session-start.sh" vibe');
 
   const documents = readdirSync(join(build, "ai.mistral.vibe/agents")).sort();
   const agents = readdirSync(join(repoRoot, "plugins/pstack/agents"))

@@ -170,7 +170,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
 // command as one -Command argument behind a prelude that sets UTF-8 output
 // (WindowsTerminalBackend.command_argv), starts it in the plugin root, and
 // builds the command line with Python's subprocess.list2cmdline.
-const vibeCommand = Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command;
+const vibeCommand = windowsCommand("Vibe");
 const vibePrelude = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [Console]::OutputEncoding; ";
 // vibe-context.awk joins the mandate's lines, so its final newline drops.
 const vibeContext = { hook_specific_output: { additional_context: mandate.replace(/\n$/, "") } };
@@ -330,7 +330,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
       expect({ status: r.status, out: r.stdout, err: r.stderr.trimEnd() }).toEqual({
         status: 2,
         out: "",
-        err: `session-start.ps1: unknown runtime '${arg}' (expected codex, copilot, or muse)`,
+        err: `session-start.ps1: unknown runtime '${arg}' (expected codex, copilot, muse, or vibe)`,
       });
     });
   }
@@ -546,6 +546,11 @@ const sheetChecks = {
   Antigravity: (sheet, off) => {
     const { out, mandate: agyMandate } = runAgyHook({ sheet });
     expect(out).toEqual(off ? {} : { injectSteps: [{ systemMessage: { systemMessage: agyMandate } }] });
+  },
+  // Vibe picks PowerShell 7 before Windows PowerShell when both are on PATH.
+  Vibe: (sheet, off) => {
+    const { status, out, err } = runVibePowerShellHook("PowerShell 7", { sheet });
+    expect({ status, out: off ? out : JSON.parse(out), err }).toEqual({ status: 0, out: off ? "" : vibeContext, err: "" });
   },
 };
 

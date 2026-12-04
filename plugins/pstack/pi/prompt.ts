@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, ExtensionHandler } from "@earendil-works/pi-coding-agent";
 
 import { readSheet, type Settings } from "./config.ts";
 
@@ -34,7 +34,7 @@ function piMandate(pluginRoot: string, text: string): string {
 // the mandate: SessionStart does not run for subagents.
 export function registerPromptSections(pi: ExtensionAPI, settings: Settings): void {
   const mandateFile = join(settings.pluginRoot, "hooks", "session-start-context.md");
-  pi.on("before_agent_start", (event, ctx) => {
+  const addSections: ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult> = (event, ctx) => {
     const sheet = readSheet(settings.agentDir, ctx.cwd);
     const sections: Record<string, string> = {
       [PARALLEL_SECTION]: PARALLEL_CALLS,
@@ -46,5 +46,13 @@ export function registerPromptSections(pi: ExtensionAPI, settings: Settings): vo
     const target = event.systemPromptOptions.sections;
     if (!target) return { systemPrompt: [event.systemPrompt, ...Object.values(sections)].join("\n\n") };
     Object.assign(target, sections);
-  });
+  };
+  // omo composes the next turn's system prompt before it has a prompt, as a
+  // preview, and calls only handlers registered previewSafe for it; while one
+  // is not, it skips the preview, and with it --print-prompt-sizes and its
+  // prompt-cache prewarm. This handler only reads the sheet and the mandate,
+  // asking git for the project root once per directory, and returns what the
+  // turn gets. Pi's on() takes no options and ignores the third argument.
+  const on: (event: "before_agent_start", handler: typeof addSections, options: { previewSafe: boolean }) => unknown = pi.on;
+  on.call(pi, "before_agent_start", addSections, { previewSafe: true });
 }

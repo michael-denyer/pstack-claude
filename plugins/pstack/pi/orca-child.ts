@@ -213,7 +213,7 @@ export class OrcaChild {
 
   private stop(graceMs: number): void {
     const pid = this.terminalPid;
-    if (pid !== undefined) void terminateGroup(pid, () => alive(pid), graceMs);
+    if (pid !== undefined) void terminateGroup(pid, () => alive(pid), graceMs, this.exited);
   }
 
   private async close(graceMs: number): Promise<void> {

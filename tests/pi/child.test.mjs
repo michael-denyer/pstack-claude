@@ -1,9 +1,11 @@
 // PiChild against small scripted children, for stream edge cases the fake pi
 // cannot produce.
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 
-import { PiChild } from "../../plugins/pstack/pi/child.ts";
-import { sleep } from "./harness.mjs";
+import { PiChild, terminateGroup } from "../../plugins/pstack/pi/child.ts";
+import { alive, sleep } from "./harness.mjs";
+import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 
 const opts = { cwd: process.cwd(), exitGraceMs: 1000 };
 const scripted = (script) => new PiChild(process.execPath, ["-e", script], opts, "p");
@@ -58,4 +60,40 @@ test("a multibyte character split across two stdout chunks reaches the final tex
   const exit = await child.exited;
   expect(exit.finalText).toBe("café ok");
   expect(exit.settled).toBe(true);
+});
+
+const groups = [];
+afterEach(() => {
+  stopRecording();
+  for (const pid of groups.splice(0)) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {}
+  }
+});
+
+// A process group led by a sh that ignores SIGTERM and then execs a sleep, which
+// keeps ignoring it. Resolves once the trap is set.
+async function ignoringSigterm() {
+  const group = spawn("sh", ["-c", "trap '' TERM; echo ready; exec sleep 30"], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  groups.push(group.pid);
+  await new Promise((resolve) => group.stdout.once("data", resolve));
+  return group;
+}
+
+test("a group still ours when its run's exit settles gets SIGKILL after the grace", async () => {
+  const group = await ignoringSigterm();
+  const exit = new Promise((resolve) => group.on("exit", (_code, signal) => resolve(signal)));
+  await terminateGroup(group.pid, () => alive(group.pid), 300, Promise.resolve());
+  expect(await Promise.race([exit, sleep(2000).then(() => "still running")])).toBe("SIGKILL");
+});
+
+test("a leader still alive when its run's exit settles ends the grace timer once it is gone", async () => {
+  const group = await ignoringSigterm();
+  recordTimers();
+  const ended = terminateGroup(group.pid, () => alive(group.pid), 5000, Promise.resolve());
+  await sleep(100);
+  process.kill(-group.pid, "SIGKILL");
+  expect(await Promise.race([ended.then(() => "ended"), sleep(2000).then(() => "waiting")])).toBe("ended");
+  expectNoneLeft();
 });

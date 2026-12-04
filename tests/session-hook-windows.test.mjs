@@ -650,7 +650,7 @@ test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))
 for (const { runtime, file } of sheetReadersIn(TESTS)) {
   describe.skipIf(process.platform !== "win32" && !required)(`Windows ${runtime} SessionStart hook, through ${file.split("/").at(-1)}`, () => {
     for (const { name, sheet, off } of sheetCasesFor(runtime, file, TESTS)) {
-      test(`${off ? "injects nothing" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
+      test(`${off ? "leaves out the mandate" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
     }
   });
 }

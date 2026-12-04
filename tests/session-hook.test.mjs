@@ -272,7 +272,7 @@ describe("SessionStart hook", () => {
       });
 
       for (const { name, sheet, off } of sheetCasesFor(ROWS[runtime.split(" ")[0]], SESSION_START_SH, "tests/session-hook.test.mjs")) {
-        test(`${off ? "injects nothing" : "injects the mandate"} when the sheet has ${name}`, () => {
+        test(`${off ? "leaves out the mandate" : "injects the mandate"} when the sheet has ${name}`, () => {
           const r = runHook(runtime, sheet);
           expect({ ...r, out: off && runtime !== "agy" ? r.out : wrap(r.out) }).toEqual({ status: 0, out: expected(off, sheet), err: "" });
         });

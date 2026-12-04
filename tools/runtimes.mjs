@@ -269,7 +269,7 @@ export const RUNTIMES = [
       file: "vibe/ai.mistral.vibe/hooks.toml",
       why:
         "Vibe runs a hook's command in the session's shell; under Git Bash the sh command runs and reads the sheet " +
-        "(tests/session-hook-windows.test.mjs), and in a PowerShell or cmd session nothing here establishes that it runs (#631)",
+        "(tests/session-hook-windows.test.mjs), and in a PowerShell or cmd session nothing here establishes that it runs (#641)",
     },
     sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
     reflect: { unknown: "vibe-tools.md's reflect row covers transcripts only, and the file names no folder Vibe loads project skills from" },

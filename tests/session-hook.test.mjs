@@ -607,6 +607,15 @@ function runMuseHook(sheet, env = {}, plugin = pluginRoot) {
   }
 }
 
+// On Windows these name Vibe's home (tests/session-hook-windows.test.mjs). Here
+// a backslash is part of a file name, so each is a relative name the hook
+// ignores, and the sheet stays in ~/.vibe.
+describe("Vibe VIBE_HOME values that only Windows reads as folders", () => {
+  test.each(["~\\tvibe", "\\tvibe", "\\\\server\\share\\tvibe"])("reads ~/.vibe for %s", (value) => {
+    expect(runHook("vibe", "session hook: off\n", undefined, { VIBE_HOME: value })).toEqual({ status: 0, out: "", err: "" });
+  });
+});
+
 describe("Muse SessionStart context", () => {
   test("injects nothing under a Windows sh, where the PowerShell hook owns Muse", () => {
     const bin = mkdtempSync(join(tmpdir(), "pstack-hook-bin-"));

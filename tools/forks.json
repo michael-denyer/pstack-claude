@@ -54,6 +54,12 @@
       "since": "0.9.2",
       "upstream": "not-proposed"
     },
+    "plugins/pstack/skills/poteto-mode/playbooks/autonomous-run.md": {
+      "kind": "policy",
+      "why": "When the session cannot wake itself after the turn ends, the run picks no wake mechanism, says so before the first iteration, and runs only while the turn is active.",
+      "since": "0.9.177",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/poteto-mode/playbooks/autopilot-full.md": {
       "kind": "policy",
       "why": "Owners stop at merge-ready and the operator clicks every merge, with the patch-id rule governing re-verification if trunk moves first, instead of each owner merging after a clean verdict, and the root writes the program objective into the store's notes.md on the go and re-reads it each tick, arms the tick as a dynamic-mode /loop, states the program's size before the first owner starts and waits for the operator's go above three owners, scopes review lanes to what the diff breaks, and stops a PR at two fix-forwards. When the session cannot wake itself after the turn ends, the root arms no tick, starts no unattended work, and reports the limit before the first owner starts.",

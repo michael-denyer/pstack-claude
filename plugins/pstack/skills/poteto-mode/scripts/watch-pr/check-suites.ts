@@ -37,7 +37,7 @@ export interface ParsedSuiteRead {
 // Between two jobs of a workflow run, gh can list only passed jobs while the
 // run's suite is unfinished. The next job was created at most 11 s after the
 // job it waited on finished, over 158 such jobs on grafana, n8n and pytorch
-// (2026-12-04), often before the suite's check runs were read. GitHub can also
+// (2026-12-04). GitHub can also
 // leave a suite unfinished long after its last run: on 8 such suites the
 // newest run had finished 6 to 116 days before.
 export const BETWEEN_JOBS_MS = 120_000;

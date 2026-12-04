@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { which } from "../installer/lib/detect.mjs";
 import { execute } from "../installer/lib/steps.mjs";
 import { HARNESSES } from "../installer/lib/harnesses.mjs";
+import { validateSkillsTree } from "../tools/validate-skills.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const cli = join(repoRoot, "installer/bin/open-pstack.mjs");
@@ -557,6 +558,38 @@ describe("open-pstack CLI", () => {
     });
     expect(r.stdout.split(" ")[0]).toBe("100755");
   });
+
+  // npm pack runs prepack, which stages the plugin and the repository's notices
+  // into installer/. A relative link in a shipped Markdown file must land on a
+  // file the tarball carries, so NOTICE.md's links to other repository files
+  // point at the release's tag instead.
+  test("every local Markdown link in the npm tarball resolves inside it", () => {
+    const installer = join(repoRoot, "installer");
+    const pack = onWindows
+      ? spawnSync("npm pack --dry-run --json", { cwd: installer, encoding: "utf8", shell: true })
+      : spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: installer, encoding: "utf8" });
+    expect({ status: pack.status, err: pack.status === 0 ? "" : pack.stderr }).toEqual({ status: 0, err: "" });
+    const [{ version, files }] = JSON.parse(pack.stdout);
+    const tarball = mkdtempSync(join(tmpdir(), "open-pstack-tarball-"));
+    try {
+      for (const { path } of files) {
+        mkdirSync(dirname(join(tarball, path)), { recursive: true });
+        cpSync(join(installer, path), join(tarball, path));
+      }
+      let problems = null;
+      try {
+        validateSkillsTree(tarball);
+      } catch (error) {
+        problems = error.message;
+      }
+      expect(problems).toBeNull();
+      expect(readFileSync(join(tarball, "NOTICE.md"), "utf8")).toContain(
+        `](https://github.com/michael-denyer/pstack-claude/blob/v${version}/CHANGES.md)`,
+      );
+    } finally {
+      rmSync(tarball, { recursive: true, force: true });
+    }
+  }, 60000);
 
   run("--version prints the repo version", () => {
     const version = readFileSync(join(repoRoot, "VERSION"), "utf8").trim();

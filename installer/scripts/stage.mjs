@@ -30,9 +30,12 @@ for (const name of besidePackage) {
 // The notices link repository files by relative path. Only the files above
 // travel beside them, so a plain link to any other file points at this
 // release's tag on GitHub instead. A target that starts with `.` or `<` is
-// left as written, for the tarball link test to judge.
+// left as written, for the tarball link test to judge. Code spans are not
+// links: they keep repository paths, including ones outside plugin/, and the
+// first line of each staged notice says so.
 const pkg = JSON.parse(readFileSync(join(installer, "package.json"), "utf8"));
 const tagTree = `${pkg.repository.url.replace(/^git\+/, "").replace(/\.git$/, "")}/blob/v${pkg.version}`;
+const pathNote = `Backticked paths are repository paths at [this release](${tagTree.replace("/blob/", "/tree/")}). This package holds \`plugins/pstack/\` as \`plugin/\`.\n\n`;
 for (const name of besidePackage.filter((n) => n.endsWith(".md"))) {
   const file = join(installer, name);
   const text = readFileSync(file, "utf8").replace(/\]\(([^)\s]+)\)/g, (link, target) =>
@@ -40,5 +43,5 @@ for (const name of besidePackage.filter((n) => n.endsWith(".md"))) {
       ? link
       : `](${tagTree}/${target})`,
   );
-  writeFileSync(file, text);
+  writeFileSync(file, pathNote + text);
 }

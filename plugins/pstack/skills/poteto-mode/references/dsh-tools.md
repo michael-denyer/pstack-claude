@@ -24,7 +24,7 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | Wait for shell output | `job_output`, with the background job ID and `wait: true` when blocked. |
 | Cancel a background job | `job_kill`, for a job rather than an agent or Host. |
 | Long-running objective | `create_goal`, only for a direct human long-running objective under DSH's goal contract. |
-| `ScheduleWakeup` / recurring `loop` | No one-to-one equivalent. Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. |
+| `ScheduleWakeup` / recurring `loop` | No one-to-one equivalent. Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. Nothing here shows that a schedule returns to this session after the turn ends, so count the session as unable to wake itself. |
 
 ## Subagent policy
 

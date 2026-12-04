@@ -882,8 +882,9 @@ const sessionStartHooks = (source) => (Array.isArray(source.hooks) ? source.hook
 // `set <name> "\" ; <PowerShell> ; exit $LASTEXITCODE # \"" ; <sh> # >NUL 2>NUL & <cmd.exe>`:
 // the shape the hooks.toml comment explains. sh reads the PowerShell half inside
 // double quotes, so the half holds no quote, backslash, backtick, `$(`, or `${`.
-// cmd.exe reads the PowerShell and sh halves outside any quote, so they hold
-// no `&`, `|`, `<`, `>`, `^`, or `%`, and the sh half's quotes pair up.
+// cmd.exe reads the PowerShell half outside any quote, so it holds no `&`,
+// `|`, `<`, `>`, `^`, or `%`. The sh half's quotes pair up, and outside them
+// it holds none of those either.
 const POWERSHELL_POLYGLOT = /^set \w+ "\\" ; (?:[^"\\`$&|<>^%]|\$(?![({]))+ ; exit \$LASTEXITCODE # \\"" ; (?:[^"#&|<>^%]|"[^"]*")+ # >NUL 2>NUL & \S/;
 
 // The ways a session hook can run on Windows. Each checks the row's hook

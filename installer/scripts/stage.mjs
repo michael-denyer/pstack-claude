@@ -1,6 +1,6 @@
 // prepack: copy the plugin and its licenses into installer/ so the tarball
 // carries them. Also runs from a checkout; the copies are gitignored.
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,12 +16,29 @@ cpSync(pluginSource, join(installer, "plugin"), {
   recursive: true,
   filter: withoutNodeModules(pluginSource),
 });
-for (const name of [
+const besidePackage = [
   "LICENSE",
   "LICENSE-cursor-team-kit",
   "LICENSE-thermos",
   "NOTICE.md",
   "NOTICE-skills.md",
-]) {
+];
+for (const name of besidePackage) {
   cpSync(join(repo, name), join(installer, name));
+}
+
+// The notices link repository files by relative path. Only the files above
+// travel beside them, so a plain link to any other file points at this
+// release's tag on GitHub instead. A target that starts with `.` or `<` is
+// left as written, for the tarball link test to judge.
+const pkg = JSON.parse(readFileSync(join(installer, "package.json"), "utf8"));
+const tagTree = `${pkg.repository.url.replace(/^git\+/, "").replace(/\.git$/, "")}/blob/v${pkg.version}`;
+for (const name of besidePackage.filter((n) => n.endsWith(".md"))) {
+  const file = join(installer, name);
+  const text = readFileSync(file, "utf8").replace(/\]\(([^)\s]+)\)/g, (link, target) =>
+    /^([a-z][a-z0-9+.-]*:|[#/.<])/i.test(target) || besidePackage.includes(target.split("#")[0])
+      ? link
+      : `](${tagTree}/${target})`,
+  );
+  writeFileSync(file, text);
 }

@@ -1,0 +1,1 @@
+The hook ignored the saved line for each role below, because the line holds no entry, or an entry that is not `inherit`, `inherit-parent`, `auto`, `flash_lite`, `flash`, or `pro`. Omit `Model` for these roles, and tell the user that their saved choice for each was not applied:

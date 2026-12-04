@@ -56,13 +56,15 @@ const PI = join("@earendil-works", "pi-coding-agent");
 const PI_PACKAGE_MODULE = resolve(import.meta.dir, "../tools/pi-package.mjs");
 
 // Bun's child processes ignore edits to process.env, so run findPiPackage in a fresh bun with HOME, npm, brew, and
-// the bun variables pointed into a temp dir. Only the fake tree can match.
+// the bun variables pointed into a temp dir. Only the fake tree can match. npm is a fake like brew: the real npm's
+// start time pushed these cases past bun's 5 s timeout in CI (#661).
 function findPiUnder(root, env, globalDir) {
   const piDir = join(globalDir, PI);
   mkdirSync(piDir, { recursive: true });
   writeFileSync(join(piDir, "package.json"), "{}");
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho ${JSON.stringify(join(root, "npm-root"))}\n`, { mode: 0o755 });
   writeFileSync(join(bin, "brew"), `#!/bin/sh\necho ${JSON.stringify(join(root, "brew"))}\n`, { mode: 0o755 });
   const childEnv = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, HOME: join(root, "home"), npm_config_prefix: join(root, "npm"), ...env };
   for (const key of ["PI_PACKAGE_DIR", "BUN_INSTALL", "BUN_INSTALL_GLOBAL_DIR", "XDG_CACHE_HOME"]) if (!(key in env)) delete childEnv[key];
@@ -78,6 +80,16 @@ test.each([
   const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
   try {
     const { found, piDir } = findPiUnder(root, env(root), globalDir(root));
+    expect(found).toBe(piDir);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(process.platform === "win32")("findPiPackage finds a Pi that npm install -g put under npm's global root", () => {
+  const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
+  try {
+    const { found, piDir } = findPiUnder(root, {}, join(root, "npm-root"));
     expect(found).toBe(piDir);
   } finally {
     rmSync(root, { recursive: true, force: true });

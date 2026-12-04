@@ -279,7 +279,7 @@ const rules = [
     phrase: "The limit alone is no reason to cancel a gated merge already pending on entry. If one is still pending when the turn ends, report that nothing watches it.",
   },
   {
-    source: "#272 Shipping cancels a pending merge without step 4's gates on entry",
+    source: "#82 Shipping cancels a pending merge without step 4's gates on entry",
     file: "poteto-mode/playbooks/shipping.md",
     phrase: "Inspect pending merge requests on entry, and cancel and read back any that lack the verification gates in step 4 before a lengthy review.",
   },

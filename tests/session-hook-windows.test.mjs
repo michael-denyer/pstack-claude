@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,15 +130,26 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
 });
 
 // On Windows, Vibe runs a hook's command in the session's shell. Under Git Bash
-// VIBE_HOME holds a drive-letter path, and a hook that ignored it would find no
-// sheet in the user's home and inject the mandate.
+// VIBE_HOME holds a Windows path, and a hook that misread it would find no
+// sheet and inject the mandate. Each case gives the VIBE_HOME value for the
+// sheet's folder and the user's home. Folder names that start with t and n
+// catch a backslash read as an escape.
 describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe SessionStart hook", () => {
-  test.each([["backslashes", "\\"], ["forward slashes", "/"]])("reads the sheet from a drive-letter VIBE_HOME written with %s", (_, slash) => {
+  test.each([
+    ["a drive-letter VIBE_HOME written with backslashes", (dir) => dir, (home) => join(home, "..", "tvibe home", "nested")],
+    ["a drive-letter VIBE_HOME written with forward slashes", (dir) => dir.replaceAll("\\", "/"), (home) => join(home, "..", "tvibe home", "nested")],
+    // Vibe and the installer expand ~\ as they expand ~/.
+    ["a ~\\ VIBE_HOME", () => "~\\tvibe\\nested", (home) => join(home, "tvibe", "nested")],
+    // One leading separator names a folder on the current drive, and the hook runs in the plugin root on the fixture's drive.
+    ["a VIBE_HOME rooted on the current drive with a backslash", (dir) => dir.slice(2), (home) => join(home, "..", "tvibe home", "nested")],
+    ["a VIBE_HOME rooted on the current drive with a slash", (dir) => dir.slice(2).replaceAll("\\", "/"), (home) => join(home, "..", "tvibe home", "nested")],
+    ["a UNC VIBE_HOME", (dir) => `\\\\localhost\\${dir[0]}$${dir.slice(2)}`, (home) => join(home, "..", "tvibe home", "nested")],
+  ])("reads the sheet from %s", (_, value, sheetDir) => {
     const fixture = mkdtempSync(join(tmpdir(), "pstack windows vibe "));
     const git = join(process.env.ProgramFiles, "Git");
     const plugin = join(fixture, "plugin with spaces");
     const home = join(fixture, "user profile");
-    const vibeHome = join(fixture, "vibe home");
+    const vibeHome = sheetDir(home);
     try {
       cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
       cpSync(join(pluginRoot, "skills", "setup-pstack", "scripts"), join(plugin, "skills", "setup-pstack", "scripts"), { recursive: true });
@@ -146,6 +157,9 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
       writeSheet(join(vibeHome, "pstack-models.md"), "session hook: off\n");
       const command = Bun.TOML.parse(readFileSync(join(pluginRoot, "vibe/ai.mistral.vibe/hooks.toml"), "utf8")).hooks[0].command;
       expect(vibeHome).toMatch(/^[A-Za-z]:\\/);
+      const vibeHomeValue = value(vibeHome);
+      // The UNC case needs the runner's administrative share; fail here, not in the hook, when it has none.
+      if (vibeHomeValue.startsWith("\\\\")) expect(existsSync(join(vibeHomeValue, "pstack-models.md"))).toBe(true);
       const result = spawnSync(join(git, "bin", "bash.exe"), ["-c", command], {
         cwd: plugin,
         env: {
@@ -153,7 +167,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
           PATH: `${join(git, "usr", "bin")};${join(process.env.SystemRoot, "System32")}`,
           HOME: home,
           PLUGIN_ROOT: plugin,
-          VIBE_HOME: vibeHome.replaceAll("\\", slash),
+          VIBE_HOME: vibeHomeValue,
         },
         encoding: "utf8",
       });

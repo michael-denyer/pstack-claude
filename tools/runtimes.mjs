@@ -264,14 +264,14 @@ export const RUNTIMES = [
     name: "Vibe",
     mapping: "vibe-tools.md",
     modelNames: vibeModelNamesSection,
-    windowsHook: {
-      form: "unknown",
-      file: "vibe/ai.mistral.vibe/hooks.toml",
-      why:
-        "Vibe runs a hook's command in the session's shell; under Git Bash the sh command runs and reads the sheet " +
-        "(tests/session-hook-windows.test.mjs), and in a PowerShell or cmd session nothing here establishes that it runs (#641)",
-    },
-    sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
+    // Vibe 3.2 runs a hook's command in the session's shell on Windows: Git
+    // Bash, or PowerShell when it finds no bash.exe. Git Bash runs the sh
+    // half, and PowerShell runs session-start.ps1.
+    windowsHook: { form: "powershell-polyglot", file: "vibe/ai.mistral.vibe/hooks.toml" },
+    sheetReaders: [
+      { file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" },
+      { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
+    ],
     reflect: { unknown: "vibe-tools.md's reflect row covers transcripts only, and the file names no folder Vibe loads project skills from" },
     skillPreambles: true,
     // Vibe's native plugin format needs its manifest at the plugin root, so this
@@ -877,6 +877,13 @@ const onEveryCommand = (field) => (text) => {
 
 const startsPowerShell = (hook) => Array.isArray(hook.command) && /^powershell(?:\.exe)?$/i.test(hook.command[0]);
 
+// Vibe's hooks.toml, parsed: its session_start hooks.
+const sessionStartHooks = (source) => (Array.isArray(source.hooks) ? source.hooks : []).filter((hook) => hook.type === "session_start");
+// `set <name> "\" ; <PowerShell> ; exit $LASTEXITCODE # \"" ; <sh>`: the
+// shape the hooks.toml comment explains. sh reads the PowerShell half inside
+// double quotes, so the half holds no quote, backslash, backtick, `$(`, or `${`.
+const POWERSHELL_POLYGLOT = /^set \w+ "\\" ; (?:[^"\\`$]|\$(?![({]))+ ; exit \$LASTEXITCODE # \\"" ; \S/;
+
 // The ways a session hook can run on Windows. Each checks the row's hook
 // source, as text, and returns what the declared form lacks there.
 export const WINDOWS_HOOK_FORMS = {
@@ -895,6 +902,15 @@ export const WINDOWS_HOOK_FORMS = {
     if (!commands.length) return ["has no command hook"];
     return commands.filter((command) => !/ # 2>NUL \|\| \S/.test(command ?? "")).map((command) => `has no cmd.exe half after "# 2>NUL ||" in: ${command}`);
   },
+  // One command that PowerShell runs the first half of and exits, and that sh
+  // runs the second half of, past a string PowerShell closes sooner (Vibe).
+  "powershell-polyglot": (text) => {
+    const commands = sessionStartHooks(Bun.TOML.parse(text)).map((hook) => hook.command);
+    if (!commands.length) return ["has no session_start hook"];
+    return commands
+      .filter((command) => !POWERSHELL_POLYGLOT.test(command ?? ""))
+      .map((command) => `has no PowerShell half free of sh expansions that exits before the sh half in: ${command}`);
+  },
   // JavaScript or TypeScript the runtime loads in its own process, so no OS shell runs it.
   module: (_, { file }) => (/\.(?:[cm]?js|ts)$/.test(file) ? [] : ["is not a JavaScript or TypeScript module"]),
   // No hook at all: the routing instruction reaches the runtime another way.
@@ -911,8 +927,12 @@ const WINDOWS_STARTS = {
   powershell: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.powershell,
   "powershell-argv": (source) => source.capabilities?.hooks?.find(startsPowerShell)?.command,
   polyglot: (source) => Object.values(source).find((group) => group?.SessionStart)?.SessionStart[0]?.command,
+  "powershell-polyglot": (source) => sessionStartHooks(source)[0]?.command,
 };
 export const WINDOWS_COMMAND_FORMS = Object.keys(WINDOWS_STARTS);
+
+// A hook source as its runtime reads it: TOML for Vibe's hooks.toml, JSON for the rest.
+const parseHookSource = (file, text) => (file.endsWith(".toml") ? Bun.TOML.parse(text) : JSON.parse(text));
 
 // The SessionStart command `subject`'s declared Windows form runs, read from
 // the file the row names. The obligation check and the Windows hook tests both
@@ -920,7 +940,7 @@ export const WINDOWS_COMMAND_FORMS = Object.keys(WINDOWS_STARTS);
 export function windowsSessionStart(subject, read) {
   const { form, file } = subject.windowsHook;
   if (!Object.hasOwn(WINDOWS_STARTS, form)) throw new Error(`${subject.name} declares windowsHook form "${form}", which has no command to run`);
-  const command = WINDOWS_STARTS[form](JSON.parse(read(`${PLUGIN}/${file}`)));
+  const command = WINDOWS_STARTS[form](parseHookSource(file, read(`${PLUGIN}/${file}`)));
   const words = [command].flat();
   if (!words.length || words.some((word) => typeof word !== "string" || !word.trim())) {
     throw new Error(`${PLUGIN}/${file} has no SessionStart command for the "${form}" form`);

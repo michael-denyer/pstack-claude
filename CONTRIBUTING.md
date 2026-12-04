@@ -54,7 +54,7 @@ It also copies the four files in `PORTABLE_ASSETS` into the skills-only installa
 
 Each row of `RUNTIMES`, and `CLAUDE_CODE` beside them, also declares three obligations, and the generator fails when a row leaves one out or declares what the tree does not carry:
 
-- `windowsHook` says how the session hook runs on Windows: `commandWindows`, `powershell`, `powershell-argv`, `polyglot`, `module`, `none` with the reason, or `unknown` with the reason. The generator checks the declared form against the hook source the row names.
+- `windowsHook` says how the session hook runs on Windows: `commandWindows`, `powershell`, `powershell-argv`, `polyglot`, `powershell-polyglot`, `module`, `none` with the reason, or `unknown` with the reason. The generator checks the declared form against the hook source the row names.
 - `sheetReaders` lists each shipped file that reads `pstack-models.md` for the runtime, with either the test file whose `sheetCasesFor` loop runs it or the reason it is exempt. `tests/runtime-obligations.test.mjs` fails a shipped file that names the sheet and is no row's reader.
 - `reflect` names the folder the runtime loads a project skill from, with the words of the mapping file that state it. A mapping file with no `reflect` row cannot state one, so its row declares the folder unknown.
 

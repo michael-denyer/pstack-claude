@@ -60,22 +60,44 @@ export const DECLARED = {
     unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   Pi: { unmapped: { "~/.claude/orchestrate": noStore("Pi"), mcp__: MCP_DESKTOP_ONLY } },
-  "GitHub Copilot": { words: { "`loop`": "`/loop`" } },
-  Muse: { unmapped: { "~/.claude/orchestrate": noStore("Muse"), mcp__: MCP_DESKTOP_ONLY } },
+  "GitHub Copilot": {
+    words: {
+      "`loop`": "`/loop`",
+      readonly: "`readonly: true`",
+      "the `Agent` tool": "the `Agent`/`Task` tool",
+      ".claude/skills": "`.claude/skills/`",
+      "pstack:poteto-agent": "`pstack:poteto-agent`",
+      "pstack:comment-sicko": "`pstack:comment-sicko`",
+      "general-purpose": "`general-purpose`",
+    },
+  },
+  Muse: {
+    words: { "the `Agent` tool": "the `Agent`/`Task` tool", "pstack:poteto-agent": "`pstack:poteto-agent`" },
+    unmapped: { "~/.claude/orchestrate": noStore("Muse"), mcp__: MCP_DESKTOP_ONLY },
+  },
   "MiniMax Code": {
-    words: { "`loop`": "`self_reminder`, set again after each check" },
+    words: { "`loop`": "`self_reminder`, set again after each check", "pstack:poteto-agent": "`pstack:poteto-agent`" },
     unmapped: { "~/.claude/orchestrate": noStore("MiniMax Code") },
   },
   Antigravity: {
-    words: { "`loop`": "Use the `schedule` tool" },
+    words: { "`loop`": "Use the `schedule` tool", "pstack:poteto-agent": "`pstack:poteto-agent`", ".claude/skills": "`.claude/skills/`" },
     unmapped: { "~/.claude/orchestrate": noStore("Antigravity") },
   },
-  OMP: { unmapped: { "~/.claude/orchestrate": noStore("OMP"), mcp__: MCP_DESKTOP_ONLY } },
+  OMP: {
+    words: {
+      "the `Skill` tool": "the `Skill` tool",
+      "pstack:poteto-agent": "`pstack:poteto-agent`",
+      "pstack:comment-sicko": "`poteto-mode/references/agents/comment-sicko.md`",
+      ".claude/skills": "`.claude/skills`",
+    },
+    unmapped: { "~/.claude/orchestrate": noStore("OMP"), mcp__: MCP_DESKTOP_ONLY },
+  },
   "Kimi Code CLI": {
-    words: { "`loop`": "`CronCreate`" },
+    words: { "`loop`": "`CronCreate`", "the `Skill` tool": "the `Skill` tool", "the `Agent` tool": "the `Agent`/`Task` tool" },
     unmapped: { "~/.claude/orchestrate": noStore("Kimi Code CLI"), mcp__: MCP_DESKTOP_ONLY },
   },
   "Grok Build": {
+    words: { "pstack:poteto-agent": "`pstack:poteto-agent`" },
     unmapped: {
       "plugin-dev": noPluginDev("grok.md", "Grok Build"),
       "CLAUDE.md": "grok.md names no instruction file Grok Build reads in place of `CLAUDE.md`",

@@ -10,7 +10,7 @@ Where a skill runs a script under the installed plugin, as `<plugin>/skills/<nam
 | --- | --- |
 | Read (`Read`), write (`Write`), edit (`Edit`), search (`Grep` / `Glob`), shell (`Bash`) | `read`, `write`, `edit`, `grep`, `glob`, `bash` |
 | Invoke the `Skill` tool | Read the skill's URL: `skill://pstack/<name>` when OMP lists `pstack/<name>`, else `skill://<name>` |
-| Dispatch the `Agent` tool (`subagent_type`, `general-purpose`, `pstack:poteto-agent`, `pstack:comment-sicko`) | Use `task` and its advertised agent roster; include the poteto-mode instructions in the brief |
+| Dispatch the `Agent` tool (`subagent_type`, `general-purpose`, `pstack:poteto-agent`, `pstack:comment-sicko`) | Use `task` and its advertised agent roster; include the poteto-mode instructions in the brief. For `pstack:comment-sicko`, tell the agent to read `poteto-mode/references/agents/comment-sicko.md` in full first instead |
 | Background dispatch (`run_in_background`) | Follow the active `task` schema; use `wait` for its result |
 | Read-only child (`readonly`) | Select an available read-only agent, or explicitly prohibit writes in its brief |
 | Isolated writer (`isolation: "worktree"`) | Use the active `task` schema or create separate worktrees before parallel writes |

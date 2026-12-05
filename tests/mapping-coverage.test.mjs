@@ -87,7 +87,7 @@ export const DECLARED = {
     words: {
       "the `Skill` tool": "the `Skill` tool",
       "pstack:poteto-agent": "`pstack:poteto-agent`",
-      "pstack:comment-sicko": "`poteto-mode/references/agents/comment-sicko.md`",
+      "pstack:comment-sicko": "`/references/agents/comment-sicko.md`",
       ".claude/skills": "`.claude/skills`",
     },
     unmapped: { "~/.claude/orchestrate": noStore("OMP"), mcp__: MCP_DESKTOP_ONLY },

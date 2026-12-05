@@ -1,0 +1,297 @@
+{
+  "runtime": "Codex",
+  "version": "0.173.0-alpha.4.1",
+  "probed": "2026-12-05",
+  "variants": [
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6.1-terra",
+    "gpt-6-luna",
+    "unlisted-model"
+  ],
+  "tools": {
+    "apply_patch": {
+      "params": [],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "clock__curr_time": {
+      "params": [],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "close_agent": {
+      "params": [
+        "target"
+      ],
+      "variants": [
+        "unlisted-model"
+      ]
+    },
+    "create_goal": {
+      "params": [
+        "objective",
+        "token_budget"
+      ]
+    },
+    "exec": {
+      "params": [],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "exec_command": {
+      "params": [
+        "cmd",
+        "justification",
+        "login",
+        "max_output_tokens",
+        "prefix_rule",
+        "sandbox_permissions",
+        "shell",
+        "tty",
+        "workdir",
+        "yield_time_ms"
+      ],
+      "enums": {
+        "sandbox_permissions": [
+          "require_escalated",
+          "use_default"
+        ]
+      }
+    },
+    "followup_task": {
+      "params": [
+        "message",
+        "target"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "get_goal": {
+      "params": []
+    },
+    "interrupt_agent": {
+      "params": [
+        "target"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "list_agents": {
+      "params": [
+        "path_prefix"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "list_mcp_resource_templates": {
+      "params": [
+        "cursor",
+        "server"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "list_mcp_resources": {
+      "params": [
+        "cursor",
+        "server"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "read_mcp_resource": {
+      "params": [
+        "server",
+        "uri"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "request_user_input": {
+      "params": [
+        "questions",
+        "questions.header",
+        "questions.id",
+        "questions.options",
+        "questions.options.description",
+        "questions.options.label",
+        "questions.question"
+      ]
+    },
+    "request_user_input_async": {
+      "params": [
+        "questions",
+        "questions.options",
+        "questions.title"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "resume_agent": {
+      "params": [
+        "id"
+      ],
+      "variants": [
+        "unlisted-model"
+      ]
+    },
+    "send_input": {
+      "params": [
+        "interrupt",
+        "items",
+        "items.audio_url",
+        "items.image_url",
+        "items.name",
+        "items.path",
+        "items.text",
+        "items.type",
+        "message",
+        "target"
+      ],
+      "variants": [
+        "unlisted-model"
+      ]
+    },
+    "send_message": {
+      "params": [
+        "message",
+        "target"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "send_message_to_user_async": {
+      "params": [
+        "message"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra"
+      ]
+    },
+    "sleep": {
+      "params": [
+        "duration_ms"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "spawn_agent": {
+      "params": [
+        "fork_context",
+        "fork_turns",
+        "items",
+        "items.audio_url",
+        "items.image_url",
+        "items.name",
+        "items.path",
+        "items.text",
+        "items.type",
+        "message",
+        "model",
+        "reasoning_effort",
+        "task_name"
+      ]
+    },
+    "update_goal": {
+      "params": [
+        "status"
+      ],
+      "enums": {
+        "status": [
+          "blocked",
+          "complete",
+          "paused"
+        ]
+      }
+    },
+    "view_image": {
+      "params": [
+        "path"
+      ]
+    },
+    "wait": {
+      "params": [
+        "cell_id",
+        "max_tokens",
+        "terminate",
+        "yield_time_ms"
+      ],
+      "variants": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ]
+    },
+    "wait_agent": {
+      "params": [
+        "targets",
+        "timeout_ms"
+      ]
+    },
+    "web_search": {
+      "params": [],
+      "variants": [
+        "unlisted-model"
+      ]
+    },
+    "write_stdin": {
+      "params": [
+        "chars",
+        "max_output_tokens",
+        "session_id",
+        "yield_time_ms"
+      ]
+    }
+  }
+}

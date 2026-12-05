@@ -1,0 +1,194 @@
+{
+  "runtime": "Antigravity",
+  "version": "1.5.25",
+  "probed": "2026-12-05",
+  "variants": [
+    "default"
+  ],
+  "tools": {
+    "ask_question": {
+      "params": [
+        "questions",
+        "questions.is_multi_select",
+        "questions.options",
+        "questions.question"
+      ]
+    },
+    "define_subagent": {
+      "params": [
+        "Description",
+        "EnableMCPTools",
+        "EnableSubagentTools",
+        "EnableWriteTools",
+        "Name",
+        "SystemPrompt"
+      ]
+    },
+    "edit_file": {
+      "params": [
+        "ArtifactMetadata",
+        "ArtifactMetadata.RequestFeedback",
+        "ArtifactMetadata.Summary",
+        "ArtifactMetadata.UserFacing",
+        "Edits",
+        "Edits.Replacement",
+        "Edits.Target",
+        "Path",
+        "Replacement",
+        "Target"
+      ]
+    },
+    "invoke_subagent": {
+      "params": [
+        "Model",
+        "Prompt",
+        "Role",
+        "TypeName",
+        "Workspace"
+      ],
+      "enums": {
+        "Model": [
+          "flash",
+          "flash_lite",
+          "inherit",
+          "pro"
+        ]
+      }
+    },
+    "manage_subagents": {
+      "params": [
+        "Action",
+        "ConversationIds"
+      ],
+      "enums": {
+        "Action": [
+          "kill",
+          "kill_all",
+          "list"
+        ]
+      }
+    },
+    "manage_task": {
+      "params": [
+        "Action",
+        "Input",
+        "TaskId"
+      ],
+      "enums": {
+        "Action": [
+          "kill",
+          "list",
+          "send_input",
+          "status"
+        ]
+      }
+    },
+    "read_file": {
+      "params": [
+        "ByteOffset",
+        "EndLine",
+        "Path",
+        "StartLine"
+      ]
+    },
+    "run_command": {
+      "params": [
+        "CommandLine",
+        "IsDaemon",
+        "NotificationTimeoutSeconds",
+        "WaitMsBeforeAsync",
+        "toolSummary"
+      ]
+    },
+    "run_workflow": {
+      "params": [
+        "Args",
+        "Cwd",
+        "Description",
+        "Script",
+        "ScriptPath",
+        "WaitMsBeforeAsync"
+      ]
+    },
+    "schedule": {
+      "params": [
+        "CronExpression",
+        "DurationSeconds",
+        "ExactTiming",
+        "IsDaemon",
+        "MaxIterations",
+        "Prompt",
+        "TimerCondition"
+      ]
+    },
+    "search_web": {
+      "params": [
+        "domain",
+        "query"
+      ]
+    },
+    "send_message": {
+      "params": [
+        "Message",
+        "Recipient"
+      ]
+    },
+    "swarm": {
+      "params": [
+        "action",
+        "all",
+        "brief",
+        "fork",
+        "model",
+        "n",
+        "name",
+        "tasks",
+        "title",
+        "workspace"
+      ],
+      "enums": {
+        "action": [
+          "add",
+          "kill",
+          "model",
+          "models",
+          "status",
+          "title"
+        ],
+        "workspace": [
+          "branch",
+          "inherit",
+          "share"
+        ]
+      }
+    },
+    "update_steps": {
+      "params": [
+        "steps",
+        "steps.status",
+        "steps.title"
+      ],
+      "enums": {
+        "steps.status": [
+          "done",
+          "failed",
+          "in_progress",
+          "pending",
+          "skipped"
+        ]
+      }
+    },
+    "write_file": {
+      "params": [
+        "Append",
+        "ArtifactMetadata",
+        "ArtifactMetadata.RequestFeedback",
+        "ArtifactMetadata.Summary",
+        "ArtifactMetadata.UserFacing",
+        "Content",
+        "Overwrite",
+        "Path"
+      ]
+    }
+  }
+}

@@ -85,6 +85,24 @@ If you touched the Grok plugin manifest, routing skill, or mapping, run `python3
 
 If you touched `plugins/pstack/hooks/`, `minimax-tools.md`, or the plugin's manifests, run `tests/minimax-smoke.sh`. It installs `@minimax-ai/code` into a throwaway npm prefix, or uses the `mcode` that `MCODE` names, copies the checkout into a throwaway `MINIMAX_DATA_DIR` as a local plugin, and checks that MiniMax Code reads it through the Claude Code manifest with every skill and agent. It makes no model calls and needs no sign-in.
 
+`tests/runtime-schemas.test.mjs` checks each mapping's Tool actions table against the tools its runtime's own CLI sends the model. `tools/runtime-schema-probe.mjs` records those tools. It runs the CLI headless in a throwaway home against a loopback stub model that answers every request with `DONE`, under each of a few configurations it calls variants, and prints every tool with its parameters and enum values. It makes no model calls and needs no sign-in. The snapshots live in `tools/runtime-schemas/`, one per runtime. In the right-hand cell of each Tool actions row, each backticked name, such as `todo_write`, `todo_write()`, `in-progress` or `"pending"`, must be a tool in the snapshot, or a parameter or enum value of the nearest tool named before it. A backticked `name: value` must name a parameter of that tool, and a value its enum allows. Paths, dotted names, and commands with arguments are not checked. When the check cannot place a token that is not meant as a tool or parameter, such as a shell command or an environment variable, declare it in `tools/runtime-schemas/declared.json` with the runtime, the tool before it (or `null`), and the reason. When the token would be a mistake in other wording, as `run_in_background` is beside `spawn_subagent` in `grok.md`, add a `phrase` the cell must contain, so the exception covers only the wording you checked. The test fails an exception that no longer matches a token. A runtime with no snapshot needs an `unknown` reason there, and `bun tools/runtime-schemas.mjs` prints one `unknown:` line for each. When a runtime updates, or a mapping row names a tool its snapshot lacks, probe the version the mapping describes and commit the snapshot's diff. The Codex CLI is `codex` on the `PATH` or the one the ChatGPT desktop app bundles at `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`:
+
+```shell
+node tools/runtime-schema-probe.mjs grok ~/.grok/bin/grok > /tmp/grok.json && mv /tmp/grok.json tools/runtime-schemas/grok.json
+node tools/runtime-schema-probe.mjs codex "$(command -v codex)" > /tmp/codex.json && mv /tmp/codex.json tools/runtime-schemas/codex.json
+```
+
+The Antigravity probe runs in a throwaway container, because the CLI installs itself into the home directory. Read the installer before you run it:
+
+```shell
+mkdir -p /tmp/agy-probe
+curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/agy-probe/install.sh
+cp tools/runtime-schema-probe.mjs /tmp/agy-probe/
+COPYFILE_DISABLE=1 tar -C /tmp/agy-probe -cf - install.sh runtime-schema-probe.mjs |
+  docker run --rm -i node:24-bookworm sh -c 'mkdir /w && cd /w && tar -xf - && bash install.sh >&2 && node runtime-schema-probe.mjs agy /root/.local/bin/agy' \
+  > /tmp/agy-probe/agy.json && mv /tmp/agy-probe/agy.json tools/runtime-schemas/agy.json
+```
+
 If you touched `skills/poteto-mode/scripts/`:
 
 ```shell

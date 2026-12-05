@@ -1,0 +1,278 @@
+{
+  "runtime": "Grok Build",
+  "version": "1.0.70",
+  "probed": "2026-12-05",
+  "variants": [
+    "default",
+    "active-agent-messages"
+  ],
+  "tools": {
+    "ask_user_question": {
+      "params": [
+        "questions",
+        "questions.multi_select",
+        "questions.options",
+        "questions.options.description",
+        "questions.options.label",
+        "questions.options.preview",
+        "questions.question"
+      ]
+    },
+    "enter_plan_mode": {
+      "params": []
+    },
+    "exit_plan_mode": {
+      "params": []
+    },
+    "get_command_or_subagent_output": {
+      "params": [
+        "task_ids",
+        "timeout_ms"
+      ]
+    },
+    "grep": {
+      "params": [
+        "-A",
+        "-B",
+        "-C",
+        "-i",
+        "glob",
+        "head_limit",
+        "multiline",
+        "path",
+        "pattern",
+        "type"
+      ]
+    },
+    "image_edit": {
+      "params": [
+        "aspect_ratio",
+        "image",
+        "prompt"
+      ]
+    },
+    "image_gen": {
+      "params": [
+        "aspect_ratio",
+        "prompt"
+      ]
+    },
+    "image_to_video": {
+      "params": [
+        "duration",
+        "image",
+        "prompt",
+        "resolution_name"
+      ]
+    },
+    "kill_command_or_subagent": {
+      "params": [
+        "task_id"
+      ]
+    },
+    "list_dir": {
+      "params": [
+        "target_directory"
+      ]
+    },
+    "monitor": {
+      "params": [
+        "command",
+        "description",
+        "persistent",
+        "timeout_ms"
+      ]
+    },
+    "read_file": {
+      "params": [
+        "format",
+        "limit",
+        "offset",
+        "pages",
+        "target_file"
+      ]
+    },
+    "reference_to_video": {
+      "params": [
+        "aspect_ratio",
+        "duration",
+        "first_frame",
+        "images",
+        "keyframes",
+        "keyframes.image",
+        "keyframes.timestamp_s",
+        "last_frame",
+        "prompt",
+        "resolution_name",
+        "voices"
+      ]
+    },
+    "run_terminal_command": {
+      "params": [
+        "block_until_ms",
+        "command",
+        "description"
+      ]
+    },
+    "scheduler_create": {
+      "params": [
+        "durable",
+        "fire_immediately",
+        "interval",
+        "prompt",
+        "task_id"
+      ]
+    },
+    "scheduler_delete": {
+      "params": [
+        "task_id"
+      ]
+    },
+    "scheduler_list": {
+      "params": []
+    },
+    "search_replace": {
+      "params": [
+        "file_path",
+        "new_string",
+        "old_string",
+        "replace_all"
+      ]
+    },
+    "search_tool": {
+      "params": [
+        "limit",
+        "query"
+      ]
+    },
+    "send_feedback": {
+      "params": [
+        "details",
+        "draft_id",
+        "failure_mode",
+        "product_area",
+        "task_category",
+        "title",
+        "type"
+      ],
+      "enums": {
+        "failure_mode": [
+          "destructive",
+          "didnt_ask_for_help",
+          "disputed",
+          "excessive_questions",
+          "hallucinated",
+          "ignored_instructions",
+          "lost_context",
+          "model_regression",
+          "other",
+          "over_correction",
+          "overeager",
+          "sloppy_code",
+          "stopped_early",
+          "stuck_in_a_loop",
+          "subagent_overspawn",
+          "unclear_output",
+          "unwanted_scope",
+          "wrong_tone"
+        ],
+        "task_category": [
+          "code_edit",
+          "debug",
+          "explain",
+          "other",
+          "plan",
+          "review",
+          "search",
+          "shell"
+        ],
+        "type": [
+          "bug",
+          "idea",
+          "missing_capability"
+        ]
+      }
+    },
+    "send_subagent_message": {
+      "params": [
+        "delivery",
+        "subagent_id",
+        "text"
+      ],
+      "variants": [
+        "active-agent-messages"
+      ]
+    },
+    "session_title": {
+      "params": [
+        "session_title"
+      ]
+    },
+    "spawn_subagent": {
+      "params": [
+        "background",
+        "cwd",
+        "description",
+        "isolation",
+        "model",
+        "prompt",
+        "resume_from"
+      ],
+      "enums": {
+        "isolation": [
+          "none",
+          "worktree"
+        ]
+      }
+    },
+    "todo_write": {
+      "params": [
+        "merge",
+        "todos",
+        "todos.content",
+        "todos.id",
+        "todos.status"
+      ],
+      "enums": {
+        "todos.status": [
+          "cancelled",
+          "completed",
+          "in_progress",
+          "pending"
+        ]
+      }
+    },
+    "use_tool": {
+      "params": [
+        "tool_input",
+        "tool_name"
+      ]
+    },
+    "web_search": {
+      "params": [
+        "allowed_domains",
+        "query"
+      ]
+    },
+    "workflow": {
+      "params": [
+        "agent_budget",
+        "args",
+        "source",
+        "source.name",
+        "source.resume_from_run_id",
+        "source.run_id",
+        "source.script",
+        "source.script_path",
+        "source.type",
+        "validate_only"
+      ]
+    },
+    "write": {
+      "params": [
+        "content",
+        "file_path"
+      ]
+    }
+  }
+}

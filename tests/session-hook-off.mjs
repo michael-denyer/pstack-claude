@@ -12,10 +12,12 @@ import { OBLIGED, SESSION_HOOK_OFF_FORMS } from "../tools/runtimes.mjs";
 const { roles: modelRoles } = JSON.parse(readFileSync(new URL("../plugins/pstack/models.json", import.meta.url), "utf8"));
 
 // A sheet line for every role models.json lists, `panel` on the panel roles. A
-// hook may read role lines only from a sheet that names every role, as
-// Copilot's does, so a hook said to take nothing from the sheet gets one.
+// hook may read role lines only from a sheet that names every role and passes
+// setup-pstack's checks, as Copilot's does, so a hook said to take nothing
+// from the sheet gets one. sheet.awk wants two vendors on a panel unless the
+// sheet says `panel vendors: any`.
 export const everyRoleSheet = (model, panel = model) =>
-  modelRoles.map(({ role, models: tier }) => `${role}: ${tier === "panel" ? panel : model}\n`).join("");
+  modelRoles.map(({ role, models: tier }) => `${role}: ${tier === "panel" ? panel : model}\n`).join("") + (panel === model ? "panel vendors: any\n" : "");
 
 // `run(sheet)` runs `runtime`'s hook with `sheet` as its pstack-models.md, or
 // with no sheet for null, and returns the text it injects, "" for none.

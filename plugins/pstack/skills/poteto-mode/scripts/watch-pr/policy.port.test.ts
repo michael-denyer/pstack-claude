@@ -8,7 +8,7 @@ import {
   runSimple,
   selectTierMajorStackDecision,
 } from "./policy.ts";
-import { fakeReader, failedCheck, pendingCheck } from "./fakes.test-helper.ts";
+import { fakeReader, failedCheck, passingCheck, pendingCheck } from "./fakes.test-helper.ts";
 import { unsettledSuiteChecks } from "./github.ts";
 import type {
   Check,
@@ -1029,6 +1029,113 @@ describe("a cancelled check from a run a later run replaced", () => {
 
   it("reads no runs when no check was cancelled", async () => {
     const { calls } = await read([rebuilt, failedCheck()], [second, first]);
+    expect(calls.filter((call) => call.startsWith("workflowRunPages"))).toEqual(
+      []
+    );
+  });
+});
+
+describe("a cancelled check no later run has replaced yet", () => {
+  const head = "8c63a54b5334bc97775bbfcfe858424434ff2d1f";
+  const jobLink = (run: number, job: number) =>
+    `https://github.com/grafana/grafana/actions/runs/${run}/job/${job}`;
+  const cancelled = {
+    kind: "failed",
+    name: "CI",
+    reportedState: "CANCELLED",
+    description: "",
+    link: jobLink(47100668579, 144370325863),
+    workflow: "CI",
+  } as const;
+  const run = (
+    id: number,
+    createdAt: string,
+    conclusion: string | null
+  ) => ({
+    id,
+    workflow_id: 342766777,
+    check_suite_id: 127381116871,
+    event: "pull_request",
+    head_sha: head,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    created_at: createdAt,
+    name: "CI",
+  });
+  const first = run(47100668579, "2026-12-03T11:56:06Z", "cancelled");
+  const read = async (
+    checks: readonly Check[],
+    workflowRuns: readonly unknown[]
+  ) => {
+    const reader = fakeReader({
+      facts: { headRefOid: head },
+      fastPath: { kind: "checks", checks: checks as [Check, ...Check[]] },
+      commitRollups: [{ oid: head, state: "SUCCESS" }],
+      workflowRuns,
+    });
+    const snapshot = await readSnapshot({
+      reader,
+      context: context(40),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    return { snapshot, calls: reader.calls };
+  };
+
+  // A re-trigger cancels the run in progress and the replacement run does
+  // not exist yet, so for a few seconds the cancelled run is the newest for
+  // its check while the head's other checks are still running.
+  it("waits while the head's other checks are still running", async () => {
+    const { snapshot } = await read(
+      [cancelled, pendingCheck("lint")],
+      [first]
+    );
+    expect(snapshot).toMatchObject({
+      ci: {
+        kind: "ci-pending",
+        pending: [
+          { name: "CI", reportedState: "CANCELLED" },
+          { name: "lint" },
+        ],
+      },
+    });
+    expect(classifyPr(snapshot)).toMatchObject({ kind: "waiting" });
+  });
+
+  it("still fails once the rest of the head settles", async () => {
+    const { snapshot } = await read(
+      [cancelled, passingCheck("lint")],
+      [first]
+    );
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-failing", failed: [cancelled] },
+    });
+    expect(classifyPr(snapshot)).toMatchObject({
+      kind: "blocker",
+      blocker: { kind: "failing-checks" },
+    });
+  });
+
+  it("keeps it failed when a later run of its workflow already exists", async () => {
+    const second = run(47139247402, "2026-12-03T15:29:54Z", null);
+    const { snapshot } = await read(
+      [cancelled, pendingCheck("lint")],
+      [second, first]
+    );
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-failing", failed: [cancelled] },
+    });
+  });
+
+  it("keeps it failed, and reads no runs, when its link names no run", async () => {
+    const unlinked = { ...cancelled, link: "" };
+    const { snapshot, calls } = await read(
+      [unlinked, pendingCheck("lint")],
+      [first]
+    );
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-failing", failed: [unlinked] },
+    });
     expect(calls.filter((call) => call.startsWith("workflowRunPages"))).toEqual(
       []
     );

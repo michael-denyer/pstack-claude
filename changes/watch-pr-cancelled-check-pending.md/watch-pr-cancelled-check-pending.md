@@ -1,0 +1,4 @@
+---
+author: anhnt256
+---
+`watch-pr` no longer stops early on a cancelled check whose replacement run does not exist yet. When a workflow sets `cancel-in-progress: true`, a re-trigger cancels the run in progress and, for a few seconds, the cancelled run is the newest for its check while the head's other checks are still running. [`head-checks.ts`](../plugins/pstack/skills/poteto-mode/scripts/watch-pr/head-checks.ts) now reads such a lone cancelled check as pending while another check on the head is still running, so the watch keeps waiting instead of reporting `BLOCKER failing-checks`. Once the rest of the head settles, the cancelled check still fails, and a cancelled check a later run of its workflow already follows stays failed, as does one whose link names no run. [#681](https://github.com/michael-denyer/pstack-claude/issues/681)

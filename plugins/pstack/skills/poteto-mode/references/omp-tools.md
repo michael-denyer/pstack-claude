@@ -20,7 +20,7 @@ Where a skill runs a script under the installed plugin, as `<plugin>/skills/<nam
 | `plugin-dev:skill-development` | Use it only if available; otherwise report the missing authoring companion |
 | `CLAUDE.md` / `.claude/skills` | Follow OMP's discovered context files and skill catalog; do not install pstack skills into a standalone directory |
 | `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects` transcripts | Use OMP session history and the paths or internal URLs exposed by the active session |
-| `loop` | Use OMP's interactive `/loop` when available |
+| `loop` | Use OMP's interactive `/loop` when available. Only the user can start it, so count the session as unable to wake itself. |
 
 OMP provides its own subagent roster and model selection. Use the agents and model options listed by the active `task` tool. Map a review panel to separate task items. Do not pass Claude-specific `subagent_type` or model aliases. Follow the active OMP tool schema for effort. A task result is evidence; inspect the actual artifact before reporting it as complete.
 

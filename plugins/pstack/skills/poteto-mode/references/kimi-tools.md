@@ -19,7 +19,7 @@ Kimi Code CLI loads pstack as a native plugin. Its tools differ from Claude Code
 | `plugin-dev:skill-development` | Kimi ships no skill-authoring skill. Write a `SKILL.md` with the `name` and `description` frontmatter Kimi requires. |
 | Project skills under `.claude/skills/` | Kimi loads project skills from `.kimi-code/skills/` and `.agents/skills/`. |
 
-Kimi's built-in subagents do not themselves spawn children. When a pstack skill names a plugin agent such as `pstack:poteto-agent`, which Kimi does not load, give the matching built-in agent its instructions in the prompt. `isolation: "worktree"` has no `Agent` parameter, so create a separate worktree for each concurrent writer.
+Kimi's built-in subagents do not themselves spawn children. When a pstack skill names a plugin agent such as `pstack:poteto-agent` or `pstack:comment-sicko`, which Kimi does not load, give the matching built-in agent its instructions in the prompt. `isolation: "worktree"` has no `Agent` parameter, so create a separate worktree for each concurrent writer.
 
 Kimi's `AgentSwarm` runs only while the user has enabled swarm mode. When it is off, use separate `Agent` calls where the current tool contract permits them. The `Skill` tool has a maximum nesting depth of three; if a workflow exceeds it, read the next skill file directly and follow it.
 

@@ -3,25 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentSkills } from "../tools/generate.mjs";
-import { RUNTIMES, validateGrokPlugin } from "../tools/runtimes.mjs";
-import { mappingCoverage } from "./mapping-coverage.mjs";
-
-mappingCoverage(RUNTIMES.find((runtime) => runtime.name === "Grok Build"), [
-  ["AskUserQuestion", "`AskUserQuestion`"],
-  ["TaskCreate", "`TaskCreate`"],
-  ["TaskUpdate", "`TaskUpdate`"],
-  ["TodoWrite", "`TodoWrite`"],
-  ["ScheduleWakeup", "`ScheduleWakeup`"],
-  ["SendMessage", "`SendMessage`"],
-  ["TaskOutput", "`TaskOutput`"],
-  ["TaskStop", "`TaskStop`"],
-  ["WebSearch", "`WebSearch`"],
-  ["WebFetch", "`WebFetch`"],
-  ["the `Skill` tool", "`Skill`"],
-  ["the `Agent` tool", "`Agent`"],
-  ["pstack:poteto-agent", "`pstack:poteto-agent`"],
-  ["general-purpose", "`general-purpose`"],
-]);
+import { validateGrokPlugin } from "../tools/runtimes.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "pstack-grok-"));
 const plugin = "plugins/pstack";

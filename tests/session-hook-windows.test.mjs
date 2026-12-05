@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RUNTIMES, sheetReadersIn, WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/runtimes.mjs";
+import { RUNTIMES, sessionHookOffIn, sheetReadersIn, WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/runtimes.mjs";
+import { sessionHookOffCases } from "./session-hook-off.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const TESTS = "tests/session-hook-windows.test.mjs";
@@ -747,3 +748,49 @@ for (const { runtime, file } of sheetReadersIn(TESTS)) {
     }
   });
 }
+
+// What `session hook: off` does through each row's Windows command, against
+// the form the row declares. Vibe's runs through a sandboxed session's
+// cmd.exe, which every Windows has.
+const output = ({ status, out, err }) => {
+  expect({ status, err }).toEqual({ status: 0, err: "" });
+  return out;
+};
+const injected = (result, pick) => {
+  const out = output(result);
+  return out.trim() ? (pick(JSON.parse(out)) ?? "") : "";
+};
+const offRuns = {
+  Codex: { run: (sheet) => output(runHook({ sheet: sheet ?? undefined })), mandate: mandate.trimEnd(), sheet: "bug-fix: gpt-5.5\n" },
+  "GitHub Copilot": {
+    run: (sheet) => injected(runCopilotHook("SessionStart", { sheet: sheet ?? undefined }), (out) => out.additionalContext),
+    mandate: mandate.slice(0, mandate.indexOf(close)),
+    sheet: `${roleLines().join("\n")}\n`,
+    roles: [asText(copilotRead("session-start-copilot-sheet.md")), ...roleLines()],
+  },
+  Muse: {
+    run: (sheet) => output(runMuseHook({ sheet: sheet ?? undefined })),
+    mandate: museMandate.trimEnd(),
+    sheet: "bug-fix: muse-wonder-1.0\n",
+    roles: [museSheetNote.trim(), "bug-fix: muse-wonder-1.0"],
+  },
+  Antigravity: {
+    run: (sheet) => runAgyHook({ sheet: sheet ?? undefined }).out.injectSteps?.[0]?.systemMessage?.systemMessage ?? "",
+    mandate: readFileSync(join(pluginRoot, "hooks/session-start-agy.md"), "utf8").trimEnd(),
+    sheet: "bug-fix: pro\ninterrogate reviewers: inherit, pro\n",
+    roles: [readFileSync(join(pluginRoot, "hooks/session-start-agy-sheet.md"), "utf8").trimEnd(), "bug-fix: pro", "interrogate reviewers: inherit, pro"],
+  },
+  Vibe: {
+    run: (sheet) => injected(runVibeCmdHook({ sheet: sheet ?? undefined }), (out) => out.hook_specific_output?.additional_context),
+    mandate: mandate.trimEnd(),
+    sheet: "bug-fix: mistral-medium\n",
+  },
+};
+
+test("every row that names this file for its session hook off cases runs them here", () => {
+  expect(Object.keys(offRuns).sort()).toEqual(sessionHookOffIn(TESTS).sort());
+});
+
+describe.skipIf(process.platform !== "win32" && !required)("Windows session hook: off", () => {
+  for (const [runtime, config] of Object.entries(offRuns)) sessionHookOffCases(runtime, TESTS, config);
+});

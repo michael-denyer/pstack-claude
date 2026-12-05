@@ -160,8 +160,12 @@ export const RUNTIMES = [
     reflect: { folder: "`.github/skills/`", stated: "on Copilot project skills live under `.github/skills/`" },
     sessionHookOff: { form: "keeps-roles", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
     wakeUp: [
-      { when: "the app", answer: "able", stated: "count an app session as able to wake itself" },
-      { when: "the CLI", answer: "unable", stated: "count a CLI session as unable to wake itself" },
+      {
+        when: "a session with `save_session_automation`",
+        answer: "able",
+        stated: "count a session whose tool list has `save_session_automation` as able to wake itself",
+      },
+      { when: "a session without it, such as one in the CLI", answer: "unable", stated: "Count a session without that tool, such as one in the CLI, as unable to wake itself" },
     ],
     skillPreambles: true,
     // Copilot reads .github/plugin/plugin.json before .claude-plugin/plugin.json,
@@ -1211,6 +1215,10 @@ export function obligationFaults(subject, { read, exists }) {
     fail("wakeUp", `must list { when, answer, stated } for each kind of session, with answer one of ${Object.keys(WAKE_UP_ANSWERS).join(", ")}`);
   } else {
     for (const entry of wake) {
+      if (entry === null || typeof entry !== "object") {
+        fail("wakeUp", "has an entry that is not { when, answer, stated }");
+        continue;
+      }
       const at = `(${entry.when})`;
       if (!reason(entry.when)) fail("wakeUp", "has an entry with no when");
       if (!Object.hasOwn(WAKE_UP_ANSWERS, entry.answer ?? "")) {
@@ -1218,16 +1226,19 @@ export function obligationFaults(subject, { read, exists }) {
         continue;
       }
       if (entry.answer === "unknown" ? !reason(entry.why) : entry.why !== undefined) fail("wakeUp", `${at} needs a why when, and only when, its answer is unknown`);
-      const doc = entry.doc ?? subject.tools;
+      // A row states its answer in its own mapping. Only Claude Code, which has
+      // none, names the file that states it.
+      if (subject.tools !== undefined && entry.doc !== undefined) fail("wakeUp", `${at} names doc ${entry.doc}, but its answer belongs in ${subject.tools}`);
+      const doc = subject.tools ?? entry.doc;
       const counted = entry.answer === "able" ? "able" : "unable";
       if (!reason(entry.stated) || !WAKE_UP_ANSWERS[entry.answer].test(entry.stated)) {
         fail("wakeUp", `${at} stated must quote the words of ${doc} that count the session as ${counted}`);
       } else if (typeof doc !== "string" || !exists(doc)) {
         fail("wakeUp", `${at} names ${doc}, which does not exist`);
       } else {
-        const line = read(doc).split("\n").find((each) => each.includes(entry.stated));
-        if (line === undefined) fail("wakeUp", `${at} ${doc} does not say "${entry.stated}"`);
-        else if (!WAKE_UP_ROW.test(line)) fail("wakeUp", `${at} ${doc} says "${entry.stated}" outside a row that names \`loop\` or ScheduleWakeup`);
+        const lines = read(doc).split("\n").filter((each) => each.includes(entry.stated));
+        if (!lines.length) fail("wakeUp", `${at} ${doc} does not say "${entry.stated}"`);
+        else if (!lines.some((each) => WAKE_UP_ROW.test(each))) fail("wakeUp", `${at} ${doc} says "${entry.stated}" outside a row that names \`loop\` or ScheduleWakeup`);
       }
     }
   }
@@ -1236,7 +1247,8 @@ export function obligationFaults(subject, { read, exists }) {
 
 export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];
 
-// Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>".
+// Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>",
+// or "<runtime>: wakeUp: <when>: <why>" for a kind of session.
 export const declaredUnknowns = () =>
   OBLIGED.flatMap((subject) => [
     ...(subject.windowsHook?.form === "unknown" ? [`${subject.name}: windowsHook: ${subject.windowsHook.why}`] : []),

@@ -314,6 +314,12 @@ describe("a declared wake-up answer the mapping does not state", () => {
     ["able, quoting words that count the session as unable", [{ when: "any session", answer: "able", stated: said }], /^Vibe: wakeUp \(any session\) stated must quote the words of .*vibe-tools\.md that count the session as able$/],
     ["unknown, quoting words that count the session as able", [{ when: "a local session", answer: "unknown", why: "x", stated: "count the session as able to wake itself" }], /^Vibe: wakeUp \(a local session\) stated must quote the words of .*vibe-tools\.md that count the session as unable$/],
     ["words the mapping does not say", [{ when: "any session", answer: "unable", stated: "count the session as unable to try" }], /^Vibe: wakeUp \(any session\) .*vibe-tools\.md does not say "count the session as unable to try"$/],
+    ["an entry that is not an object", [null], /^Vibe: wakeUp has an entry that is not \{ when, answer, stated \}$/],
+    [
+      "a doc other than the row's own mapping",
+      [{ when: "any session", answer: "unable", stated: said, doc: "plugins/pstack/skills/poteto-mode/references/codex-tools.md" }],
+      /^Vibe: wakeUp \(any session\) names doc .*codex-tools\.md, but its answer belongs in .*vibe-tools\.md$/,
+    ],
   ])("fails %s", (_, wakeUp, fault) => {
     expect(faultsOf("Vibe", { wakeUp })).toEqual([expect.stringMatching(fault)]);
   });
@@ -324,6 +330,11 @@ describe("a declared wake-up answer the mapping does not state", () => {
     expect(faultsOf("Vibe", { wakeUp: [{ when: "any session", answer: "unable", stated }] }, over)).toEqual([
       `Vibe: wakeUp (any session) ${vibe} says "${stated}" outside a row that names \`loop\` or ScheduleWakeup`,
     ]);
+  });
+
+  test("passes words the mapping also says before its loop row", () => {
+    const over = edited(vibe, (text) => `Agents ${said}.\n${text}`);
+    expect(faultsOf("Vibe", {}, over)).toEqual([]);
   });
 
   test("fails an answer its mapping stops stating", () => {

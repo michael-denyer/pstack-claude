@@ -12,7 +12,7 @@ Grok Build loads the pstack plugin's skills. It does not translate Claude Code t
 | Search (`Grep` / `Glob`) | `grep` / `list_dir` |
 | Web (`WebSearch` / `WebFetch`) | `web_search` / `run_terminal_command` with `curl` |
 | Skill (`Skill`) | Read the path from the session's skills list with `read_file`; `/poteto-mode` also expands the skill |
-| Subagent (`Agent` / `Task`) | `spawn_subagent` with `prompt` and `description`; `run_in_background` defaults to `true`; use `isolation: "worktree"` where needed |
+| Subagent (`Agent` / `Task`) | `spawn_subagent` with `prompt` and `description`; `background` defaults to `true`; use `isolation: "worktree"` where needed |
 | Wait for a subagent (`TaskOutput`) | `get_command_or_subagent_output` with its task ID |
 | Send to a subagent (`SendMessage`) | `send_subagent_message`, off by default; `GROK_ACTIVE_AGENT_MESSAGES` or `[features] active_agent_messages` enables it. Without the tool, do not claim to have sent an update |
 | Stop a subagent (`TaskStop`) | `kill_command_or_subagent` |

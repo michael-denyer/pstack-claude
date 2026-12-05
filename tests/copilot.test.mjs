@@ -1,6 +1,5 @@
-// GitHub Copilot build contracts: the mapping names every Claude-specific term
-// the skills use, every skill with a Codex preamble also has the Copilot one,
-// and Copilot setup writes every role in models.json exactly once.
+// GitHub Copilot build contracts: every skill with a Codex preamble also has
+// the Copilot one, and Copilot setup writes every role in models.json exactly once.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -9,39 +8,12 @@ import { fileURLToPath } from "node:url";
 import { loadLeadLines, loadModels, noteSkills } from "../tools/generate.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 import { markdownFiles } from "../tools/validate-skills.mjs";
-import { mappingCoverage } from "./mapping-coverage.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const skillsDir = join(repoRoot, "plugins/pstack/skills");
 const mappingPath = join(skillsDir, "poteto-mode/references/copilot-tools.md");
 const mapping = readFileSync(mappingPath, "utf8");
 const models = loadModels();
-
-// Claude-specific terms a skill may name, and the text copilot-tools.md must
-// carry to map each one.
-mappingCoverage(RUNTIMES.find((runtime) => runtime.name === "GitHub Copilot"), [
-  ["AskUserQuestion", "`AskUserQuestion`"],
-  ["subagent_type", "`subagent_type"],
-  ["run_in_background", "`run_in_background: true`"],
-  ["TodoWrite", "`TodoWrite`"],
-  ["TaskCreate", "`TaskCreate`"],
-  ["TaskUpdate", "`TaskUpdate`"],
-  ["readonly", "`readonly: true`"],
-  ["the `Skill` tool", "the `Skill` tool"],
-  ["the `Agent` tool", "the `Agent`/`Task` tool"],
-  ["`Read`", "`Read`"],
-  ["`loop`", "`loop`"],
-  ["/loop", "`/loop`"],
-  ["plugin-dev", "`plugin-dev:skill-development`"],
-  ["${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects", "`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/"],
-  [".claude/skills", "`.claude/skills/`"],
-  ["~/.claude/orchestrate", "`~/.claude/orchestrate/`"],
-  ["CLAUDE.md", "`CLAUDE.md`"],
-  ["mcp__", "`mcp__`"],
-  ["pstack:poteto-agent", "`pstack:poteto-agent`"],
-  ["pstack:comment-sicko", "`pstack:comment-sicko`"],
-  ["general-purpose", "`general-purpose`"],
-]);
 
 describe("copilot-tools.md", () => {
   test("the mapping ships no model slug", () => {

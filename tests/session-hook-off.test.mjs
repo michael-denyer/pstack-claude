@@ -11,7 +11,7 @@ import openCode from "../plugins/pstack/opencode/index.js";
 import { MUSE_HOOKS, sessionHookOffIn } from "../tools/runtimes.mjs";
 import { fakeCtx, fakePi, pluginRoot, withEnv, world } from "./pi/harness.mjs";
 import { install } from "../plugins/pstack/pi/index.ts";
-import { sessionHookOffCases } from "./session-hook-off.mjs";
+import { everyRoleSheet, sessionHookOffCases } from "./session-hook-off.mjs";
 import { writeSheet } from "./session-hook-sheets.mjs";
 
 const TESTS = "tests/session-hook-off.test.mjs";
@@ -38,9 +38,8 @@ function runSh({ command, sheetDir, env = {} }, sheet) {
 
 const json = (out, pick) => (out.trim() ? (pick(JSON.parse(out)) ?? "") : "");
 const close = "</EXTREMELY_IMPORTANT>";
-const models = JSON.parse(read("models.json"));
 // A sheet Copilot accepts names every role.
-const copilotLines = models.roles.map(({ role, models: tier }) => `${role}: ${tier === "panel" ? "claude-opus-5, gpt-5.5" : "claude-sonnet-5"}`);
+const copilotSheet = everyRoleSheet("claude-sonnet-5", "claude-opus-5, gpt-5.5");
 const agyHook = JSON.parse(read("hooks.json"))["pstack-routing"].SessionStart[0].command;
 const museHook = MUSE_HOOKS.find((hook) => hook.id === "session-start").command.join(" ");
 const vibeHook = Bun.TOML.parse(read("vibe/ai.mistral.vibe/hooks.toml")).hooks[0].command;
@@ -49,20 +48,20 @@ const shells = {
   "Claude Code": {
     run: (sheet) => runSh({ command: sessionStart("hooks/hooks.json"), sheetDir: ".claude" }, sheet),
     mandate,
-    sheet: "bug-fix: claude-opus-5\n",
+    sheet: everyRoleSheet("claude-opus-5"),
   },
   Codex: {
     run: (sheet) => runSh({ command: sessionStart(JSON.parse(read(".codex-plugin/plugin.json")).hooks), sheetDir: ".codex" }, sheet),
     mandate,
-    sheet: "bug-fix: gpt-5.5\n",
+    sheet: everyRoleSheet("gpt-5.5"),
   },
   "GitHub Copilot": {
     run: (sheet) =>
       json(runSh({ command: sessionStart("hooks/copilot-hooks.json"), sheetDir: ".copilot", env: { COPILOT_PLUGIN_ROOT: pluginRoot } }, sheet), (out) => out.additionalContext),
     // Copilot puts its notes inside the mandate, before the closing tag.
     mandate: mandate.slice(0, mandate.indexOf(close)),
-    sheet: `${copilotLines.join("\n")}\n`,
-    roles: [read("hooks/session-start-copilot-sheet.md").trim(), ...copilotLines],
+    sheet: copilotSheet,
+    roles: [read("hooks/session-start-copilot-sheet.md").trim(), ...copilotSheet.trim().split("\n")],
   },
   Muse: {
     run: (sheet) => runSh({ command: museHook, sheetDir: ".config/muse", env: { CLAUDE_PLUGIN_ROOT: undefined, MUSE_PLUGIN_ROOT: pluginRoot } }, sheet),
@@ -73,7 +72,7 @@ const shells = {
   "MiniMax Code": {
     run: (sheet) => runSh({ command: sessionStart("hooks/hooks.json"), sheetDir: ".minimax", env: { MINIMAX_PLUGIN_ROOT: pluginRoot } }, sheet),
     mandate: read("hooks/session-start-minimax.md").trimEnd(),
-    sheet: "bug-fix: minimax-m3\n",
+    sheet: everyRoleSheet("minimax-m3"),
   },
   Antigravity: {
     run: (sheet) =>
@@ -85,7 +84,7 @@ const shells = {
   Vibe: {
     run: (sheet) => json(runSh({ command: vibeHook, sheetDir: ".vibe", env: { PLUGIN_ROOT: pluginRoot } }, sheet), (out) => out.hook_specific_output?.additional_context),
     mandate,
-    sheet: "bug-fix: mistral-medium\n",
+    sheet: everyRoleSheet("mistral-medium"),
   },
 };
 
@@ -159,8 +158,8 @@ async function openCodeSystem(sheet) {
 
 const modules = {
   Pi: { run: piSections, mandate: mandate.replaceAll("pstack:", ""), sheet: "swarm workers: opus\n", roles: ["swarm workers: opus"] },
-  OMP: { run: ompMain, mandate, sheet: "bug-fix: claude-opus-5\n" },
-  "OpenCode 2": { run: openCodeSystem, mandate: read("hooks/session-start-opencode.md").trimEnd(), sheet: "bug-fix: anthropic/claude-opus-5\n" },
+  OMP: { run: ompMain, mandate, sheet: everyRoleSheet("claude-opus-5") },
+  "OpenCode 2": { run: openCodeSystem, mandate: read("hooks/session-start-opencode.md").trimEnd(), sheet: everyRoleSheet("anthropic/claude-opus-5") },
 };
 
 const runtimes = { ...shells, ...modules };

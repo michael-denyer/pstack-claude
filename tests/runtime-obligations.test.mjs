@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_CODE, declaredUnknowns, OBLIGED, obligationFaults, RUNTIMES, SESSION_HOOK_OFF_FORMS, sessionHookOffIn, WINDOWS_HOOK_FORMS } from "../tools/runtimes.mjs";
+import { CLAUDE_CODE, declaredUnknowns, OBLIGED, obligationFaults, RUNTIMES, SESSION_HOOK_OFF_FORMS, WINDOWS_HOOK_FORMS } from "../tools/runtimes.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PLUGIN = "plugins/pstack";
@@ -266,6 +266,9 @@ describe("a declared session hook off form the tree does not carry", () => {
     ["a Windows command without Windows cases", "Vibe", { form: "silent", cases }, /^Vibe: sessionHookOff needs windowsCases, since Windows runs its "powershell-polyglot" hook another way$/],
     ["Windows cases where Windows runs no command of its own", "MiniMax Code", { form: "silent", cases, windowsCases }, /^MiniMax Code: sessionHookOff names windowsCases, but windowsHook "unknown" gives Windows no command of its own$/],
     ["a cases file that does not exist", "Pi", { form: "keeps-roles", cases: "tests/gone.test.mjs" }, /^Pi: sessionHookOff names tests\/gone\.test\.mjs, which does not exist$/],
+    ["an empty cases path", "OMP", { form: "drops-mandate", cases: "" }, /^OMP: sessionHookOff form "drops-mandate" needs cases, the test file whose sessionHookOffCases call proves it$/],
+    ["Windows cases set to null", "Vibe", { form: "silent", cases, windowsCases: null }, /^Vibe: sessionHookOff needs windowsCases, since Windows runs its "powershell-polyglot" hook another way$/],
+    ["one file as both cases and Windows cases", "Codex", { form: "silent", cases, windowsCases: cases }, /^Codex: sessionHookOff names one file as both cases and windowsCases, so one set of cases stands for two commands$/],
   ])("fails %s", (_, name, sessionHookOff, fault) => {
     expect(faultsOf(name, { sessionHookOff })).toEqual([expect.stringMatching(fault)]);
   });
@@ -279,13 +282,12 @@ describe("a declared session hook off form the tree does not carry", () => {
   // sessionHookOffCases throws for a runtime that does not name the file. This
   // is the other direction: each file a row names runs the cases for every row
   // that names it, which the file checks against sessionHookOffIn.
-  const named = OBLIGED.flatMap((subject) => [subject.sessionHookOff.cases, subject.sessionHookOff.windowsCases].filter(Boolean).map((tests) => [subject.name, tests]));
-  test.each(named)("%s: %s runs the session hook off cases", (runtime, tests) => {
+  const named = [...new Set(OBLIGED.flatMap(({ sessionHookOff: off }) => [off.cases, off.windowsCases].filter(Boolean)))];
+  test.each(named)("%s runs the session hook off cases", (tests) => {
     const text = readFileSync(join(root, tests), "utf8");
     expect(text).toContain(`const TESTS = "${tests}";`);
     expect(text).toContain("sessionHookOffCases(runtime, TESTS, config)");
     expect(text).toContain("toEqual(sessionHookOffIn(TESTS).sort())");
-    expect(sessionHookOffIn(tests)).toContain(runtime);
   });
 });
 

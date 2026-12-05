@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, sessionHookOffIn, sheetReadersIn, WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/runtimes.mjs";
-import { sessionHookOffCases } from "./session-hook-off.mjs";
+import { everyRoleSheet, sessionHookOffCases } from "./session-hook-off.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const TESTS = "tests/session-hook-windows.test.mjs";
@@ -761,7 +761,7 @@ const injected = (result, pick) => {
   return out.trim() ? (pick(JSON.parse(out)) ?? "") : "";
 };
 const offRuns = {
-  Codex: { run: (sheet) => output(runHook({ sheet: sheet ?? undefined })), mandate: mandate.trimEnd(), sheet: "bug-fix: gpt-5.5\n" },
+  Codex: { run: (sheet) => output(runHook({ sheet: sheet ?? undefined })), mandate: mandate.trimEnd(), sheet: everyRoleSheet("gpt-5.5") },
   "GitHub Copilot": {
     run: (sheet) => injected(runCopilotHook("SessionStart", { sheet: sheet ?? undefined }), (out) => out.additionalContext),
     mandate: mandate.slice(0, mandate.indexOf(close)),
@@ -783,12 +783,13 @@ const offRuns = {
   Vibe: {
     run: (sheet) => injected(runVibeCmdHook({ sheet: sheet ?? undefined }), (out) => out.hook_specific_output?.additional_context),
     mandate: mandate.trimEnd(),
-    sheet: "bug-fix: mistral-medium\n",
+    sheet: everyRoleSheet("mistral-medium"),
   },
 };
 
 test("every row that names this file for its session hook off cases runs them here", () => {
   expect(Object.keys(offRuns).sort()).toEqual(sessionHookOffIn(TESTS).sort());
+  expect(Object.keys(offRuns).sort()).toEqual(rowsWithWindowsCommand.map((row) => row.name).sort());
 });
 
 describe.skipIf(process.platform !== "win32" && !required)("Windows session hook: off", () => {

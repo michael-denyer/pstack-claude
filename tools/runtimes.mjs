@@ -1095,11 +1095,14 @@ export function obligationFaults(subject, { read, exists }) {
     if (hook && hook.form !== "none") fail("sessionHookOff", `declares "none", but windowsHook declares a "${hook.form}" hook`);
   } else {
     if (hook?.form === "none") fail("sessionHookOff", `declares "${off.form}", but windowsHook declares no hook`);
-    if (typeof off.cases !== "string") fail("sessionHookOff", `form "${off.form}" needs cases, the test file whose sessionHookOffCases call proves it`);
+    if (!reason(off.cases)) fail("sessionHookOff", `form "${off.form}" needs cases, the test file whose sessionHookOffCases call proves it`);
     // Windows runs a command form's hook through another script or launcher,
     // so its cases run there too. A row with no valid windowsHook has that fault already.
     const windows = WINDOWS_COMMAND_FORMS.includes(hook?.form);
-    if (windows && off.windowsCases === undefined) fail("sessionHookOff", `needs windowsCases, since Windows runs its "${hook.form}" hook another way`);
+    if (windows && !reason(off.windowsCases)) fail("sessionHookOff", `needs windowsCases, since Windows runs its "${hook.form}" hook another way`);
+    if (windows && reason(off.windowsCases) && off.windowsCases === off.cases) {
+      fail("sessionHookOff", "names one file as both cases and windowsCases, so one set of cases stands for two commands");
+    }
     if (!windows && Object.hasOwn(WINDOWS_HOOK_FORMS, hook?.form ?? "") && off.windowsCases !== undefined) {
       fail("sessionHookOff", `names windowsCases, but windowsHook "${hook.form}" gives Windows no command of its own`);
     }

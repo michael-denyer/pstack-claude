@@ -25,6 +25,13 @@
     },
     {
       "runtime": "Grok Build",
+      "tool": "spawn_subagent",
+      "tokens": ["run_in_background"],
+      "phrase": "`background`, a skill's `run_in_background`, defaults",
+      "why": "the Subagent row names the Claude Code parameter that background stands in for. Only this wording is excepted: the row before #676 passed run_in_background as spawn_subagent's own parameter"
+    },
+    {
+      "runtime": "Grok Build",
       "tool": "scheduler_delete",
       "tokens": ["recurring: false"],
       "why": "the argument the wake-up row says Grok Build refuses on scheduler_create, whose snapshot has no recurring parameter"
@@ -38,8 +45,35 @@
     {
       "runtime": "Codex",
       "tool": null,
-      "tokens": ["cat", "head", "tail", "rg", "grep", "find", "ls", "curl", "wget"],
-      "why": "commands the rows run through Codex's shell tool, not tools or parameters"
+      "tokens": ["cat", "head", "tail"],
+      "phrase": "`shell` (`cat`, `head`, `tail`)",
+      "why": "commands the Read a file row runs through Codex's shell tool, not tools or parameters"
+    },
+    {
+      "runtime": "Codex",
+      "tool": null,
+      "tokens": ["rg", "grep", "find", "ls"],
+      "phrase": "`shell` (`rg`, `grep`, `find`, `ls`)",
+      "why": "commands the search row runs through Codex's shell tool, not tools or parameters"
+    },
+    {
+      "runtime": "Codex",
+      "tool": null,
+      "tokens": ["curl", "wget"],
+      "phrase": "`shell` with `curl` / `wget`",
+      "why": "commands the Fetch a URL row runs through Codex's shell tool, not tools or parameters"
+    },
+    {
+      "runtime": "Codex",
+      "tool": null,
+      "tokens": ["poteto-mode"],
+      "why": "the skill whose directory the principle-leaf row resolves, not a tool"
+    },
+    {
+      "runtime": "Codex",
+      "tool": null,
+      "tokens": ["workspace-write"],
+      "why": "the Codex sandbox mode the Autopilot store row names, not a tool"
     },
     {
       "runtime": "Codex",
@@ -80,8 +114,8 @@
     {
       "runtime": "Antigravity",
       "tool": null,
-      "tokens": ["antigravity"],
-      "why": "a directory under ~/.gemini/ in the transcript row, not a tool"
+      "tokens": ["antigravity", "antigravity-ide"],
+      "why": "directories under ~/.gemini/ in the transcript row, not tools"
     }
   ]
 }

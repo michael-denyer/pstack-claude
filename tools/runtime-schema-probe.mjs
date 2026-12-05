@@ -285,7 +285,11 @@ async function main([key, bin]) {
     process.stderr.write(`usage: node tools/runtime-schema-probe.mjs <${Object.keys(PROBES).join("|")}> <binary>\n`);
     process.exit(2);
   }
-  const versionText = spawnSync(bin, ["--version"], { encoding: "utf8" }).stdout ?? "";
+  // --version runs under a throwaway home too, so no probe step reads or
+  // writes the user's own config.
+  const versionHome = mkdtempSync(join(tmpdir(), "runtime-schema-version-"));
+  const versionText = spawnSync(bin, ["--version"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: versionHome } }).stdout ?? "";
+  rmSync(versionHome, { recursive: true, force: true });
   const version = /\d+\.\d+\.\d+[\w.-]*/.exec(versionText)?.[0];
   if (!version) throw new Error(`no version in ${bin} --version: ${JSON.stringify(versionText)}`);
   const byVariant = {};

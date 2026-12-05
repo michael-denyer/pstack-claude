@@ -5,14 +5,15 @@
 // tool or parameter the runtime lacks (#676) fails here.
 //
 // The check reads the right-hand cell of each Tool actions row. Each
-// backticked identifier there must be a tool in the snapshot, or a parameter
-// or enum value of the nearest tool named before it in the cell. A backticked
+// backticked name there, such as `todo_write`, `todo_write()`, `in-progress`
+// or `"kill_all"`, must be a tool in the snapshot, or a parameter or enum
+// value of the nearest tool named before it in the cell. A backticked
 // `name: value` must be a parameter of that tool, and when the parameter has
 // enum values, the value must be one of them. Other spans, such as paths,
-// commands with arguments, and quoted values, are not checked. Each token the
+// dotted names, and commands with arguments, are not checked. Each token the
 // check cannot place needs an exception in declared.json, keyed by runtime,
-// tool, and token, with a reason. A runtime with no snapshot needs a reason
-// there too.
+// tool, and token, with a reason, and optionally a phrase the cell must
+// contain. A runtime with no snapshot needs a reason there too.
 //
 //   bun tools/runtime-schemas.mjs   prints each finding and one unknown: line per runtime with no snapshot
 import { readdirSync, readFileSync } from "node:fs";
@@ -26,8 +27,11 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 export const SCHEMA_DIR = "tools/runtime-schemas";
 const DECLARED = "declared.json";
 
-const IDENTIFIER = /^[A-Za-z_]\w*$/;
-const ASSIGNMENT = /^([A-Za-z_]\w*)\s*[:=]\s*(\S.*)$/;
+// No snapshot tool or parameter has a hyphen, so a hyphenated name is
+// checked as a likely misspelling rather than skipped.
+const NAME = /^[A-Za-z_][\w-]*$/;
+const QUOTED = /^"([A-Za-z_][\w-]*)"$/;
+const ASSIGNMENT = /^([A-Za-z_][\w-]*)\s*[:=]\s*(\S.*)$/;
 const LITERALS = new Set(["true", "false", "null"]);
 
 // The rows of the table under `## Tool actions`, as [line number, cells].
@@ -65,49 +69,61 @@ export function cellRefs(cell, tools) {
   let tool = null;
   for (const [, span] of cell.matchAll(/`([^`]+)`/g)) {
     if (LITERALS.has(span)) continue;
-    if (IDENTIFIER.test(span) && Object.hasOwn(tools, span)) {
-      tool = span;
+    const bare = span.replace(/\(\)$/, "");
+    if (NAME.test(bare) && Object.hasOwn(tools, bare)) {
+      tool = bare;
       refs.push({ tool, token: span, ok: true });
       continue;
     }
-    const assignment = ASSIGNMENT.exec(span);
-    if (!assignment && !IDENTIFIER.test(span)) continue;
     const schema = tool ? tools[tool] : { params: [] };
+    const assignment = ASSIGNMENT.exec(span);
+    const name = NAME.test(bare) ? bare : QUOTED.exec(span)?.[1];
     if (assignment) {
       const [, name, value] = assignment;
       const path = schema.params.find((p) => leaf(p) === name);
       const allowed = path && schema.enums?.[path];
       const ok = Boolean(path) && (!allowed || allowed.includes(value.replace(/^"(.*)"$/, "$1")));
       refs.push({ tool, token: span, ok });
-    } else {
-      const isParam = schema.params.some((p) => leaf(p) === span);
-      const isValue = Object.values(schema.enums ?? {}).some((values) => values.includes(span));
+    } else if (name) {
+      const isParam = schema.params.some((p) => leaf(p) === name);
+      const isValue = Object.values(schema.enums ?? {}).some((values) => values.includes(name));
       refs.push({ tool, token: span, ok: isParam || isValue });
     }
   }
   return refs;
 }
 
-// Every ref in a mapping's Tool actions table, with its line number.
+// Every ref in a mapping's Tool actions table, with its line number and cell.
 export function mappingRefs(markdown, snapshot) {
   return toolActionRows(markdown).flatMap(([line, cells]) =>
-    cellRefs(cells.at(-1), snapshot.tools).map((ref) => ({ line, ...ref })),
+    cellRefs(cells.at(-1), snapshot.tools).map((ref) => ({ line, cell: cells.at(-1), ...ref })),
   );
+}
+
+// A snapshot that a failed probe left empty or cut short names its file.
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`${path}: ${error.message}`);
+  }
 }
 
 export function loadSchemas(root = repoRoot) {
   const dir = join(root, SCHEMA_DIR);
-  const declared = JSON.parse(readFileSync(join(dir, DECLARED), "utf8"));
+  const declared = readJson(join(dir, DECLARED));
   const snapshots = readdirSync(dir)
     .filter((file) => file.endsWith(".json") && file !== DECLARED)
     .sort()
-    .map((file) => ({ file: `${SCHEMA_DIR}/${file}`, ...JSON.parse(readFileSync(join(dir, file), "utf8")) }));
+    .map((file) => ({ file: `${SCHEMA_DIR}/${file}`, ...readJson(join(dir, file)) }));
   return { declared, snapshots };
 }
 
 // The faults in the declarations and each mapping, as strings, plus the
 // runtimes declared unknown. An exception lists `tokens` that share one
-// runtime, one tool (null for none), and one reason.
+// runtime, one tool (null for none), and one reason. With a `phrase`, it
+// matches only in a cell that contains the phrase, so a token one row names
+// on purpose still fails in another row, or in the same row reworded.
 export function checkRuntimes({ declared, snapshots }, read = (path) => readFileSync(join(repoRoot, path), "utf8")) {
   const faults = [];
   const names = new Set(RUNTIMES.map((runtime) => runtime.name));
@@ -117,11 +133,11 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
     else if (!unknown[name]?.trim()) faults.push(`${DECLARED}: ${name}'s unknown reason is empty`);
   }
   const excepted = [];
-  for (const { runtime, tool = null, tokens, why } of declared.exceptions ?? []) {
+  for (const { runtime, tool = null, tokens, phrase, why } of declared.exceptions ?? []) {
     if (!Array.isArray(tokens) || !tokens.length || !why?.trim()) {
       faults.push(`${DECLARED}: a ${runtime} exception needs a non-empty tokens list and a why`);
     } else {
-      excepted.push(...tokens.map((token) => ({ runtime, tool, token, used: false })));
+      excepted.push(...tokens.map((token) => ({ runtime, tool, token, phrase, used: false })));
     }
   }
   for (const { file, runtime } of snapshots) {
@@ -136,11 +152,13 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
     }
     if (runtime.name in unknown) faults.push(`${runtime.name}: has a snapshot and an unknown reason in ${DECLARED}`);
     const refs = mappingRefs(read(runtime.tools), snapshot);
-    if (!refs.some((ref) => ref.ok && ref.tool === ref.token)) {
+    if (!refs.some((ref) => ref.ok && ref.token.replace(/\(\)$/, "") === ref.tool)) {
       faults.push(`${runtime.tools}: its Tool actions table names no tool from ${snapshot.file}`);
     }
     for (const ref of refs.filter((r) => !r.ok)) {
-      const matches = excepted.filter((e) => e.runtime === runtime.name && e.tool === ref.tool && e.token === ref.token);
+      const matches = excepted.filter(
+        (e) => e.runtime === runtime.name && e.tool === ref.tool && e.token === ref.token && (!e.phrase || ref.cell.includes(e.phrase)),
+      );
       for (const exception of matches) exception.used = true;
       if (matches.length) continue;
       const where = ref.tool ? `next to \`${ref.tool}\`` : "with no tool before it";

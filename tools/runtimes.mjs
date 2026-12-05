@@ -27,7 +27,7 @@ import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 // poteto-mode's Platform Adaptation section, as Pi's is.
 // Antigravity keys its hooks by group name instead of the shared hooks schema.
 //
-// Every row also declares three obligations, which `obligationFaults` checks
+// Every row also declares four obligations, which `obligationFaults` checks
 // and the tests iterate, so a new runtime is asked for each:
 // - `windowsHook`: how its session hook runs on Windows. `form` is one of
 //   WINDOWS_HOOK_FORMS, and `file` is the hook source the form is checked
@@ -44,12 +44,19 @@ import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 //   `reflect` must copy an edited pstack skill, with the words of the mapping
 //   file that state it. Only a mapping file with a `reflect` row can state
 //   one: a file without the row has not looked at reflect on its runtime.
+// - `sessionHookOff`: what its session hook does with `session hook: off` in
+//   the sheet, as a form of SESSION_HOOK_OFF_FORMS, with the test file whose
+//   `sessionHookOffCases` call proves it (`cases`, and `windowsCases` where
+//   Windows runs the hook through another command). `none` says why there is
+//   no hook to turn off.
 // A fact this repository does not establish is declared as unknown, with the
 // reason, and `bun tools/generate.mjs --check` lists it. No row guesses.
 const SESSION_START_SH = `${PLUGIN}/hooks/session-start.sh`;
 const SESSION_START_PS1 = `${PLUGIN}/hooks/session-start.ps1`;
 const READ_SHEET_SH = `${SKILLS}/setup-pstack/scripts/read-sheet.sh`;
 const SHEET_AWK = `${SKILLS}/setup-pstack/scripts/sheet.awk`;
+const OFF_CASES = "tests/session-hook-off.test.mjs";
+const WINDOWS_OFF_CASES = "tests/session-hook-windows.test.mjs";
 
 // Claude Code is not a RUNTIMES row: the skills are written for it, so it has
 // no mapping file, Model names section, or packaging validator. Its hooks file
@@ -68,6 +75,7 @@ export const CLAUDE_CODE = {
     stated: "show its destination, `.claude/skills/<skill>/` or",
     doc: `${SKILLS}/reflect/SKILL.md`,
   },
+  sessionHookOff: { form: "silent", cases: OFF_CASES },
 };
 
 export const RUNTIMES = [
@@ -82,6 +90,7 @@ export const RUNTIMES = [
       { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
     ],
     reflect: { folder: "`.agents/skills/<skill>/`", stated: "the repository's `.agents/skills/<skill>/` for a project copy" },
+    sessionHookOff: { form: "silent", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
     checkModels: tierExamples("codex"),
     skillPreambles: true,
     manifest: `${PLUGIN}/.codex-plugin/plugin.json`,
@@ -97,6 +106,7 @@ export const RUNTIMES = [
     windowsHook: { form: "module", file: "pi/index.ts" },
     sheetReaders: [{ file: `${PLUGIN}/pi/config.ts`, cases: "tests/pi/prompt.test.mjs" }],
     reflect: { folder: "`.pi/skills/<skill>/`", stated: "copy the skill folder there: `.pi/skills/<skill>/` for a project copy" },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES },
     checkModels: checkPiModels,
     manifest: "package.json",
     validate: ({ text, pathExists }) => validatePiPackage(text, { pathExists }),
@@ -122,6 +132,7 @@ export const RUNTIMES = [
       },
     ],
     reflect: { folder: "`.github/skills/`", stated: "on Copilot project skills live under `.github/skills/`" },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
     skillPreambles: true,
     // Copilot reads .github/plugin/plugin.json before .claude-plugin/plugin.json,
     // so it gets its own hooks file and never runs the Claude Code hooks.
@@ -146,6 +157,7 @@ export const RUNTIMES = [
         "muse-tools.md sends other skills' project copies to `.agents/skills/`, but its reflect row names no folder and " +
         "nothing says whether Muse loads `.claude/skills/`",
     },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
     checkModels: tierExamples("muse"),
     skillPreambles: true,
     manifest: `${PLUGIN}/.muse-plugin/plugin.json`,
@@ -165,6 +177,7 @@ export const RUNTIMES = [
     },
     sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
     reflect: { folder: "`.claude/skills/`", stated: "load from `.claude/skills/`, `.agents/skills/`, or `.minimax/skills/` in the workspace" },
+    sessionHookOff: { form: "silent", cases: OFF_CASES },
     // MiniMax Code's Claude Code reader loads this manifest with the skills,
     // agents, and hooks/hooks.json beside it, so the build has no manifest or
     // hooks file of its own.
@@ -190,6 +203,7 @@ export const RUNTIMES = [
         "agy-tools.md's reflect row names no destination; its general sentence that project skills load from `.agents/skills/` " +
         "(or `.claude/skills/` when registered) does not say where reflect's copy goes",
     },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
     skillPreambles: true,
     manifest: `${PLUGIN}/.antigravity-plugin/plugin.json`,
     validate: ({ manifest, read, statOf, checkExecutable }) =>
@@ -203,6 +217,7 @@ export const RUNTIMES = [
     windowsHook: { form: "module", file: "omp/index.mjs" },
     sheetReaders: [{ file: `${PLUGIN}/omp/index.mjs`, cases: "tests/omp.test.mjs" }],
     reflect: { folder: "`.omp/skills/<skill>/`", stated: "copy the skill folder there: `.omp/skills/<skill>/` for a project copy" },
+    sessionHookOff: { form: "drops-mandate", cases: OFF_CASES },
     manifest: `${PLUGIN}/package.json`,
     validate: ({ manifest, read, pathExists }) =>
       validateOmpPackage(manifest, { marketplace: JSON.parse(read(".claude-plugin/marketplace.json")), pathExists }),
@@ -219,6 +234,7 @@ export const RUNTIMES = [
         "kimi-tools.md has no reflect row: its tool table names `.kimi-code/skills/` and `.agents/skills/` for project " +
         "skills, and nobody has checked that Kimi loads a reflect copy placed there",
     },
+    sessionHookOff: { form: "none", why: "no hook: the routing instructions are static system prompt text, which kimi-tools.md says does not read the `session hook` setting" },
     manifest: "kimi.plugin.json",
     validate: ({ manifest, pathExists }) => validateKimiManifest(manifest, { pathExists }),
     hookSources: () => [],
@@ -230,6 +246,7 @@ export const RUNTIMES = [
     windowsHook: { form: "none", why: "no hook: the routing instruction ships as the grok/skills/pstack-routing skill" },
     sheetReaders: { none: "no code reads the sheet: grok.md tells the agent to read it before a role-model skill" },
     reflect: { unknown: "grok.md has no reflect row and names no folder Grok Build loads project skills from" },
+    sessionHookOff: { form: "none", why: "no hook: grok.md says `session hook: off` does not suppress the routing skill's description" },
     manifest: `${PLUGIN}/.grok-plugin/plugin.json`,
     validate: ({ manifest, pathExists, agentSkills }) => validateGrokPlugin(manifest, { pathExists, agentSkills }),
     hookSources: () => [],
@@ -241,6 +258,7 @@ export const RUNTIMES = [
     windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
     sheetReaders: { none: "no sheet reader: dsh-tools.md says this integration has no automatic per-role sheet reader" },
     reflect: { unknown: "dsh-tools.md has no reflect row and names no folder DeepSeek Harness loads project skills from" },
+    sessionHookOff: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
     // Skills-only: the filesystem provider reads the shared tree; no native
     // plugin manifest or host package dependencies are needed.
     hookSources: () => [],
@@ -256,6 +274,7 @@ export const RUNTIMES = [
         "opencode-tools.md calls `.claude/skills/` a Claude-specific path that proves no load, and names no folder " +
         "OpenCode loads an edited skill from",
     },
+    sessionHookOff: { form: "silent", cases: OFF_CASES },
     manifest: "package.json",
     validate: ({ manifest, pathExists }) => validateOpenCodePackage(manifest, { pathExists }),
     hookSources: (manifest) => [fromRepoRoot(manifest.exports["./server"])],
@@ -273,6 +292,7 @@ export const RUNTIMES = [
       { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
     ],
     reflect: { unknown: "vibe-tools.md's reflect row covers transcripts only, and the file names no folder Vibe loads project skills from" },
+    sessionHookOff: { form: "silent", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
     skillPreambles: true,
     // Vibe's native plugin format needs its manifest at the plugin root, so this
     // build lives under vibe/ and the installer copies it there. It carries the
@@ -954,6 +974,18 @@ export function windowsSessionStart(subject, read) {
 
 const reason = (value) => typeof value === "string" && value.trim() !== "";
 
+// What a session hook does with `session hook: off` in the sheet, as the test
+// names say it. Off always drops the mandate. A hook that injects the sheet's
+// role lines keeps them with it off, so `silent` and `drops-mandate` are for
+// hooks that take nothing from the sheet; tests/session-hook-off.mjs checks
+// that, and each form, against the hook itself.
+export const SESSION_HOOK_OFF_FORMS = {
+  "keeps-roles": "drops only the mandate and keeps the sheet note and role lines",
+  silent: "injects nothing",
+  "drops-mandate": "drops the mandate and keeps the rest of what it injects",
+  none: "has no hook to turn off",
+};
+
 // A path in a repository-root manifest, made relative to the plugin root.
 const fromRepoRoot = (file) => posix.relative(PLUGIN, file);
 
@@ -1053,6 +1085,31 @@ export function obligationFaults(subject, { read, exists }) {
     else if (reflect.doc === undefined && !read(doc).split("\n").some((line) => line.startsWith("| `reflect` |")))
       fail("reflect", `declares a folder, but ${doc} has no reflect row: declare { unknown: <why> } until it has one`);
   }
+
+  const off = subject.sessionHookOff;
+  if (!off || !Object.hasOwn(SESSION_HOOK_OFF_FORMS, off.form ?? "")) {
+    fail("sessionHookOff", `must declare a form, one of ${Object.keys(SESSION_HOOK_OFF_FORMS).join(", ")}`);
+  } else if (off.form === "none") {
+    if (!reason(off.why)) fail("sessionHookOff", 'form "none" needs a why');
+    if (off.cases !== undefined || off.windowsCases !== undefined) fail("sessionHookOff", 'form "none" names no cases, since there is no hook to run');
+    if (hook && hook.form !== "none") fail("sessionHookOff", `declares "none", but windowsHook declares a "${hook.form}" hook`);
+  } else {
+    if (hook?.form === "none") fail("sessionHookOff", `declares "${off.form}", but windowsHook declares no hook`);
+    if (!reason(off.cases)) fail("sessionHookOff", `form "${off.form}" needs cases, the test file whose sessionHookOffCases call proves it`);
+    // Windows runs a command form's hook through another script or launcher,
+    // so its cases run there too. A row with no valid windowsHook has that fault already.
+    const windows = WINDOWS_COMMAND_FORMS.includes(hook?.form);
+    if (windows && !reason(off.windowsCases)) fail("sessionHookOff", `needs windowsCases, since Windows runs its "${hook.form}" hook another way`);
+    if (windows && reason(off.windowsCases) && off.windowsCases === off.cases) {
+      fail("sessionHookOff", "names one file as both cases and windowsCases, so one set of cases stands for two commands");
+    }
+    if (!windows && Object.hasOwn(WINDOWS_HOOK_FORMS, hook?.form ?? "") && off.windowsCases !== undefined) {
+      fail("sessionHookOff", `names windowsCases, but windowsHook "${hook.form}" gives Windows no command of its own`);
+    }
+    for (const tests of [off.cases, off.windowsCases]) {
+      if (typeof tests === "string" && !exists(tests)) fail("sessionHookOff", `names ${tests}, which does not exist`);
+    }
+  }
   return faults;
 }
 
@@ -1064,6 +1121,11 @@ export const declaredUnknowns = () =>
     ...(subject.windowsHook?.form === "unknown" ? [`${subject.name}: windowsHook: ${subject.windowsHook.why}`] : []),
     ...(subject.reflect?.unknown !== undefined ? [`${subject.name}: reflect: ${subject.reflect.unknown}`] : []),
   ]);
+
+// The runtimes that declare `tests` as a file proving what `session hook: off`
+// does, as `cases` or, on Windows, as `windowsCases`.
+export const sessionHookOffIn = (tests) =>
+  OBLIGED.filter(({ sessionHookOff: off }) => off?.cases === tests || off?.windowsCases === tests).map((subject) => subject.name);
 
 // The (runtime, reader) pairs that declare `tests` as the file running
 // sheetCases against them, as `cases` or, on Windows, as `windowsCases`.

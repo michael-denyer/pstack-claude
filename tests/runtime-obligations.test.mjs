@@ -1,15 +1,16 @@
 // Each row of tools/runtimes.mjs, and Claude Code beside them, declares how
 // its session hook runs on Windows, which shipped files read the model sheet,
-// and where reflect copies a skill. `bun tools/generate.mjs --check` runs
-// obligationFaults over every row. These tests show the tree passes it, that
-// it fails each way a row can leave a field out or declare what the tree does
-// not carry, and that every file reading the sheet is a declared reader whose
-// test file runs the shared sheet cases.
+// where reflect copies a skill, and what `session hook: off` does.
+// `bun tools/generate.mjs --check` runs obligationFaults over every row. These tests
+// show the tree passes it, that it fails each way a row can leave a field out
+// or declare what the tree does not carry, that every file reading the sheet
+// is a declared reader whose test file runs the shared sheet cases, and that
+// every file a row names for its session hook off cases runs them.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_CODE, declaredUnknowns, OBLIGED, obligationFaults, RUNTIMES, WINDOWS_HOOK_FORMS } from "../tools/runtimes.mjs";
+import { CLAUDE_CODE, declaredUnknowns, OBLIGED, obligationFaults, RUNTIMES, SESSION_HOOK_OFF_FORMS, WINDOWS_HOOK_FORMS } from "../tools/runtimes.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PLUGIN = "plugins/pstack";
@@ -32,11 +33,11 @@ describe("declared obligations", () => {
     expect(RUNTIMES.map((runtime) => runtime.name)).not.toContain("Claude Code");
   });
 
-  test.each(OBLIGED.map((subject) => [subject.name]))("%s declares all three, and the tree carries what it declares", (name) => {
+  test.each(OBLIGED.map((subject) => [subject.name]))("%s declares all four, and the tree carries what it declares", (name) => {
     expect(faultsOf(name)).toEqual([]);
   });
 
-  test.each(OBLIGED.flatMap((subject) => ["windowsHook", "sheetReaders", "reflect"].map((field) => [subject.name, field])))(
+  test.each(OBLIGED.flatMap((subject) => ["windowsHook", "sheetReaders", "reflect", "sessionHookOff"].map((field) => [subject.name, field])))(
     "%s fails the check without %s",
     (name, field) => {
       const faults = faultsOf(name, { [field]: undefined });
@@ -244,6 +245,49 @@ describe("a declared sheet reader or reflect folder the tree does not carry", ()
     const { tools, reflect } = row("Pi");
     const faults = faultsOf("Pi", {}, edited(tools, (text) => text.replaceAll(reflect.folder, "`.agents/skills/<skill>/`")));
     expect(faults).toEqual([`Pi: reflect ${tools} does not say "${reflect.stated}"`]);
+  });
+});
+
+describe("a declared session hook off form the tree does not carry", () => {
+  const cases = "tests/session-hook-off.test.mjs";
+  const windowsCases = "tests/session-hook-windows.test.mjs";
+
+  test("the forms are the ones listed here", () => {
+    expect(Object.keys(SESSION_HOOK_OFF_FORMS)).toEqual(["keeps-roles", "silent", "drops-mandate", "none"]);
+  });
+
+  test.each([
+    ["a form that is not one of the known forms", "OMP", { form: "quiet", cases }, /^OMP: sessionHookOff must declare a form, one of keeps-roles, silent, drops-mandate, none$/],
+    ["no hook, without the reason", "Kimi Code CLI", { form: "none" }, /^Kimi Code CLI: sessionHookOff form "none" needs a why$/],
+    ["no hook, yet cases", "Kimi Code CLI", { form: "none", why: "x", cases }, /^Kimi Code CLI: sessionHookOff form "none" names no cases, since there is no hook to run$/],
+    ["no hook, where the runtime has one", "Codex", { form: "none", why: "x" }, /^Codex: sessionHookOff declares "none", but windowsHook declares a "commandWindows" hook$/],
+    ["a hook, where the runtime has none", "Grok Build", { form: "silent", cases }, /^Grok Build: sessionHookOff declares "silent", but windowsHook declares no hook$/],
+    ["a form without cases", "OMP", { form: "drops-mandate" }, /^OMP: sessionHookOff form "drops-mandate" needs cases, the test file whose sessionHookOffCases call proves it$/],
+    ["a Windows command without Windows cases", "Vibe", { form: "silent", cases }, /^Vibe: sessionHookOff needs windowsCases, since Windows runs its "powershell-polyglot" hook another way$/],
+    ["Windows cases where Windows runs no command of its own", "MiniMax Code", { form: "silent", cases, windowsCases }, /^MiniMax Code: sessionHookOff names windowsCases, but windowsHook "unknown" gives Windows no command of its own$/],
+    ["a cases file that does not exist", "Pi", { form: "keeps-roles", cases: "tests/gone.test.mjs" }, /^Pi: sessionHookOff names tests\/gone\.test\.mjs, which does not exist$/],
+    ["an empty cases path", "OMP", { form: "drops-mandate", cases: "" }, /^OMP: sessionHookOff form "drops-mandate" needs cases, the test file whose sessionHookOffCases call proves it$/],
+    ["Windows cases set to null", "Vibe", { form: "silent", cases, windowsCases: null }, /^Vibe: sessionHookOff needs windowsCases, since Windows runs its "powershell-polyglot" hook another way$/],
+    ["one file as both cases and Windows cases", "Codex", { form: "silent", cases, windowsCases: cases }, /^Codex: sessionHookOff names one file as both cases and windowsCases, so one set of cases stands for two commands$/],
+  ])("fails %s", (_, name, sessionHookOff, fault) => {
+    expect(faultsOf(name, { sessionHookOff })).toEqual([expect.stringMatching(fault)]);
+  });
+
+  test("no hook is declared where windowsHook declares none, and only there", () => {
+    const none = (field) => OBLIGED.filter((subject) => subject[field].form === "none").map((subject) => subject.name);
+    expect(none("sessionHookOff")).toEqual(["Kimi Code CLI", "Grok Build", "DeepSeek Harness"]);
+    expect(none("sessionHookOff")).toEqual(none("windowsHook"));
+  });
+
+  // sessionHookOffCases throws for a runtime that does not name the file. This
+  // is the other direction: each file a row names runs the cases for every row
+  // that names it, which the file checks against sessionHookOffIn.
+  const named = [...new Set(OBLIGED.flatMap(({ sessionHookOff: off }) => [off.cases, off.windowsCases].filter(Boolean)))];
+  test.each(named)("%s runs the session hook off cases", (tests) => {
+    const text = readFileSync(join(root, tests), "utf8");
+    expect(text).toContain(`const TESTS = "${tests}";`);
+    expect(text).toContain("sessionHookOffCases(runtime, TESTS, config)");
+    expect(text).toContain("toEqual(sessionHookOffIn(TESTS).sort())");
   });
 });
 

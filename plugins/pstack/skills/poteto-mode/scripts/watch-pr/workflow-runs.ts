@@ -164,6 +164,28 @@ export function replacedRunIds(
   );
 }
 
+// The IDs of the runs on `head` that a later run of the same workflow and
+// event follows, whatever that later run's state. A later run that only
+// started, or is still going, does not replace the run it follows the way a
+// finished success or startup_failure does, but it proves the workflow was
+// re-triggered, so the run it follows is known superseded rather than a
+// lone cancelled run whose replacement does not exist yet.
+export function followedRunIds(
+  pages: unknown,
+  head: string
+): ReadonlySet<number> {
+  const runs = runsOnHead(pages, head).sort(compareRuns);
+  return new Set(
+    runs
+      .filter((run, index) =>
+        runs
+          .slice(index + 1)
+          .some((later) => runIdentity(later) === runIdentity(run))
+      )
+      .map((run) => run.id)
+  );
+}
+
 // The suites on `head` of an agent's workflow, such as Copilot's code review,
 // which gh pr checks leaves out. A run with no path is not an agent's.
 export function agentSuiteIds(

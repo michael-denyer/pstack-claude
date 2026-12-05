@@ -23,7 +23,7 @@ Vibe loads pstack as a native plugin. Its manifest registers each skill as `psta
 | Ask the human (`AskUserQuestion`) | `ask_user_question`. |
 | Wait for shell output | `process.output`, with the process id and cursor. |
 | Cancel a background command | `process.stop`. |
-| `ScheduleWakeup` / recurring `loop` | No equivalent. Do not substitute a schedule for a single wake-up. |
+| `ScheduleWakeup` / recurring `loop` | No equivalent. Do not substitute a schedule for a single wake-up. Count the session as unable to wake itself. |
 
 ## Subagent policy
 

@@ -1,4 +1,0 @@
----
-author: adembilge
----
-The `NOTICE.md` and `NOTICE-skills.md` shipped in the `open-pstack` tarball name repository paths in backticks, among them `plugins/pstack/.codex-plugin/plugin.json` and `.agents/plugins/marketplace.json`. The package holds `plugins/pstack/` as `plugin/`. Paths outside the plugin, such as the root `.agents/plugins/marketplace.json`, are not in it at all, so rewriting `plugins/pstack/` to `plugin/` would not cover every path. [`installer/scripts/stage.mjs`](../installer/scripts/stage.mjs) now starts each staged notice with one line that says the backticked paths are repository paths at that release's tag and that the package holds `plugins/pstack/` as `plugin/`. The repository's own notices stay as written. [#644](https://github.com/michael-denyer/pstack-claude/issues/644)

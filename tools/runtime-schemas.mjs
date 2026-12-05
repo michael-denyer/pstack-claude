@@ -105,8 +105,6 @@ export function loadSchemas(root = repoRoot) {
   return { declared, snapshots };
 }
 
-const sameRef = (a, b) => a.tool === b.tool && a.token === b.token;
-
 // The faults in the declarations and each mapping, as strings, plus the
 // runtimes declared unknown. An exception lists `tokens` that share one
 // runtime, one tool (null for none), and one reason.
@@ -142,7 +140,7 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
       faults.push(`${runtime.tools}: its Tool actions table names no tool from ${snapshot.file}`);
     }
     for (const ref of refs.filter((r) => !r.ok)) {
-      const matches = excepted.filter((e) => e.runtime === runtime.name && sameRef(e, ref));
+      const matches = excepted.filter((e) => e.runtime === runtime.name && e.tool === ref.tool && e.token === ref.token);
       for (const exception of matches) exception.used = true;
       if (matches.length) continue;
       const where = ref.tool ? `next to \`${ref.tool}\`` : "with no tool before it";

@@ -66,7 +66,7 @@ describe("checkRuntimes", () => {
     expect(faults).toEqual(["declared.json: the Grok Build exception for `run_in_background` (tool spawn_subagent) matches no unresolved token"]);
   });
   test("a misspelled tool name in a mapping fails", () => {
-    const misspelled = (path) => read(path).replace(path.endsWith("grok.md") ? "`todo_write`" : "\0", "`todo_wirte`");
+    const misspelled = (path) => (path.endsWith("grok.md") ? read(path).replace("`todo_write`", "`todo_wirte`") : read(path));
     expect(checkRuntimes(schemas, misspelled).faults).toEqual([
       "plugins/pstack/skills/poteto-mode/references/grok.md:19: `todo_wirte` with no tool before it is not in Grok Build 1.0.70's tools (tools/runtime-schemas/grok.json)",
     ]);

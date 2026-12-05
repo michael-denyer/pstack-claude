@@ -1,4 +1,0 @@
----
-author: srod
----
-On Pi, a `pi agent host: rex` sheet line now runs each new agent as an interactive `pi` in its own [Rex](https://www.superlogical.com/rex) tab when the session runs in a Rex terminal, where `REX_BLOCK` is set. The tab is titled with the agent's description and its id, opens without taking focus after the parent's tab, and closes when the run ends, so you can watch an agent and type into it. In Rex every agent used to run as a hidden RPC child. `send_message` pastes into the tab, and refuses a message while the agent's pi reports through OSC 7501 that it waits on a dialog. The run, stop, and restore rules follow `pi agent host: orca`, and the new [`rex-child.ts`](../plugins/pstack/pi/rex-child.ts) reuses its transcript settle rule. hc wins over rex, and rex over orca. Outside a Rex terminal the line has no effect.

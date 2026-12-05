@@ -23,11 +23,11 @@ Vibe loads pstack as a native plugin. Its manifest registers each skill as `psta
 | Ask the human (`AskUserQuestion`) | `ask_user_question`. |
 | Wait for shell output | `process.output`, with the process id and cursor. |
 | Cancel a background command | `process.stop`. |
-| `ScheduleWakeup` / recurring `loop` | No equivalent. Do not substitute a schedule for a single wake-up. |
+| `ScheduleWakeup` / recurring `loop` | No equivalent. Do not substitute a schedule for a single wake-up. Count the session as unable to wake itself. |
 
 ## Subagent policy
 
-- `agents.spawn` takes `name`, `message`, and either `config_name` or `instructions`. It has no `model`, `subagent_type`, `readonly`, `isolation`, or `run_in_background` field. A child without `config_name` does not inherit your instructions, so write its brief for the task.
+- `agents.spawn` takes `name`, `message`, and either `config_name` or `instructions`. It has no `model`, `subagent_type`, `readonly`, `isolation`, or `run_in_background` field. A child without `config_name` does not inherit your instructions, so write its brief for the task. A skill's `general-purpose` child is one of these, spawned with `instructions`.
 - Spawn returns at once. Call `wait` for the result, and `agents.list` to see whether a child is still running.
 - `pstack:poteto-agent`, `pstack:comment-sicko`, and the two thermo-nuclear reviewers are Vibe subagent configurations, so pass one as `config_name`. A configuration carries its own instructions, so `message` is the task and the brief.
 - A child runs on the session's model. To pin another model, name a configuration from `${VIBE_HOME:-~/.vibe}/agents/` in `config_name`; that file's `active_model` decides it. There is no per-call model field.
@@ -40,7 +40,7 @@ Vibe loads pstack as a native plugin. Its manifest registers each skill as `psta
 | Skill | On Vibe |
 | --- | --- |
 | `setup-pstack` | The routing hook reads `${VIBE_HOME:-~/.vibe}/pstack-models.md` for its `session hook` line, and the agent reads its role lines. Vibe has no per-call model field, so a role model is an agent configuration's `active_model`. |
-| `reflect` | The transcript finder reads Claude Code's folder, so it finds nothing here. Vibe writes each session under `${VIBE_HOME:-~/.vibe}/logs/session/unified/<session-id>/`, where `meta.json` records its `title` and `working_directory` and `journal/` holds the turns as JSONL. Pick the session whose `working_directory` is this project and whose `title` matches this conversation, then read its `journal/`. If you cannot identify it, work from the conversation in your context and say the transcript was not found. |
+| `reflect` | The transcript finder reads Claude Code's `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`, so it finds nothing here. Vibe writes each session under `${VIBE_HOME:-~/.vibe}/logs/session/unified/<session-id>/`, where `meta.json` records its `title` and `working_directory` and `journal/` holds the turns as JSONL. Pick the session whose `working_directory` is this project and whose `title` matches this conversation, then read its `journal/`. If you cannot identify it, work from the conversation in your context and say the transcript was not found. |
 | `swarm` | Create each worker's worktree before dispatch and pass its absolute path in the brief. |
 
 ## Model names

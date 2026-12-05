@@ -1,6 +1,5 @@
-// MiniMax Code build contracts: the mapping names every Claude-specific term
-// the skills use, the plugin directory keeps MiniMax Code on its Claude Code
-// reader, and the model section names no Claude slug.
+// MiniMax Code build contracts: the plugin directory keeps MiniMax Code on its
+// Claude Code reader, and the model section names no Claude slug.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,31 +8,11 @@ import { fileURLToPath } from "node:url";
 import { loadModels } from "../tools/generate.mjs";
 import { PLUGIN } from "../tools/plugin.mjs";
 import { MINIMAX_MANIFESTS, minimaxModelNamesSection, roleSkills, RUNTIMES, validateMiniMaxPackage } from "../tools/runtimes.mjs";
-import { mappingCoverage } from "./mapping-coverage.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const minimax = RUNTIMES.find((runtime) => runtime.name === "MiniMax Code");
 const mapping = readFileSync(join(repoRoot, minimax.tools), "utf8");
 const models = loadModels();
-
-mappingCoverage(minimax, [
-  ["AskUserQuestion", "`AskUserQuestion`"],
-  ["subagent_type", "`subagent_type"],
-  ["run_in_background", "`run_in_background: true`"],
-  ["TodoWrite", "`TodoWrite`"],
-  ["TaskCreate", "`TaskCreate`"],
-  ["readonly", "`readonly: true`"],
-  ["the `Skill` tool", "the `Skill` tool"],
-  ["the `Agent` tool", "the `Agent`/`Task` tool"],
-  ["plugin-dev", "`plugin-dev:skill-development`"],
-  ["CLAUDE.md", "`CLAUDE.md`"],
-  ["pstack:poteto-agent", "`pstack:poteto-agent`"],
-  ["general-purpose", "`general-purpose`"],
-  ["isolation: \"worktree\"", "`isolation: \"worktree\"`"],
-  [".claude/skills", "`.claude/skills/`"],
-  ["${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects", "`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`"],
-  ["`loop`", "`self_reminder`, set again after each check"],
-]);
 
 describe("MiniMax Code packaging", () => {
   const inTree = (rel) => existsSync(join(repoRoot, rel));

@@ -27,7 +27,7 @@ import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 // poteto-mode's Platform Adaptation section, as Pi's is.
 // Antigravity keys its hooks by group name instead of the shared hooks schema.
 //
-// Every row also declares three obligations, which `obligationFaults` checks
+// Every row also declares five obligations, which `obligationFaults` checks
 // and the tests iterate, so a new runtime is asked for each:
 // - `windowsHook`: how its session hook runs on Windows. `form` is one of
 //   WINDOWS_HOOK_FORMS, and `file` is the hook source the form is checked
@@ -44,12 +44,25 @@ import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 //   `reflect` must copy an edited pstack skill, with the words of the mapping
 //   file that state it. Only a mapping file with a `reflect` row can state
 //   one: a file without the row has not looked at reflect on its runtime.
+// - `sessionHookOff`: what its session hook does with `session hook: off` in
+//   the sheet, as a form of SESSION_HOOK_OFF_FORMS, with the test file whose
+//   `sessionHookOffCases` call proves it (`cases`, and `windowsCases` where
+//   Windows runs the hook through another command). `none` says why there is
+//   no hook to turn off.
+// - `wakeUp`: whether a session can wake itself after the turn ends, the
+//   question Shipping, Autopilot and Autonomous run turn on. Each entry names
+//   a kind of session (`when`), its answer from WAKE_UP_ANSWERS, and the
+//   words of the mapping's wake-up or `loop` row that give it (`stated`). An
+//   `unknown` answer gives the reason, and its words still count the session
+//   as unable.
 // A fact this repository does not establish is declared as unknown, with the
 // reason, and `bun tools/generate.mjs --check` lists it. No row guesses.
 const SESSION_START_SH = `${PLUGIN}/hooks/session-start.sh`;
 const SESSION_START_PS1 = `${PLUGIN}/hooks/session-start.ps1`;
 const READ_SHEET_SH = `${SKILLS}/setup-pstack/scripts/read-sheet.sh`;
 const SHEET_AWK = `${SKILLS}/setup-pstack/scripts/sheet.awk`;
+const OFF_CASES = "tests/session-hook-off.test.mjs";
+const WINDOWS_OFF_CASES = "tests/session-hook-windows.test.mjs";
 
 // Claude Code is not a RUNTIMES row: the skills are written for it, so it has
 // no mapping file, Model names section, or packaging validator. Its hooks file
@@ -68,6 +81,15 @@ export const CLAUDE_CODE = {
     stated: "show its destination, `.claude/skills/<skill>/` or",
     doc: `${SKILLS}/reflect/SKILL.md`,
   },
+  sessionHookOff: { form: "silent", cases: OFF_CASES },
+  wakeUp: [
+    {
+      when: "a session running `/loop` in dynamic mode",
+      answer: "able",
+      stated: "a real `/loop` in dynamic mode, which schedules its own wake-up",
+      doc: `${SKILLS}/poteto-mode/playbooks/autopilot-full.md`,
+    },
+  ],
 };
 
 export const RUNTIMES = [
@@ -82,6 +104,15 @@ export const RUNTIMES = [
       { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
     ],
     reflect: { folder: "`.agents/skills/<skill>/`", stated: "the repository's `.agents/skills/<skill>/` for a project copy" },
+    sessionHookOff: { form: "silent", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
+    wakeUp: [
+      {
+        when: "a scheduled task in the ChatGPT desktop app",
+        answer: "able",
+        stated: "arm a wake-up as a scheduled task in this chat, which returns to the chat with its context while the computer is on and the app is running",
+      },
+      { when: "the Codex CLI or IDE extension", answer: "unable", stated: "count that session as unable to wake itself after the turn ends" },
+    ],
     checkModels: tierExamples("codex"),
     skillPreambles: true,
     manifest: `${PLUGIN}/.codex-plugin/plugin.json`,
@@ -97,6 +128,11 @@ export const RUNTIMES = [
     windowsHook: { form: "module", file: "pi/index.ts" },
     sheetReaders: [{ file: `${PLUGIN}/pi/config.ts`, cases: "tests/pi/prompt.test.mjs" }],
     reflect: { folder: "`.pi/skills/<skill>/`", stated: "copy the skill folder there: `.pi/skills/<skill>/` for a project copy" },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES },
+    wakeUp: [
+      { when: "an interactive session", answer: "able", stated: "count an interactive session as able to wake itself while Pi stays open" },
+      { when: "a print or JSON mode run, or a child agent", answer: "unable", stated: "Count a print or JSON mode run, or a child agent, as unable to wake itself" },
+    ],
     checkModels: checkPiModels,
     manifest: "package.json",
     validate: ({ text, pathExists }) => validatePiPackage(text, { pathExists }),
@@ -122,6 +158,15 @@ export const RUNTIMES = [
       },
     ],
     reflect: { folder: "`.github/skills/`", stated: "on Copilot project skills live under `.github/skills/`" },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
+    wakeUp: [
+      {
+        when: "a session with `save_session_automation`",
+        answer: "able",
+        stated: "count a session whose tool list has `save_session_automation` as able to wake itself",
+      },
+      { when: "a session without it, such as one in the CLI", answer: "unable", stated: "Count a session without that tool, such as one in the CLI, as unable to wake itself" },
+    ],
     skillPreambles: true,
     // Copilot reads .github/plugin/plugin.json before .claude-plugin/plugin.json,
     // so it gets its own hooks file and never runs the Claude Code hooks.
@@ -146,6 +191,15 @@ export const RUNTIMES = [
         "muse-tools.md sends other skills' project copies to `.agents/skills/`, but its reflect row names no folder and " +
         "nothing says whether Muse loads `.claude/skills/`",
     },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
+    wakeUp: [
+      {
+        when: "any session",
+        answer: "unknown",
+        why: "muse-tools.md does not say whether a `cron_create` run or a `monitor` event reaches this session after the turn ends",
+        stated: "so count the session as unable to wake itself",
+      },
+    ],
     checkModels: tierExamples("muse"),
     skillPreambles: true,
     manifest: `${PLUGIN}/.muse-plugin/plugin.json`,
@@ -165,6 +219,8 @@ export const RUNTIMES = [
     },
     sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
     reflect: { folder: "`.claude/skills/`", stated: "load from `.claude/skills/`, `.agents/skills/`, or `.minimax/skills/` in the workspace" },
+    sessionHookOff: { form: "silent", cases: OFF_CASES },
+    wakeUp: [{ when: "any session", answer: "able", stated: "count the session as able to wake itself while it stays open" }],
     // MiniMax Code's Claude Code reader loads this manifest with the skills,
     // agents, and hooks/hooks.json beside it, so the build has no manifest or
     // hooks file of its own.
@@ -190,6 +246,15 @@ export const RUNTIMES = [
         "agy-tools.md's reflect row names no destination; its general sentence that project skills load from `.agents/skills/` " +
         "(or `.claude/skills/` when registered) does not say where reflect's copy goes",
     },
+    sessionHookOff: { form: "keeps-roles", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
+    wakeUp: [
+      {
+        when: "any session",
+        answer: "unknown",
+        why: "agy-tools.md does not say whether the `schedule` tool's `Prompt` runs in this session",
+        stated: "so count the session as unable to wake itself",
+      },
+    ],
     skillPreambles: true,
     manifest: `${PLUGIN}/.antigravity-plugin/plugin.json`,
     validate: ({ manifest, read, statOf, checkExecutable }) =>
@@ -203,6 +268,8 @@ export const RUNTIMES = [
     windowsHook: { form: "module", file: "omp/index.mjs" },
     sheetReaders: [{ file: `${PLUGIN}/omp/index.mjs`, cases: "tests/omp.test.mjs" }],
     reflect: { folder: "`.omp/skills/<skill>/`", stated: "copy the skill folder there: `.omp/skills/<skill>/` for a project copy" },
+    sessionHookOff: { form: "drops-mandate", cases: OFF_CASES },
+    wakeUp: [{ when: "any session", answer: "unable", stated: "Only the user can start it, so count the session as unable to wake itself" }],
     manifest: `${PLUGIN}/package.json`,
     validate: ({ manifest, read, pathExists }) =>
       validateOmpPackage(manifest, { marketplace: JSON.parse(read(".claude-plugin/marketplace.json")), pathExists }),
@@ -219,6 +286,15 @@ export const RUNTIMES = [
         "kimi-tools.md has no reflect row: its tool table names `.kimi-code/skills/` and `.agents/skills/` for project " +
         "skills, and nobody has checked that Kimi loads a reflect copy placed there",
     },
+    sessionHookOff: { form: "none", why: "no hook: the routing instructions are static system prompt text, which kimi-tools.md says does not read the `session hook` setting" },
+    wakeUp: [
+      {
+        when: "any session",
+        answer: "unknown",
+        why: "kimi-tools.md calls `CronCreate` a one-time wake-up, but nothing says the task's `prompt` returns to this session",
+        stated: "so count the session as unable to wake itself",
+      },
+    ],
     manifest: "kimi.plugin.json",
     validate: ({ manifest, pathExists }) => validateKimiManifest(manifest, { pathExists }),
     hookSources: () => [],
@@ -230,6 +306,11 @@ export const RUNTIMES = [
     windowsHook: { form: "none", why: "no hook: the routing instruction ships as the grok/skills/pstack-routing skill" },
     sheetReaders: { none: "no code reads the sheet: grok.md tells the agent to read it before a role-model skill" },
     reflect: { unknown: "grok.md has no reflect row and names no folder Grok Build loads project skills from" },
+    sessionHookOff: { form: "none", why: "no hook: grok.md says `session hook: off` does not suppress the routing skill's description" },
+    wakeUp: [
+      { when: "an interactive session", answer: "able", stated: "count an interactive session as able to wake itself while it stays open" },
+      { when: "a headless `grok -p` run", answer: "unable", stated: "so count a headless run as unable" },
+    ],
     manifest: `${PLUGIN}/.grok-plugin/plugin.json`,
     validate: ({ manifest, pathExists, agentSkills }) => validateGrokPlugin(manifest, { pathExists, agentSkills }),
     hookSources: () => [],
@@ -241,6 +322,15 @@ export const RUNTIMES = [
     windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
     sheetReaders: { none: "no sheet reader: dsh-tools.md says this integration has no automatic per-role sheet reader" },
     reflect: { unknown: "dsh-tools.md has no reflect row and names no folder DeepSeek Harness loads project skills from" },
+    sessionHookOff: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
+    wakeUp: [
+      {
+        when: "any session",
+        answer: "unknown",
+        why: "dsh-tools.md does not show that a `schedule_create` run returns to this session",
+        stated: "so count the session as unable to wake itself",
+      },
+    ],
     // Skills-only: the filesystem provider reads the shared tree; no native
     // plugin manifest or host package dependencies are needed.
     hookSources: () => [],
@@ -256,6 +346,20 @@ export const RUNTIMES = [
         "opencode-tools.md calls `.claude/skills/` a Claude-specific path that proves no load, and names no folder " +
         "OpenCode loads an edited skill from",
     },
+    sessionHookOff: { form: "silent", cases: OFF_CASES },
+    wakeUp: [
+      {
+        when: "a session with `schedule_create` alone",
+        answer: "unknown",
+        why: "nothing shows that a `schedule_create` run returns to the session",
+        stated: "with that tool alone count the session as unable to wake itself",
+      },
+      {
+        when: "a local session",
+        answer: "able",
+        stated: "Count a local session as able to wake itself while the OpenCode server runs and automations are on",
+      },
+    ],
     manifest: "package.json",
     validate: ({ manifest, pathExists }) => validateOpenCodePackage(manifest, { pathExists }),
     hookSources: (manifest) => [fromRepoRoot(manifest.exports["./server"])],
@@ -273,6 +377,8 @@ export const RUNTIMES = [
       { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
     ],
     reflect: { unknown: "vibe-tools.md's reflect row covers transcripts only, and the file names no folder Vibe loads project skills from" },
+    sessionHookOff: { form: "silent", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
+    wakeUp: [{ when: "any session", answer: "unable", stated: "Count the session as unable to wake itself" }],
     skillPreambles: true,
     // Vibe's native plugin format needs its manifest at the plugin root, so this
     // build lives under vibe/ and the installer copies it there. It carries the
@@ -954,6 +1060,31 @@ export function windowsSessionStart(subject, read) {
 
 const reason = (value) => typeof value === "string" && value.trim() !== "";
 
+// What a session hook does with `session hook: off` in the sheet, as the test
+// names say it. Off always drops the mandate. A hook that injects the sheet's
+// role lines keeps them with it off, so `silent` and `drops-mandate` are for
+// hooks that take nothing from the sheet; tests/session-hook-off.mjs checks
+// that, and each form, against the hook itself.
+export const SESSION_HOOK_OFF_FORMS = {
+  "keeps-roles": "drops only the mandate and keeps the sheet note and role lines",
+  silent: "injects nothing",
+  "drops-mandate": "drops the mandate and keeps the rest of what it injects",
+  none: "has no hook to turn off",
+};
+
+// The answers a row gives to whether a session can wake itself after the
+// turn ends, each with the words of a mapping row that count as giving it. An
+// able answer quotes words saying the wake-up returns to the session; unable
+// and unknown quote words counting the session as unable, so a runtime that
+// nothing establishes is held to the safe answer.
+export const WAKE_UP_ANSWERS = {
+  able: /\bas able to wake itself\b|\breturns to the chat\b|\bschedules its own wake-up\b/,
+  unable: /\bas unable\b/,
+  unknown: /\bas unable\b/,
+};
+// The line a row states its answer on names the `loop` skill or ScheduleWakeup.
+const WAKE_UP_ROW = /`\/?loop`|ScheduleWakeup/;
+
 // A path in a repository-root manifest, made relative to the plugin root.
 const fromRepoRoot = (file) => posix.relative(PLUGIN, file);
 
@@ -1053,17 +1184,82 @@ export function obligationFaults(subject, { read, exists }) {
     else if (reflect.doc === undefined && !read(doc).split("\n").some((line) => line.startsWith("| `reflect` |")))
       fail("reflect", `declares a folder, but ${doc} has no reflect row: declare { unknown: <why> } until it has one`);
   }
+
+  const off = subject.sessionHookOff;
+  if (!off || !Object.hasOwn(SESSION_HOOK_OFF_FORMS, off.form ?? "")) {
+    fail("sessionHookOff", `must declare a form, one of ${Object.keys(SESSION_HOOK_OFF_FORMS).join(", ")}`);
+  } else if (off.form === "none") {
+    if (!reason(off.why)) fail("sessionHookOff", 'form "none" needs a why');
+    if (off.cases !== undefined || off.windowsCases !== undefined) fail("sessionHookOff", 'form "none" names no cases, since there is no hook to run');
+    if (hook && hook.form !== "none") fail("sessionHookOff", `declares "none", but windowsHook declares a "${hook.form}" hook`);
+  } else {
+    if (hook?.form === "none") fail("sessionHookOff", `declares "${off.form}", but windowsHook declares no hook`);
+    if (!reason(off.cases)) fail("sessionHookOff", `form "${off.form}" needs cases, the test file whose sessionHookOffCases call proves it`);
+    // Windows runs a command form's hook through another script or launcher,
+    // so its cases run there too. A row with no valid windowsHook has that fault already.
+    const windows = WINDOWS_COMMAND_FORMS.includes(hook?.form);
+    if (windows && !reason(off.windowsCases)) fail("sessionHookOff", `needs windowsCases, since Windows runs its "${hook.form}" hook another way`);
+    if (windows && reason(off.windowsCases) && off.windowsCases === off.cases) {
+      fail("sessionHookOff", "names one file as both cases and windowsCases, so one set of cases stands for two commands");
+    }
+    if (!windows && Object.hasOwn(WINDOWS_HOOK_FORMS, hook?.form ?? "") && off.windowsCases !== undefined) {
+      fail("sessionHookOff", `names windowsCases, but windowsHook "${hook.form}" gives Windows no command of its own`);
+    }
+    for (const tests of [off.cases, off.windowsCases]) {
+      if (typeof tests === "string" && !exists(tests)) fail("sessionHookOff", `names ${tests}, which does not exist`);
+    }
+  }
+
+  const wake = subject.wakeUp;
+  if (!Array.isArray(wake) || !wake.length) {
+    fail("wakeUp", `must list { when, answer, stated } for each kind of session, with answer one of ${Object.keys(WAKE_UP_ANSWERS).join(", ")}`);
+  } else {
+    for (const entry of wake) {
+      if (entry === null || typeof entry !== "object") {
+        fail("wakeUp", "has an entry that is not { when, answer, stated }");
+        continue;
+      }
+      const at = `(${entry.when})`;
+      if (!reason(entry.when)) fail("wakeUp", "has an entry with no when");
+      if (!Object.hasOwn(WAKE_UP_ANSWERS, entry.answer ?? "")) {
+        fail("wakeUp", `${at} answer must be one of ${Object.keys(WAKE_UP_ANSWERS).join(", ")}`);
+        continue;
+      }
+      if (entry.answer === "unknown" ? !reason(entry.why) : entry.why !== undefined) fail("wakeUp", `${at} needs a why when, and only when, its answer is unknown`);
+      // A row states its answer in its own mapping. Only Claude Code, which has
+      // none, names the file that states it.
+      if (subject.tools !== undefined && entry.doc !== undefined) fail("wakeUp", `${at} names doc ${entry.doc}, but its answer belongs in ${subject.tools}`);
+      const doc = subject.tools ?? entry.doc;
+      const counted = entry.answer === "able" ? "able" : "unable";
+      if (!reason(entry.stated) || !WAKE_UP_ANSWERS[entry.answer].test(entry.stated)) {
+        fail("wakeUp", `${at} stated must quote the words of ${doc} that count the session as ${counted}`);
+      } else if (typeof doc !== "string" || !exists(doc)) {
+        fail("wakeUp", `${at} names ${doc}, which does not exist`);
+      } else {
+        const lines = read(doc).split("\n").filter((each) => each.includes(entry.stated));
+        if (!lines.length) fail("wakeUp", `${at} ${doc} does not say "${entry.stated}"`);
+        else if (!lines.some((each) => WAKE_UP_ROW.test(each))) fail("wakeUp", `${at} ${doc} says "${entry.stated}" outside a row that names \`loop\` or ScheduleWakeup`);
+      }
+    }
+  }
   return faults;
 }
 
 export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];
 
-// Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>".
+// Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>",
+// or "<runtime>: wakeUp: <when>: <why>" for a kind of session.
 export const declaredUnknowns = () =>
   OBLIGED.flatMap((subject) => [
     ...(subject.windowsHook?.form === "unknown" ? [`${subject.name}: windowsHook: ${subject.windowsHook.why}`] : []),
     ...(subject.reflect?.unknown !== undefined ? [`${subject.name}: reflect: ${subject.reflect.unknown}`] : []),
+    ...(subject.wakeUp ?? []).filter((entry) => entry.answer === "unknown").map((entry) => `${subject.name}: wakeUp: ${entry.when}: ${entry.why}`),
   ]);
+
+// The runtimes that declare `tests` as a file proving what `session hook: off`
+// does, as `cases` or, on Windows, as `windowsCases`.
+export const sessionHookOffIn = (tests) =>
+  OBLIGED.filter(({ sessionHookOff: off }) => off?.cases === tests || off?.windowsCases === tests).map((subject) => subject.name);
 
 // The (runtime, reader) pairs that declare `tests` as the file running
 // sheetCases against them, as `cases` or, on Windows, as `windowsCases`.

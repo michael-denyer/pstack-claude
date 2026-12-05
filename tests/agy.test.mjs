@@ -5,32 +5,12 @@ import { fileURLToPath } from "node:url";
 
 import { loadLeadLines, loadModels, noteSkills, section } from "../tools/generate.mjs";
 import { agyModelNamesSection, roleSkills, RUNTIMES } from "../tools/runtimes.mjs";
-import { mappingCoverage } from "./mapping-coverage.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const codex = RUNTIMES.find((runtime) => runtime.name === "Codex");
 const agy = RUNTIMES.find((runtime) => runtime.name === "Antigravity");
 const mapping = readFileSync(join(repoRoot, agy.tools), "utf8");
 const models = loadModels();
-
-mappingCoverage(agy, [
-  ["AskUserQuestion", "`AskUserQuestion`"],
-  ["subagent_type", "`subagent_type"],
-  ["run_in_background", "`run_in_background: true`"],
-  ["TodoWrite", "`TodoWrite`"],
-  ["TaskCreate", "`TaskCreate`"],
-  ["readonly", "`readonly: true`"],
-  ["the `Skill` tool", "the `Skill` tool"],
-  ["the `Agent` tool", "the `Agent`/`Task` tool"],
-  ["plugin-dev", "`plugin-dev:skill-development`"],
-  ["CLAUDE.md", "`CLAUDE.md`"],
-  ["pstack:poteto-agent", "`pstack:poteto-agent`"],
-  ["general-purpose", "`general-purpose`"],
-  ["isolation: \"worktree\"", "`isolation: \"worktree\"`"],
-  [".claude/skills", "`.claude/skills/`"],
-  ["${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects", "`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`"],
-  ["`loop`", "Use the `schedule` tool"],
-]);
 
 describe("Antigravity preambles", () => {
   const leads = loadLeadLines();

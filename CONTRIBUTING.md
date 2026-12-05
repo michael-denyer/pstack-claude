@@ -58,7 +58,7 @@ Each row of `RUNTIMES`, and `CLAUDE_CODE` beside them, also declares three oblig
 - `sheetReaders` lists each shipped file that reads `pstack-models.md` for the runtime, with either the test file whose `sheetCasesFor` loop runs it or the reason it is exempt. `tests/runtime-obligations.test.mjs` fails a shipped file that names the sheet and is no row's reader.
 - `reflect` names the folder the runtime loads a project skill from, with the words of the mapping file that state it. A mapping file with no `reflect` row cannot state one, so its row declares the folder unknown.
 
-Declare a fact as unknown when nothing in the repository establishes it. Do not guess. `bun tools/generate.mjs --check` prints one `unknown:` line for each. `tests/session-hook-windows.test.mjs` and `tests/reflect-destinations.test.mjs` take their cases from the rows, so a new runtime gets them by gaining a row.
+Declare a fact as unknown when nothing in the repository establishes it. Do not guess. `bun tools/generate.mjs --check` prints one `unknown:` line for each. `tests/session-hook-windows.test.mjs` and `tests/reflect-destinations.test.mjs` take their cases from the rows, so a new runtime gets them by gaining a row. So does `tests/mapping-coverage.test.mjs`, which checks every row's mapping file for a row on each Claude term the skills name; a mapping with no row for a term declares why in that file, and the test prints each one as an `unmapped:` line.
 
 The generator rejects missing Markdown links, links outside the skills tree, and instructions to open unreachable files. It checks for stray model names, requires a matching `CHANGES.md` heading, and validates the Codex marketplace and Claude hook paths. It also enforces these rules:
 

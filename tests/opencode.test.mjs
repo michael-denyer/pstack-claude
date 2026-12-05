@@ -6,7 +6,6 @@ import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
 import { loadModels } from "../tools/generate.mjs";
 import { openCodeModelNamesSection, roleSkills, RUNTIMES, validateOpenCodePackage } from "../tools/runtimes.mjs";
-import { mappingCoverage } from "./mapping-coverage.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 // OpenCode 2.3.2's agent editor: update creates a missing agent as primary, with
@@ -137,25 +136,6 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const runtime = RUNTIMES.find((row) => row.name === "OpenCode 2");
 const mapping = readFileSync(join(root, runtime.tools), "utf8");
 const models = loadModels();
-
-mappingCoverage(runtime, [
-  ["AskUserQuestion", "`AskUserQuestion`"],
-  ["subagent_type", "`subagent_type`"],
-  ["run_in_background", "`run_in_background: true`"],
-  ["TodoWrite", "`TodoWrite`"],
-  ["TaskCreate", "`TaskCreate`"],
-  ["readonly", "`readonly: true`"],
-  ["the `Skill` tool", "the `Skill` tool"],
-  ["the `Agent` tool", "the `Agent` tool"],
-  ["plugin-dev", "`plugin-dev:skill-development`"],
-  ["CLAUDE.md", "`CLAUDE.md`"],
-  ["pstack:poteto-agent", "`pstack:poteto-agent`"],
-  ["general-purpose", "`general-purpose`"],
-  ["isolation: \"worktree\"", "`isolation: \"worktree\"`"],
-  [".claude/skills", "`.claude/skills/`"],
-  ["${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects", "`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`"],
-  ["`loop`", "`loop` skill"],
-]);
 
 describe("OpenCode package", () => {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));

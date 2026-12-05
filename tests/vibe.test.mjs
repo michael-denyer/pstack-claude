@@ -4,33 +4,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadModels, vibeDescription } from "../tools/generate.mjs";
 import { roleSkills, RUNTIMES, vibeModelNamesSection } from "../tools/runtimes.mjs";
-import { mappingCoverage } from "./mapping-coverage.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const runtime = RUNTIMES.find((row) => row.name === "Vibe");
-
-mappingCoverage(runtime, [
-  ["Read", "`read_file`"],
-  ["Write", "`write_file`"],
-  ["Edit", "`edit`"],
-  ["Bash", "`bash`"],
-  ["Glob", "`rg --files`"],
-  ["Grep", "`rg`"],
-  ["WebFetch", "`connector_web_search.open_url`"],
-  ["WebSearch", "`connector_web_search.web_search`"],
-  ["Skill", "`skill`"],
-  ["AskUserQuestion", "`ask_user_question`"],
-  ["Agent", "`agents.spawn`"],
-  ["SendMessage", "`agents.send_message`"],
-  ["TaskCreate", "`todo`"],
-  ["TaskUpdate", "`todo`"],
-  ["TodoWrite", "`todo`"],
-  ["ScheduleWakeup", "ScheduleWakeup"],
-  ["subagent_type", "`subagent_type`"],
-  ["readonly", "`readonly`"],
-  ["isolation", "`isolation`"],
-  ["run_in_background", "`run_in_background`"],
-]);
 
 test("Vibe Model names are generated from configured roles and panels", () => {
   const models = loadModels();

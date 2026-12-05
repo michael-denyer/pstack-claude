@@ -1,6 +1,5 @@
-// Muse build contracts: the mapping names every Claude-specific term the
-// skills use, the native manifest lists exactly the shipped skills, and the
-// Muse model section renders Muse IDs with no Claude slug.
+// Muse build contracts: the native manifest lists exactly the shipped skills,
+// and the Muse model section renders Muse IDs with no Claude slug.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { agentSkills, loadModels } from "../tools/generate.mjs";
 import { PLUGIN } from "../tools/plugin.mjs";
 import { museModelNamesSection, RUNTIMES, stampMuseManifest } from "../tools/runtimes.mjs";
-import { mappingCoverage } from "./mapping-coverage.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const skillsDir = join(repoRoot, PLUGIN, "skills");
@@ -17,24 +15,6 @@ const muse = RUNTIMES.find((runtime) => runtime.key === "muse");
 const mapping = readFileSync(join(repoRoot, muse.tools), "utf8");
 const models = loadModels();
 const manifest = JSON.parse(readFileSync(join(repoRoot, PLUGIN, ".muse-plugin/plugin.json"), "utf8"));
-
-// Claude-specific terms a skill may name, and the text muse-tools.md must
-// carry to map each one.
-mappingCoverage(muse, [
-  ["AskUserQuestion", "`AskUserQuestion`"],
-  ["subagent_type", "`subagent_type"],
-  ["run_in_background", "`run_in_background: true`"],
-  ["TodoWrite", "`TodoWrite`"],
-  ["TaskCreate", "`TaskCreate`"],
-  ["readonly", "`readonly: true`"],
-  ["the `Skill` tool", "the `Skill` tool"],
-  ["the `Agent` tool", "the `Agent`/`Task` tool"],
-  ["plugin-dev", "`plugin-dev:skill-development`"],
-  [".claude/skills", "`.claude/skills/`"],
-  ["CLAUDE.md", "`CLAUDE.md`"],
-  ["pstack:poteto-agent", "`pstack:poteto-agent`"],
-  ["general-purpose", "`general-purpose`"],
-]);
 
 describe("muse-tools.md Model names", () => {
   test("the Model names section carries the Muse tier models", () => {

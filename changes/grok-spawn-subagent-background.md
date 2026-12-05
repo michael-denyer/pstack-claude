@@ -1,0 +1,1 @@
+The Grok Build mapping's [Subagent row](../plugins/pstack/skills/poteto-mode/references/grok.md) named `spawn_subagent`'s background flag `run_in_background`. Grok Build 1.0.70's tool schema calls it `background`, still defaulting to `true`. Its bundled docs keep the old name.

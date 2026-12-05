@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { betweenJobsCheck } from "./check-suites.ts";
 import { type CliRuntime, main, parseArgs } from "./cli.ts";
 import { WatchDeadline } from "./deadline.ts";
 import { fakeReader } from "./fakes.test-helper.ts";
@@ -6,6 +7,50 @@ import { unsettledSuiteChecks } from "./github.ts";
 import type { GitHubReader } from "./types.ts";
 
 const silentIo = { stdout: () => {}, stderr: () => {} };
+
+it("resets consecutive timestamp errors after a healthy pending poll", async () => {
+  const observedAt = "2026-07-26T00:00:00.000Z";
+  const suite = { id: 1, status: "in_progress" };
+  const runs = [
+    { status: "completed" },
+    { status: "completed", completed_at: observedAt },
+    { status: "in_progress", started_at: "invalid" },
+  ];
+  const reader = fakeReader();
+  reader.unsettledSuites = async () => {
+    // On the fourth poll the suite has settled, leaving the passing check.
+    const run = runs.shift();
+    const pending = run
+      ? betweenJobsCheck(suite, [{ check_runs: [run] }], Date.parse(observedAt))
+      : null;
+    return { checks: pending ? [pending] : [], queuedWithoutRuns: [] };
+  };
+
+  const verdicts: unknown[] = [];
+  const code = await main(["--max-query-errors", "2"], {
+    reader,
+    deadline: new WatchDeadline(0, () => 0),
+    clock: { now: () => 0, observedAt: () => observedAt, async sleep() {} },
+    stdout: (line) => verdicts.push(JSON.parse(line)),
+    stderr: silentIo.stderr,
+  });
+
+  expect(verdicts).toMatchObject([
+    {
+      kind: "RETRY",
+      consecutiveFailures: 1,
+      failure: { detail: expect.stringContaining("completed_at") },
+    },
+    { kind: "WAITING" },
+    {
+      kind: "RETRY",
+      consecutiveFailures: 1,
+      failure: { detail: expect.stringContaining("started_at") },
+    },
+    { kind: "READY" },
+  ]);
+  expect(code).toBe(0);
+});
 
 describe("watching a head without checks after an earlier commit passed", () => {
   it.each([

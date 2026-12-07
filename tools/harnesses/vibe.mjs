@@ -1,8 +1,7 @@
-import { harnessById } from "../../installer/lib/harnesses.mjs";
 import { code, PLUGIN } from "../plugin.mjs";
 import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_PS1, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
 
-const VIBE_EXT_DIR = `${PLUGIN}/${harnessById("vibe").layout.add.find((entry) => entry.to === "ai.mistral.vibe").from}`;
+const EXTENSION = "ai.mistral.vibe";
 
 // Vibe caps a subagent description at 300 characters. Cut at the last sentence
 // that fits, and refuse a first sentence that does not, so a human shortens the
@@ -34,27 +33,20 @@ export function vibeAgentToml({ file, description, instructions }) {
 
 // Vibe's native plugin format needs its manifest at the plugin root, so the
 // installer copies this build's manifest and ai.mistral.vibe directory there
-// using the overlay declared on the `vibe` profile in installer/lib/harnesses.mjs.
+// using the overlay from the runtime's declared install profile.
 // The build carries the routing hook and one subagent document per Claude agent.
-export function validateVibeBuild({ manifest, read, pathExists, readdir }) {
-  const layout = harnessById("vibe")?.layout;
-  const overlays = layout?.add ?? [];
-  const manifestOverlay = overlays.find((entry) => entry.to === "plugin.json");
-  const extensionOverlay = overlays.find((entry) => entry.to === "ai.mistral.vibe");
-  if (!manifestOverlay || !extensionOverlay) {
-    throw new Error("installer/lib/harnesses.mjs: vibe layout must overlay plugin.json and ai.mistral.vibe");
-  }
+export function validateVibeBuild({ manifest, read, pathExists, readdir, overlays, manifestPath, extensionDir }) {
   for (const { from } of overlays) {
     if (!pathExists(`${PLUGIN}/${from}`)) {
       throw new Error(`installer/lib/harnesses.mjs: vibe overlay source ${PLUGIN}/${from} is missing`);
     }
   }
-  const at = `${PLUGIN}/${manifestOverlay.from}`;
+  const at = manifestPath;
   if (manifest.name !== "pstack") throw new Error(`${at}: expected pstack name`);
-  if (manifest.extensions?.["ai.mistral.vibe"]?.schemaVersion !== 1) {
+  if (manifest.extensions?.[EXTENSION]?.schemaVersion !== 1) {
     throw new Error(`${at}: extensions["ai.mistral.vibe"].schemaVersion must be 1`);
   }
-  const extDir = `${PLUGIN}/${extensionOverlay.from}`;
+  const extDir = `${PLUGIN}/${extensionDir}`;
   const hooks = `${extDir}/hooks.toml`;
   if (!pathExists(hooks)) throw new Error(`${at}: ${hooks} is missing`);
   const text = read(hooks);
@@ -95,10 +87,6 @@ export default {
   envOptOut: "if-forwarded",
   mapping: "vibe-tools.md",
   modelNames: vibeModelNamesSection,
-  // Vibe 3.2 runs a hook's command in the session's shell on Windows: Git
-  // Bash, or PowerShell when it finds no bash.exe. Git Bash runs the sh
-  // half, and PowerShell runs session-start.ps1.
-  windowsHook: { form: "powershell-polyglot", file: "vibe/ai.mistral.vibe/hooks.toml" },
   sheetReaders: [
     { file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" },
     { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
@@ -107,13 +95,28 @@ export default {
   sessionHookOff: { form: "silent", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
   wakeUp: [{ when: "any session", answer: "unable", stated: "Count the session as unable to wake itself" }],
   skillPreambles: true,
-  manifest: `${PLUGIN}/vibe/plugin.json`,
-  validate: validateVibeBuild,
-  hookSources: (manifest) => Object.keys(manifest.extensions ?? {}).map((extension) => `vibe/${extension}/hooks.toml`),
-  ownedDirs: [`${VIBE_EXT_DIR}/agents`],
-  planFiles({ agents, put }) {
-    for (const agent of agents) {
-      put(`${VIBE_EXT_DIR}/agents/${agent.name}.toml`, vibeAgentToml(agent));
+  configureInstall(profile, id) {
+    const overlays = profile?.layout?.add ?? [];
+    const manifestSource = overlays.find(({ to }) => to === "plugin.json")?.from;
+    const extensionDir = overlays.find(({ to }) => to === EXTENSION)?.from;
+    if (!manifestSource || !extensionDir) {
+      throw new Error(`Vibe: installer profile "${id}" must overlay plugin.json and ${EXTENSION}`);
     }
+    const manifestPath = `${PLUGIN}/${manifestSource}`;
+    const hook = `${extensionDir}/hooks.toml`;
+    const agentDir = `${PLUGIN}/${extensionDir}/agents`;
+    return {
+      manifest: manifestPath,
+      validate: (options) => validateVibeBuild({ ...options, overlays, manifestPath, extensionDir }),
+      hookSources: (manifest) => manifest.extensions?.[EXTENSION] ? [hook] : [],
+      // Git Bash runs the sh half. PowerShell runs session-start.ps1.
+      windowsHook: { form: "powershell-polyglot", file: hook },
+      ownedDirs: [agentDir],
+      planFiles({ agents, put }) {
+        for (const agent of agents) {
+          put(`${agentDir}/${agent.name}.toml`, vibeAgentToml(agent));
+        }
+      },
+    };
   },
 };

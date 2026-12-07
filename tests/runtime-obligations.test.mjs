@@ -66,9 +66,17 @@ describe("declared obligations", () => {
   // here by name.
   test("fails when a wakeUp entry is missing condition or evidence on a stampWakeUp runtime", () => {
     const codex = row("Codex");
-    const stripped = codex.wakeUp.map((entry, i) => (i === 0 ? { when: entry.when, answer: entry.answer, stated: entry.stated } : entry));
+    const stripped = codex.wakeUp.map((entry, i) => (i === 0 ? { when: entry.when, answer: entry.answer } : entry));
     expect(faultsOf("Codex", { wakeUp: stripped })).toEqual([
       `Codex: wakeUp (${codex.wakeUp[0].when}) must declare condition and evidence when stampWakeUp is enabled`,
+    ]);
+  });
+
+  test("stamped wake-up verdicts must match the declared conditions", () => {
+    const codex = row("Codex");
+    const wakeUp = codex.wakeUp.map((entry, i) => i === 0 ? { ...entry, condition: "a changed condition" } : entry);
+    expect(faultsOf("Codex", { wakeUp })).toEqual([
+      expect.stringContaining("Wake-up verdicts are stale"),
     ]);
   });
 

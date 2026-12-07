@@ -10,7 +10,9 @@ resolve_home_dir() {
   fallback="$2"
   case "$(uname -s 2>/dev/null || true)" in
     MINGW* | MSYS* | CYGWIN*)
-      dir=$(printf '%s' "$dir" | tr '\134' /)
+      # Keep any trailing newlines in the path through command substitution.
+      dir=$(printf '%s.' "$dir" | tr '\134' /)
+      dir=${dir%.}
       case "$dir" in
         //*) ;;
         /*)
@@ -25,9 +27,9 @@ resolve_home_dir() {
       ;;
   esac
   case "$dir" in
-    /* | [A-Za-z]:[\\/]*) printf '%s\n' "$dir" ;;
-    "~" | "~"/*) printf '%s\n' "$HOME${dir#?}" ;;
-    *) printf '%s\n' "$fallback" ;;
+    /* | [A-Za-z]:[\\/]*) resolved_home_dir=$dir ;;
+    "~" | "~"/*) resolved_home_dir=$HOME${dir#?} ;;
+    *) resolved_home_dir=$fallback ;;
   esac
 }
 
@@ -85,7 +87,8 @@ case "$runtime" in
   vibe)
     # Vibe sets PLUGIN_ROOT for a plugin hook and runs it in the plugin root.
     : "${PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
-    sheet="$(resolve_home_dir "${VIBE_HOME:-}" "$HOME/.vibe")/pstack-models.md"
+    resolve_home_dir "${VIBE_HOME:-}" "$HOME/.vibe"
+    sheet="$resolved_home_dir/pstack-models.md"
     reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
   *)

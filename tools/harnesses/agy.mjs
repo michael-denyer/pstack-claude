@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { harnessById } from "../../installer/lib/harnesses.mjs";
 import { code, PLUGIN } from "../plugin.mjs";
 import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
 
@@ -14,8 +13,7 @@ export const AGY_HOOKS = {
   "pstack-routing": { SessionStart: [{ type: "command", command: agyCommand }] },
 };
 
-export function validateAgyManifest(manifest, { claude, read, statOf, checkExecutable = true }) {
-  const exclude = harnessById("agy")?.layout?.exclude ?? [];
+export function validateAgyManifest(manifest, { claude, read, statOf, checkExecutable = true, exclude = [] }) {
   if (!exclude.includes("agents")) {
     throw new Error('installer/lib/harnesses.mjs: agy layout must exclude top-level "agents"');
   }
@@ -101,7 +99,14 @@ export default {
   ],
   skillPreambles: true,
   manifest: `${PLUGIN}/.antigravity-plugin/plugin.json`,
-  validate: ({ manifest, read, statOf, checkExecutable }) =>
-    validateAgyManifest(manifest, { claude: JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`)), read, statOf, checkExecutable }),
+  configureInstall(profile) {
+    return {
+      validate: ({ manifest, read, statOf, checkExecutable }) =>
+        validateAgyManifest(manifest, {
+          claude: JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`)),
+          read, statOf, checkExecutable, exclude: profile?.layout?.exclude,
+        }),
+    };
+  },
   hookSources: () => ["hooks.json"],
 };

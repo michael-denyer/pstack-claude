@@ -2,7 +2,7 @@
 // Record the tools a runtime's CLI sends its model. The probe runs the CLI
 // headless in a throwaway home against a loopback stub model, keeps every
 // request the CLI sends, and prints a snapshot: each tool's parameter paths
-// and enum values, over all of the probe's variants. tools/runtime-schemas.mjs
+// and enum values, both across the probe and per variant when they differ. tools/runtime-schemas.mjs
 // checks the mapping files against these snapshots.
 //
 //   node tools/runtime-schema-probe.mjs <grok|codex|agy> <binary> > tools/runtime-schemas/<grok|codex|agy>.json
@@ -250,33 +250,43 @@ function flatten(schema, prefix, out) {
 
 export function snapshot(runtime, version, byVariant, id) {
   const labels = Object.keys(byVariant);
-  const tools = {};
+  const tools = new Map();
+  const byMode = new Map();
+  const newSchema = () => ({ params: new Set(), enums: Object.create(null) });
   for (const [label, found] of Object.entries(byVariant)) {
+    const mode = new Map();
+    byMode.set(label, mode);
     for (const { name, schema } of found) {
-      tools[name] ??= { params: new Set(), enums: {}, variants: new Set() };
-      flatten(schema, "", tools[name]);
-      tools[name].variants.add(label);
+      if (!tools.has(name)) tools.set(name, { ...newSchema(), variants: new Set() });
+      if (!mode.has(name)) mode.set(name, newSchema());
+      flatten(schema, "", tools.get(name));
+      flatten(schema, "", mode.get(name));
+      tools.get(name).variants.add(label);
     }
   }
-  const sorted = (object) => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
+  const sorted = (entries) => Object.fromEntries([...entries].sort(([a], [b]) => a.localeCompare(b)));
+  const serialize = ({ params, enums }) => ({
+    params: [...params].sort(),
+    ...(Object.keys(enums).length ? { enums: sorted(Object.entries(enums)) } : {}),
+  });
+  const union = new Map([...tools].map(([name, spec]) => [name, serialize(spec)]));
+  const variantSchemas = [];
+  for (const [label, mode] of byMode) {
+    const entries = [...mode].map(([name, spec]) => [name, serialize(spec)]);
+    const differences = entries.filter(([name, spec]) => JSON.stringify(spec) !== JSON.stringify(union.get(name)));
+    if (differences.length) variantSchemas.push([label, sorted(differences)]);
+  }
   return {
     ...(id ? { id } : {}),
     runtime,
     version,
     probed: new Date().toISOString().slice(0, 10),
     variants: labels,
-    tools: sorted(
-      Object.fromEntries(
-        Object.entries(tools).map(([name, { params, enums, variants }]) => [
-          name,
-          {
-            params: [...params].sort(),
-            ...(Object.keys(enums).length ? { enums: sorted(enums) } : {}),
-            ...(variants.size < labels.length ? { variants: labels.filter((label) => variants.has(label)) } : {}),
-          },
-        ]),
-      ),
-    ),
+    tools: sorted([...tools].map(([name, { variants }]) => [
+      name,
+      { ...union.get(name), ...(variants.size < labels.length ? { variants: labels.filter((label) => variants.has(label)) } : {}) },
+    ])),
+    variantSchemas: Object.fromEntries(variantSchemas),
   };
 }
 

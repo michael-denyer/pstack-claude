@@ -198,11 +198,11 @@ const runtimes = {
   },
 };
 
-function runHook(runtime, sheet, command, extraEnv = {}) {
+function runHook(runtime, sheet, command, extraEnv = {}, sheetDirOverride) {
   const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
   const { sheetDir, env, cwd, hooks } = runtimes[runtime];
   command ??= runtimes[runtime].command ?? sessionStart[hooks].hooks[0].command;
-  const sheetRoot = join(home, sheetDir);
+  const sheetRoot = join(home, sheetDirOverride ?? sheetDir);
   if (sheet !== null) {
     mkdirSync(sheetRoot, { recursive: true });
     writeSheet(join(sheetRoot, "pstack-models.md"), sheet);
@@ -218,6 +218,11 @@ function runHook(runtime, sheet, command, extraEnv = {}) {
     rmSync(home, { recursive: true, force: true });
   }
 }
+
+test.skipIf(process.platform === "win32")("Vibe reads a sheet from a home ending in a newline", () => {
+  expect(runHook("vibe with VIBE_HOME", "session hook: off\n", undefined, {}, "vibe-home\n"))
+    .toEqual({ status: 0, out: "", err: "" });
+});
 
 describe("SessionStart hook", () => {
   // The manifest names Codex's own hooks file instead of relying on Codex's

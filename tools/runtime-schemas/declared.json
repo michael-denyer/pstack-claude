@@ -16,7 +16,8 @@
       "variant": "active-agent-messages",
       "absentIn": ["default"],
       "tool": "send_subagent_message",
-      "phrase": "GROK_ACTIVE_AGENT_MESSAGES",
+      "row": "Send to a subagent (`SendMessage`)",
+      "cell": "`send_subagent_message`, off by default; `GROK_ACTIVE_AGENT_MESSAGES` or `[features] active_agent_messages` enables it. Without the tool, do not claim to have sent an update",
       "why": "grok.md documents send_subagent_message as gated behind GROK_ACTIVE_AGENT_MESSAGES=1 and absent in the default variant"
     },
     {
@@ -24,7 +25,8 @@
       "variant": "unlisted-model",
       "absentIn": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"],
       "tool": "close_agent",
-      "phrase": "`close_agent`",
+      "row": "Stop a subagent (`TaskStop`)",
+      "cell": "`close_agent` or `interrupt_agent`, whichever the session exposes. See [Agent lifecycle](#agent-lifecycle).",
       "why": "codex-tools.md documents close_agent as present only in the classic toolset (unlisted-model), not the code-mode variants"
     }
   ],

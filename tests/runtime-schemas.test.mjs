@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { requestTools, snapshot } from "../tools/runtime-schema-probe.mjs";
-import { cellRefs, checkRuntimes, loadSchemas, mappingRefs } from "../tools/runtime-schemas.mjs";
+import { cellRefs, checkRuntimes, loadSchemas, mappingRefs, variantTools } from "../tools/runtime-schemas.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const schemas = loadSchemas();
-const grok = schemas.snapshots.find((s) => s.runtime === "Grok Build");
+const grok = schemas.snapshots.find((s) => s.id === "grok");
+const codex = schemas.snapshots.find((s) => s.id === "codex");
 const read = (path) => readFileSync(join(repoRoot, path), "utf8");
 const table = (...rows) => `## Tool actions\n\n| Claude | Runtime |\n| --- | --- |\n${rows.join("\n")}\n`;
 const unresolved = (markdown) =>
@@ -81,13 +82,24 @@ describe("cellRefs", () => {
 describe("checkRuntimes", () => {
   const withDeclared = (change) => ({ ...schemas, declared: change(structuredClone(schemas.declared)) });
   test("a runtime with neither a snapshot nor an unknown reason fails", () => {
-    const { faults } = checkRuntimes(withDeclared((d) => (delete d.unknown.Pi, d)));
+    const { faults } = checkRuntimes(withDeclared((d) => (delete d.unknown.pi, d)));
     expect(faults).toContain("Pi: no snapshot in tools/runtime-schemas and no unknown reason in declared.json");
   });
   test("an exception that matches no unresolved token fails", () => {
-    const stale = { runtime: "Grok Build", tool: "spawn_subagent", tokens: ["bogus_param"], why: "seeded" };
+    const stale = { runtime: "grok", tool: "spawn_subagent", tokens: ["bogus_param"], why: "seeded" };
     const { faults } = checkRuntimes(withDeclared((d) => (d.exceptions.push(stale), d)));
     expect(faults).toContain("declared.json: the Grok Build exception for `bogus_param` (tool spawn_subagent) matches no unresolved token");
+  });
+  test("variantTools scopes tool schemas to a specific probed variant", () => {
+    expect(Object.hasOwn(variantTools(grok, "default"), "send_subagent_message")).toBe(false);
+    expect(Object.hasOwn(variantTools(grok, "active-agent-messages"), "send_subagent_message")).toBe(true);
+    expect(Object.hasOwn(variantTools(codex, "gpt-6.2-sol"), "close_agent")).toBe(false);
+    expect(Object.hasOwn(variantTools(codex, "unlisted-model"), "close_agent")).toBe(true);
+  });
+  test("a variantClaim fails when the tool is absent from the claimed variant or present in an absentIn variant", () => {
+    const bad = { runtime: "grok", variant: "default", tool: "send_subagent_message", why: "seeded" };
+    const { faults } = checkRuntimes(withDeclared((d) => (d.variantClaims.push(bad), d)));
+    expect(faults).toContain('declared.json: Grok Build variant "default" does not expose `send_subagent_message` (tools/runtime-schemas/grok.json)');
   });
   test("a misspelled tool name in a mapping fails", () => {
     const misspelled = (path) => (path.endsWith("grok.md") ? read(path).replace("`todo_write`", "`todo_wirte`") : read(path));
@@ -130,7 +142,8 @@ test("a snapshot flattens nested parameters and enums, and names the variants a 
   const result = snapshot("Antigravity", "1.0.0", {
     a: [{ name: "update_steps", schema: { properties: { steps } } }, { name: "schedule" }],
     b: [{ name: "update_steps", schema: { properties: { steps } } }],
-  });
+  }, "agy");
+  expect(result.id).toBe("agy");
   expect(result.tools).toEqual({
     schedule: { params: [], variants: ["a"] },
     update_steps: { params: ["steps", "steps.status"], enums: { "steps.status": ["done", "pending"] } },

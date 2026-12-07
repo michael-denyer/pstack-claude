@@ -1,6 +1,36 @@
 #!/bin/sh
 set -eu
 
+# Resolve an environment home override that accepts absolute paths and a
+# leading ~ (and on Windows Git Bash, backslashes, UNC shares, and drive-root
+# paths). Relative values that do not start with ~ are ignored because the hook
+# runs in the plugin root rather than the harness's launch directory.
+resolve_home_dir() {
+  dir="$1"
+  fallback="$2"
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW* | MSYS* | CYGWIN*)
+      dir=$(printf '%s' "$dir" | tr '\134' /)
+      case "$dir" in
+        //*) ;;
+        /*)
+          drive=$(cygpath -am . 2>/dev/null) || drive=
+          drive=${drive%%/*}
+          case "$drive" in
+            [A-Za-z]:) dir=$drive$dir ;;
+            *) dir= ;;
+          esac
+          ;;
+      esac
+      ;;
+  esac
+  case "$dir" in
+    /* | [A-Za-z]:[\\/]*) printf '%s\n' "$dir" ;;
+    "~" | "~"/*) printf '%s\n' "$HOME${dir#?}" ;;
+    *) printf '%s\n' "$fallback" ;;
+  esac
+}
+
 # Each runtime's hooks file passes its own name. MiniMax Code runs Claude
 # Code's hooks file, so it is known by the MINIMAX_PLUGIN_ROOT it sets.
 runtime="${1:-}"
@@ -55,37 +85,7 @@ case "$runtime" in
   vibe)
     # Vibe sets PLUGIN_ROOT for a plugin hook and runs it in the plugin root.
     : "${PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
-    # Vibe reads $VIBE_HOME when it is set and expands a leading ~. The hook
-    # runs in the plugin root, so any other relative value would name another
-    # directory than Vibe's; ignore it. Under Git Bash on Windows the block
-    # below first turns each form Vibe reads into a drive-letter, `//` or `~/`
-    # value.
-    vibe_home=${VIBE_HOME:-}
-    # On Windows a backslash separates folders, so `~\vibe` is the `~/` form
-    # and `\\server\share\vibe` the `//` form. One leading separator names a
-    # folder on the current drive, as Vibe reads it, but Git's sh would read
-    # `/vibe` under Git's own root, so the drive goes in front.
-    case "$(uname -s 2>/dev/null || true)" in
-      MINGW* | MSYS* | CYGWIN*)
-        vibe_home=$(printf '%s' "$vibe_home" | tr '\134' /)
-        case "$vibe_home" in
-          //*) ;;
-          /*)
-            drive=$(cygpath -am . 2>/dev/null) || drive=
-            drive=${drive%%/*}
-            case "$drive" in
-              [A-Za-z]:) vibe_home=$drive$vibe_home ;;
-              *) vibe_home= ;;
-            esac
-            ;;
-        esac
-        ;;
-    esac
-    case "$vibe_home" in
-      /* | [A-Za-z]:[\\/]*) sheet="$vibe_home/pstack-models.md" ;;
-      "~" | "~"/*) sheet="$HOME${vibe_home#?}/pstack-models.md" ;;
-      *) sheet="$HOME/.vibe/pstack-models.md" ;;
-    esac
+    sheet="$(resolve_home_dir "${VIBE_HOME:-}" "$HOME/.vibe")/pstack-models.md"
     reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
   *)

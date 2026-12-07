@@ -56,8 +56,26 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
-import { declaredUnknowns, OBLIGED, obligationFaults, PLATFORM_ADAPTATION_OPEN, platformAdaptation, RUNTIMES, roleSkills } from "./runtimes.mjs";
+import {
+  autoRoutingRuntimesSentence,
+  declaredUnknowns,
+  envOptOutPhrase,
+  envOptOutSheetOnlyClause,
+  envOptOutSheetSentence,
+  OBLIGED,
+  obligationFaults,
+  PLATFORM_ADAPTATION_OPEN,
+  platformAdaptation,
+  registryFaults,
+  renderWakeUpVerdicts,
+  RUNTIMES,
+  sessionHookRuntimesSentence,
+  vibeAgentToml,
+  vibeDescription,
+} from "./runtimes.mjs";
 import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree, walk } from "./validate-skills.mjs";
+
+export { vibeAgentToml, vibeDescription };
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -83,15 +101,13 @@ export const PORTABLE_ASSETS = [
 ];
 
 // The generator removes every entry of these directories that no planned path
-// runs through, so no hand-written file may live in one.
+// runs through, so no hand-written file may live in one. Harness-specific owned
+// directories are declared on their adapters under tools/harnesses/.
 export const OWNED_DIRS = [
   `${SKILLS}/poteto-mode/references/agents`,
   `${SKILLS}/poteto-mode/references/licenses`,
-  `${PLUGIN}/vibe/ai.mistral.vibe/agents`,
+  ...RUNTIMES.flatMap((runtime) => runtime.ownedDirs ?? []),
 ];
-
-// Codex's per-skill metadata, planned for every principle leaf.
-const CODEX_PRINCIPLE_POLICY = "policy:\n  allow_implicit_invocation: false\n";
 
 // Replace the manifest's single "version" value, preserving all formatting.
 // Exactly one "version" field per manifest is a precondition: a second one
@@ -314,6 +330,15 @@ export const section = (title) => (lines) => {
   return [start + 1, end];
 };
 
+// The body of a "### <title>" subsection: everything up to the next "## " or "### " heading or EOF.
+export const subSection = (title) => (lines) => {
+  const start = lines.indexOf(`### ${title}`);
+  if (start === -1) return null;
+  let end = start + 1;
+  while (end < lines.length && !/^#{2,3} /.test(lines[end])) end++;
+  return [start + 1, end];
+};
+
 // The inside of the first ```<lang> fence after the `### N. <title>` step
 // heading. The ordinal is not part of the anchor, so inserting a step above it
 // does not move the region.
@@ -357,7 +382,6 @@ const lineStartingWith = (prefix) => (lines) => {
 const blankPadded = (body) => ["", ...body.split("\n"), ""];
 
 const SHEET_ROLES_OPEN = "  # Stamped from plugins/pstack/models.json; edit there and rerun tools/generate.mjs.";
-const ROLE_SKILLS_LINE = "Skills that dispatch on role models:";
 
 // awk string literals: models.json role labels and effort levels hold no quote
 // or backslash, which parseModels does not check, so check here.
@@ -422,29 +446,79 @@ export function regions(models) {
       locate: section("Model names"),
       render: () => blankPadded(runtime.modelNames(models)),
     })),
+    ...RUNTIMES.filter((runtime) => runtime.stampWakeUp).map((runtime) => ({
+      file: runtime.tools,
+      name: "Wake-up verdicts subsection",
+      locate: subSection("Wake-up verdicts"),
+      render: () => blankPadded(renderWakeUpVerdicts(runtime)),
+    })),
     {
       file: skillFile("setup-pstack").replace("SKILL.md", "scripts/sheet.awk"),
       name: "role list",
       locate: between(SHEET_ROLES_OPEN, "  return n"),
       render: () => sheetRoles(models),
     },
+    ...RUNTIMES.flatMap((runtime) => runtime.extraRegions?.(models, { lineStartingWith, tableRows }) ?? []),
     {
-      file: skillFile("setup-pstack").replace("SKILL.md", "copilot.md"),
-      name: "roles by tier",
-      locate: tableRows("| Tier | Roles |", "| "),
-      render: () =>
-        [
-          ["Default", "default"],
-          ["Strongest", "strongest"],
-          ["Worker", "worker"],
-          ["Panel", "panel"],
-        ].map(([label, tier]) => `| ${label} | ${models.roles.filter((r) => r.tier === tier).map((r) => code(r.role)).join(", ")} |`),
+      file: skillFile("setup-pstack").replace("SKILL.md", "references/runtimes.md"),
+      name: "session hook runtime list",
+      locate: lineStartingWith("The role lines are the same everywhere."),
+      render: (lines, range) => [
+        lines[range[0]].replace(/The `session hook` line applies to [^.]+?\./, sessionHookRuntimesSentence()),
+      ],
     },
     {
-      file: `${PLUGIN}/hooks/session-start-copilot.md`,
-      name: "role-model skill list",
-      locate: lineStartingWith(ROLE_SKILLS_LINE),
-      render: () => [`${ROLE_SKILLS_LINE} ${roleSkills(models).map(code).join(", ")}.`],
+      file: skillFile("setup-pstack"),
+      name: "PSTACK_SESSION_HOOK scope",
+      locate: lineStartingWith("On Claude Code, the plugin's `SessionStart` hook"),
+      render: (lines, range) => [
+        lines[range[0]].replace(
+          /On Claude Code, and on [^,]+(?:, [^,]+)* when the runtime passes the variable to its hooks,/,
+          `${envOptOutPhrase()[0].toUpperCase()}${envOptOutPhrase().slice(1)},`,
+        ),
+      ],
+    },
+    {
+      file: skillFile("setup-pstack"),
+      name: "PSTACK_SESSION_HOOK confirm scope",
+      locate: lineStartingWith("Tell the user where the override was written,"),
+      render: (lines, range) => [
+        lines[range[0]]
+          .replace(
+            /on Claude Code, or on [^,]+(?:, [^,]+)* when the runtime passes the variable to its hooks,/,
+            `${envOptOutPhrase("or")},`,
+          )
+          .replace(
+            /MiniMax Code passes its hooks a fixed set of variables, and the [^.]+? plugins read only the sheet/,
+            envOptOutSheetOnlyClause(),
+          ),
+      ],
+    },
+    {
+      file: "README.md",
+      name: "automatic routing summary",
+      locate: lineStartingWith("pstack provides automatic routing on "),
+      render: (lines, range) => [
+        lines[range[0]].replace(/^pstack provides automatic routing on [^.]+?\./, autoRoutingRuntimesSentence()),
+      ],
+    },
+    {
+      file: ".github/ISSUE_TEMPLATE/bug_report.yml",
+      name: "runtime dropdown options",
+      locate: (lines) => {
+        const idLine = lines.indexOf("    id: runtime");
+        if (idLine === -1) return null;
+        const opts = lines.indexOf("      options:", idLine);
+        if (opts === -1) return null;
+        let end = opts + 1;
+        while (end < lines.length && lines[end].startsWith("        - ")) end++;
+        return [opts + 1, end];
+      },
+      render: () => [
+        ...OBLIGED.map((subject) => `        - ${subject.name}`),
+        "        - Another harness",
+        "        - More than one, or not specific to a runtime",
+      ],
     },
   ];
 }
@@ -514,7 +588,7 @@ export function applyRegions(file, text, models, { strict = true } = {}) {
       if (strict) throw new Error(`${file}: no anchor for the ${region.name} to stamp`);
       continue;
     }
-    lines.splice(range[0], range[1] - range[0], ...region.render());
+    lines.splice(range[0], range[1] - range[0], ...region.render(lines, range));
   }
   return lines.join("\n");
 }
@@ -742,8 +816,7 @@ function overrideSheetBlock(models) {
     "`default effort` sets the level for a value without one; `session` uses the runtime's platform mapping to start from the parent session's effort. On Codex this requires active-turn metadata or an explicit effort choice. " +
     "`session hook: off` stops the supported runtime's pstack routing hook from injecting the poteto-mode mandate; " +
     "any other value, or no line, leaves it on. " +
-    "Setting `PSTACK_SESSION_HOOK=off` in the environment also keeps the hook off on Claude Code, and on Codex, GitHub Copilot, Muse, and Antigravity when the runtime passes the variable to its hooks; " +
-    "MiniMax Code passes its hooks a fixed set of variables, and the OMP, OpenCode, and Pi plugins read only the sheet.\n\n" +
+    envOptOutSheetSentence() + "\n\n" +
     rows +
     `\n\ndefault effort: ${models.defaultEffort}\nsession hook: on`
   );
@@ -896,34 +969,6 @@ export function claudeAgents(root) {
     });
 }
 
-// Vibe caps a subagent description at 300 characters. Cut at the last sentence
-// that fits, and refuse a first sentence that does not, so a human shortens the
-// source rather than the generator inventing a description.
-export function vibeDescription(description, file) {
-  if (description.length <= 300) return description;
-  let out = "";
-  for (const sentence of description.match(/[^.!?]+[.!?]+/g) ?? []) {
-    if ((out + sentence).trim().length > 300) break;
-    out += sentence;
-  }
-  out = out.trim();
-  if (!out) throw new Error(`${file}: the first sentence exceeds Vibe's 300-character description limit`);
-  return out;
-}
-
-// One Vibe subagent document. JSON string escaping is a subset of TOML's basic
-// string escapes, so the instructions survive quotes, backslashes and newlines.
-export function vibeAgentToml({ file, name, description, instructions }) {
-  return [
-    `# Generated from ${file} by tools/generate.mjs.`,
-    "schema_version = 1",
-    'agent_type = "subagent"',
-    `description = ${JSON.stringify(vibeDescription(description, file))}`,
-    `instructions = ${JSON.stringify(instructions)}`,
-    "",
-  ].join("\n");
-}
-
 export function plan(root, models) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
   const version = read("VERSION").trim();
@@ -954,15 +999,15 @@ export function plan(root, models) {
   }
   // Checked here so a table that disagrees with the public skills fails before anything is written.
   slashCommands(read(COMMANDS_DOC), publicSkills(join(root, SKILLS)));
+  const skills = agentSkills(join(root, SKILLS));
+  const agents = claudeAgents(root);
   for (const runtime of RUNTIMES.filter((r) => r.stampManifest)) {
     stamp(runtime.manifest, (text) =>
-      runtime.stampManifest(text, { skills: agentSkills(join(root, SKILLS)).map(({ name }) => name) }),
+      runtime.stampManifest(text, { skills: skills.map(({ name }) => name) }),
     );
   }
-  // #543: Codex ignores user-invocable, so principle leaves reach its catalog
-  // unless per-skill policy metadata opts them out of implicit invocation.
-  for (const { name } of agentSkills(join(root, SKILLS)).filter(({ name }) => name.startsWith("principle-"))) {
-    put(`${SKILLS}/${name}/agents/openai.yaml`, CODEX_PRINCIPLE_POLICY);
+  for (const runtime of RUNTIMES.filter((r) => r.planFiles)) {
+    runtime.planFiles({ root, skills, agents, put, stamp });
   }
   for (const dir of OWNED_DIRS) {
     const outer = OWNED_DIRS.find((other) => dir.startsWith(`${other}/`));
@@ -980,8 +1025,27 @@ export function plan(root, models) {
     put(path, read(source));
   }
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
-  for (const agent of claudeAgents(root)) {
-    put(`${PLUGIN}/vibe/ai.mistral.vibe/agents/${agent.name}.toml`, vibeAgentToml(agent));
+  // Stamp the shared routing criteria and routing paragraph from
+  // session-start-context.md into every Build mandate copy so they never drift.
+  const baseMandatePath = `${PLUGIN}/hooks/session-start-context.md`;
+  const baseLines = read(baseMandatePath).split("\n");
+  const criteriaStart = baseLines.findIndex((line) => line.startsWith("- "));
+  const criteriaEnd = baseLines.findIndex((line) => line.startsWith("It routes"));
+  const sharedCriteria = baseLines.slice(criteriaStart, criteriaEnd + 1);
+  for (const entry of readdirSync(join(root, PLUGIN, "hooks")).sort()) {
+    if (!entry.endsWith(".md") || entry === "session-start-context.md") continue;
+    const rel = `${PLUGIN}/hooks/${entry}`;
+    if (!read(rel).includes("when a task meets any of these:")) continue;
+    stamp(rel, (text) => {
+      const lines = text.split("\n");
+      const start = lines.findIndex((line) => line.startsWith("- "));
+      const end = lines.findIndex((line) => line.startsWith("It routes"));
+      if (start === -1 || end === -1 || end < start) {
+        throw new Error(`${rel}: missing shared routing criteria block to stamp`);
+      }
+      lines.splice(start, end - start + 1, ...sharedCriteria);
+      return lines.join("\n");
+    });
   }
   return { files, ownedDirs: OWNED_DIRS };
 }
@@ -1114,7 +1178,11 @@ export function problems(root, models) {
   for (const { file, root } of hooksFiles) {
     attempt(() => validateHooks(readFileSync(join(pluginRoot, file), "utf8"), { statOf, file, root, checkExecutable }));
   }
-  // Each runtime's Windows hook form, sheet readers, and reflect folder, as its row declares them.
+  // Each runtime's stable id, install profile, Windows hook form, sheet readers, reflect folder, sessionHookOff, and wakeUp.
+  attempt(() => {
+    const faults = registryFaults();
+    if (faults.length) throw new Error(`tools/runtimes.mjs:\n  ${faults.join("\n  ")}`);
+  });
   for (const subject of OBLIGED) {
     attempt(() => {
       const faults = obligationFaults(subject, { read, exists: pathExists });

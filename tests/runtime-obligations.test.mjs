@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_CODE, declaredUnknowns, OBLIGED, obligationFaults, RUNTIMES, SESSION_HOOK_OFF_FORMS, WAKE_UP_ANSWERS, WINDOWS_HOOK_FORMS } from "../tools/runtimes.mjs";
+import { CLAUDE_CODE, declaredUnknowns, OBLIGED, obligationFaults, registryFaults, RUNTIMES, runtimeById, SESSION_HOOK_OFF_FORMS, WAKE_UP_ANSWERS, WINDOWS_HOOK_FORMS } from "../tools/runtimes.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PLUGIN = "plugins/pstack";
@@ -38,7 +38,7 @@ describe("declared obligations", () => {
     expect(faultsOf(name)).toEqual([]);
   });
 
-  test.each(OBLIGED.flatMap((subject) => ["windowsHook", "sheetReaders", "reflect", "sessionHookOff", "wakeUp"].map((field) => [subject.name, field])))(
+  test.each(OBLIGED.flatMap((subject) => ["id", "install", "windowsHook", "sheetReaders", "reflect", "sessionHookOff", "wakeUp"].map((field) => [subject.name, field])))(
     "%s fails the check without %s",
     (name, field) => {
       const faults = faultsOf(name, { [field]: undefined });
@@ -47,9 +47,31 @@ describe("declared obligations", () => {
     },
   );
 
+  test("registry links every runtime id uniquely and covers every installer profile", () => {
+    expect(registryFaults()).toEqual([]);
+    for (const subject of OBLIGED) expect(runtimeById(subject.id)).toBe(subject);
+    expect(registryFaults([OBLIGED[0], { ...OBLIGED[1], id: OBLIGED[0].id }], [])).toEqual([
+      `duplicate runtime id "${OBLIGED[0].id}"`,
+    ]);
+    expect(registryFaults(OBLIGED, [{ id: "orphan" }])).toEqual([
+      'installer profile "orphan" is not linked by any runtime row in tools/runtimes.mjs',
+    ]);
+    expect(faultsOf("Codex", { install: "missing-profile" })).toEqual([
+      'Codex: install must name a profile id in installer/lib/harnesses.mjs (got "missing-profile")',
+    ]);
+  });
+
   // A fact nothing in this repository establishes is declared unknown, and
   // generate.mjs --check prints each one. Adding one is a decision: it lands
   // here by name.
+  test("fails when a wakeUp entry is missing condition or evidence on a stampWakeUp runtime", () => {
+    const codex = row("Codex");
+    const stripped = codex.wakeUp.map((entry, i) => (i === 0 ? { when: entry.when, answer: entry.answer, stated: entry.stated } : entry));
+    expect(faultsOf("Codex", { wakeUp: stripped })).toEqual([
+      `Codex: wakeUp (${codex.wakeUp[0].when}) must declare condition and evidence when stampWakeUp is enabled`,
+    ]);
+  });
+
   test("the unknowns are the ones listed here", () => {
     expect(declaredUnknowns().map((line) => line.split(": ").slice(0, 2).join(": "))).toEqual([
       "Claude Code: windowsHook",

@@ -16,7 +16,7 @@
 { sheet_add($0) }
 
 END {
-  body = off ? "" : text("session-start-agy.md")
+  body = off ? "" : hook_text("session-start-agy.md")
   if (found) {
     n = sheet_roles(roles, panel)
     for (i = 1; i <= SHEET_N; i++) raw[sheet_key(SHEET[i])] = sheet_value(SHEET[i])
@@ -36,17 +36,14 @@ END {
       if (ok) role_lines = role_lines (role_lines == "" ? "" : "\n") label ": " rebuilt
       else ignored = ignored "\n" label
     }
-    if (role_lines != "") body = paragraph(body, text("session-start-agy-sheet.md") "\n" role_lines)
-    if (ignored != "") body = paragraph(body, text("session-start-agy-ignored.md") ignored)
+    if (role_lines != "") body = paragraph(body, hook_text("session-start-agy-sheet.md") "\n" role_lines)
+    if (ignored != "") body = paragraph(body, hook_text("session-start-agy-ignored.md") ignored)
   }
   if (body == "") {
     print "{}"
     exit
   }
-  n = split(body, L, "\n")
-  out = ""
-  for (i = 1; i <= n; i++) out = out (i > 1 ? "\\n" : "") esc(L[i])
-  print "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"" out "\"}}]}"
+  print "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"" json_lines(body) "\"}}]}"
 }
 
 function paragraph(body, s) {
@@ -55,17 +52,4 @@ function paragraph(body, s) {
 
 function agy_model(id) {
   return id == "inherit" || sheet_alias(id) || id == "flash_lite" || id == "flash" || id == "pro"
-}
-
-# The file's text without its trailing newline.
-function text(name,    file, line, s, first) {
-  file = ENVIRON["PSTACK_HOOKS"] "/" name
-  s = ""
-  first = 1
-  while ((getline line < file) > 0) {
-    s = s (first ? "" : "\n") line
-    first = 0
-  }
-  close(file)
-  return s
 }

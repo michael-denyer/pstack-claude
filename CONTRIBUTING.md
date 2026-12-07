@@ -94,7 +94,7 @@ node tools/runtime-schema-probe.mjs grok ~/.grok/bin/grok > /tmp/grok.json && mv
 node tools/runtime-schema-probe.mjs codex "$(command -v codex)" > /tmp/codex.json && mv /tmp/codex.json tools/runtime-schemas/codex.json
 ```
 
-A `variantClaims` entry names the Tool actions row and its exact right-hand cell. The checker verifies tool availability and arguments for the claimed variant. New snapshots record schema differences between variants. Re-probe an older snapshot before adding a variant-specific argument claim for a tool shared across variants.
+A `variantClaims` entry names the Tool actions row and its exact right-hand cell. The checker verifies tool availability and arguments for the claimed variant. A `fallbackTool` names the alternative the row uses in the `absentIn` variants. New snapshots record schema differences between variants. Re-probe an older snapshot before adding a variant-specific argument claim for a tool shared across variants.
 
 The Antigravity probe runs in a throwaway container, because the CLI installs itself into the home directory. Read the installer before you run it:
 

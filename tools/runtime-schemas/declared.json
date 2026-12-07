@@ -25,9 +25,10 @@
       "variant": "unlisted-model",
       "absentIn": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"],
       "tool": "close_agent",
+      "fallbackTool": "interrupt_agent",
       "row": "Stop a subagent (`TaskStop`)",
       "cell": "`close_agent` or `interrupt_agent`, whichever the session exposes. See [Agent lifecycle](#agent-lifecycle).",
-      "why": "codex-tools.md documents close_agent as present only in the classic toolset (unlisted-model), not the code-mode variants"
+      "why": "codex-tools.md uses close_agent in the classic toolset (unlisted-model) and interrupt_agent in the code-mode variants"
     }
   ],
   "exceptions": [

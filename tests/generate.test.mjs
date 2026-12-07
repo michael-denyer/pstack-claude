@@ -154,6 +154,18 @@ describe("regions", () => {
     expect(stamped).toContain("Vibe plugins and to the pstack Pi extension. Ask before changing the sheet.");
   });
 
+  test("regenerating the README runtime list preserves following sentences", () => {
+    const file = "README.md";
+    const source = readFileSync(join(repoRoot, file), "utf8");
+    const text = source.replace(
+      /^(pstack provides automatic routing on ).+?(?= The runtimes deliver)/m,
+      "$1Claude Code and OpenCode 2.5. Consult its mapping before enabling the hook.",
+    );
+    expect(text).not.toBe(source);
+    const stamped = applyRegions(file, text, models);
+    expect(stamped).toContain("and Vibe. Consult its mapping before enabling the hook. The runtimes deliver");
+  });
+
   test("setup-pstack override sheet scopes PSTACK_SESSION_HOOK=off to the runtimes that honor it", () => {
     const file = "plugins/pstack/skills/setup-pstack/SKILL.md";
     const stamped = applyRegions(file, readFileSync(join(repoRoot, file), "utf8"), models);
@@ -616,6 +628,25 @@ describe("plan, changes, apply", () => {
     const file = "plugins/pstack/hooks/session-start-context.md";
     const path = join(root, file);
     writeFileSync(path, readFileSync(path, "utf8").replace("It routes", "This routes"));
+    expect(() => plan(root)).toThrow(`${file}: missing shared routing criteria block to stamp`);
+  });
+
+  test("plan regenerates a newly discovered Build mandate copy", () => {
+    const root = repoCopy();
+    const dir = "plugins/pstack/hooks";
+    const file = `${dir}/session-start-example.md`;
+    const template = readFileSync(join(root, dir, "session-start-agy.md"), "utf8");
+    writeFileSync(join(root, file), template.replace(/^- it involves .+$/m, "- a stale criterion"));
+    const intended = plan(root);
+    expect(changes(root, intended)).toContainEqual({ kind: "write", path: file });
+    expect(intended.files[file]).toBe(template);
+  });
+
+  test("plan rejects a known mandate copy that loses its introductory anchor", () => {
+    const root = repoCopy();
+    const file = "plugins/pstack/hooks/session-start-agy.md";
+    const path = join(root, file);
+    writeFileSync(path, readFileSync(path, "utf8").replace("when a task meets any of these:", "for these tasks:"));
     expect(() => plan(root)).toThrow(`${file}: missing shared routing criteria block to stamp`);
   });
 

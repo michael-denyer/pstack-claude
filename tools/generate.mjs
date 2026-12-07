@@ -524,7 +524,7 @@ export function regions(models) {
       "README.md",
       "automatic routing summary",
       "pstack provides automatic routing on ",
-      [/^pstack provides automatic routing on .+?\.(?= The runtimes deliver)/, autoRoutingRuntimesSentence()],
+      [/^pstack provides automatic routing on .+?\.(?=\s|$)/, autoRoutingRuntimesSentence()],
     ),
     {
       file: ".github/ISSUE_TEMPLATE/bug_report.yml",
@@ -981,7 +981,7 @@ export function claudeAgents(root) {
     });
 }
 
-const hookMandateCopies = [
+const requiredHookMandateCopies = [
   "kimi-instructions.md",
   "session-start-agy.md",
   "session-start-minimax.md",
@@ -989,8 +989,10 @@ const hookMandateCopies = [
   "session-start-opencode.md",
 ];
 
+const isRoutingCriteriaIntro = (line) => line.endsWith("when a task meets any of these:");
+
 function routingCriteriaRange(lines, file) {
-  const intro = lines.findIndex((line) => line.endsWith("when a task meets any of these:"));
+  const intro = lines.findIndex(isRoutingCriteriaIntro);
   const start = intro + 2;
   let end = start;
   while (lines[end]?.startsWith("- ")) end++;
@@ -1058,11 +1060,18 @@ export function plan(root, models) {
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
   // Stamp the shared routing criteria and routing paragraph from
   // session-start-context.md into every Build mandate copy so they never drift.
-  const baseMandatePath = `${PLUGIN}/hooks/session-start-context.md`;
+  const hookDir = `${PLUGIN}/hooks`;
+  const baseMandate = "session-start-context.md";
+  const baseMandatePath = `${hookDir}/${baseMandate}`;
   const baseLines = read(baseMandatePath).split("\n");
   const sharedCriteria = baseLines.slice(...routingCriteriaRange(baseLines, baseMandatePath));
-  for (const entry of hookMandateCopies) {
-    const rel = `${PLUGIN}/hooks/${entry}`;
+  const mandateCopies = new Set(requiredHookMandateCopies);
+  for (const entry of readdirSync(join(root, hookDir)).sort()) {
+    if (entry === baseMandate || mandateCopies.has(entry) || !entry.endsWith(".md")) continue;
+    if (read(`${hookDir}/${entry}`).split("\n").some(isRoutingCriteriaIntro)) mandateCopies.add(entry);
+  }
+  for (const entry of mandateCopies) {
+    const rel = `${hookDir}/${entry}`;
     stamp(rel, (text) => {
       const lines = text.split("\n");
       const [start, end] = routingCriteriaRange(lines, rel);

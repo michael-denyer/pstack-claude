@@ -97,6 +97,18 @@ describe("checkRuntimes", () => {
     expect(Object.hasOwn(variantTools(codex, "unlisted-model"), "close_agent")).toBe(true);
   });
 
+  test("Codex code mode needs its documented alternative stop tool", () => {
+    const interrupt = codex.tools.interrupt_agent;
+    const recorded = {
+      ...codex,
+      tools: { ...codex.tools, interrupt_agent: { ...interrupt, variants: interrupt.variants.filter((variant) => variant !== "gpt-6.2-sol") } },
+    };
+    const snapshots = schemas.snapshots.map((entry) => entry.id === "codex" ? recorded : entry);
+    expect(checkRuntimes({ ...schemas, snapshots }).faults).toEqual([
+      expect.stringContaining('Codex variant "gpt-6.2-sol" does not expose `interrupt_agent`'),
+    ]);
+  });
+
   test("variantTools keeps each mode's own parameters and enum values", () => {
     const send = (value) => ({
       name: "send",
@@ -126,16 +138,20 @@ describe("checkRuntimes", () => {
     const changed = (path) => path.endsWith("grok.md")
       ? read(path).replace(`| ${row} | \`todo_write\` |`, `| ${row} | ${cell} |`)
       : read(path);
-    const recorded = {
-      ...grok,
-      tools: { ...grok.tools, todo_write: { params: ["mode"], enums: { mode: ["short", "long"] } } },
-      variantSchemas: { default: { todo_write: { params: ["mode"], enums: { mode: ["short"] } } } },
-    };
+    const todo = (mode) => ({ name: "todo_write", schema: { properties: { mode } } });
+    const { tools, variantSchemas } = snapshot("Grok Build", grok.version, {
+      default: [todo({ enum: ["short"] })],
+      "active-agent-messages": [todo({ type: "string" })],
+    });
+    const recorded = { ...grok, tools: { ...grok.tools, ...tools }, variantSchemas };
     const snapshots = withClaim.snapshots.map((entry) => entry.id === "grok" ? recorded : entry);
     expect(checkRuntimes({ ...withClaim, snapshots }, changed).faults).toEqual([
       expect.stringContaining('`mode: long` is not in `todo_write` for variant "default"'),
     ]);
-    const { variantSchemas, ...legacy } = recorded;
+    withClaim.declared.variantClaims.at(-1).variant = "active-agent-messages";
+    expect(checkRuntimes({ ...withClaim, snapshots }, changed).faults).toEqual([]);
+    const legacy = { ...recorded };
+    delete legacy.variantSchemas;
     expect(checkRuntimes({ ...withClaim, snapshots: snapshots.map((entry) => entry.id === "grok" ? legacy : entry) }, changed).faults)
       .toEqual([expect.stringContaining("re-probe tools/runtime-schemas/grok.json for variant-specific parameters")]);
   });

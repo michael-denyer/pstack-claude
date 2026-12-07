@@ -202,10 +202,7 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
       faults.push(`${DECLARED}: variantClaim for ${row.name} names unknown variant "${claim.variant}"`);
       continue;
     }
-    const present = variantTools(snapshot, claim.variant);
-    if (!Object.hasOwn(present, claim.tool)) {
-      faults.push(`${DECLARED}: ${row.name} variant "${claim.variant}" does not expose \`${claim.tool}\` (${snapshot.file})`);
-    }
+    const required = [[claim.variant, claim.tool]];
     for (const absent of claim.absentIn ?? []) {
       if (!snapshot.variants?.includes(absent)) {
         faults.push(`${DECLARED}: variantClaim for ${row.name} names unknown absentIn variant "${absent}"`);
@@ -214,8 +211,18 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
       if (Object.hasOwn(variantTools(snapshot, absent), claim.tool)) {
         faults.push(`${DECLARED}: ${row.name} variant "${absent}" unexpectedly exposes \`${claim.tool}\` (${snapshot.file})`);
       }
+      if (claim.fallbackTool) required.push([absent, claim.fallbackTool]);
     }
-    for (const fault of variantCellFaults(snapshot, claim, present, read(row.tools))) faults.push(`${row.tools}: ${fault}`);
+    const markdown = read(row.tools);
+    const cellFaults = new Set();
+    for (const [variant, tool] of required) {
+      const present = variantTools(snapshot, variant);
+      if (!Object.hasOwn(present, tool)) {
+        faults.push(`${DECLARED}: ${row.name} variant "${variant}" does not expose \`${tool}\` (${snapshot.file})`);
+      }
+      for (const fault of variantCellFaults(snapshot, { ...claim, tool, variant }, present, markdown)) cellFaults.add(fault);
+    }
+    for (const fault of cellFaults) faults.push(`${row.tools}: ${fault}`);
   }
   for (const runtime of RUNTIMES) {
     const snapshot = snapshotById.get(runtime.id);

@@ -269,19 +269,8 @@ export function snapshot(runtime, version, byVariant, id) {
     params: [...params].sort(),
     ...(Object.keys(enums).length ? { enums: sorted(Object.entries(enums)) } : {}),
   });
-  const union = new Map();
-  for (const [name, spec] of tools) {
-    // A parameter with no enum in a mode allows values outside the enums
-    // recorded in other modes. Keep each mode's own constraint below.
-    for (const mode of byMode.values()) {
-      const schema = mode.get(name);
-      if (!schema) continue;
-      for (const path of Object.keys(spec.enums)) {
-        if (schema.params.has(path) && !Object.hasOwn(schema.enums, path)) delete spec.enums[path];
-      }
-    }
-    union.set(name, serialize(spec));
-  }
+  const union = new Map([...tools].map(([name, spec]) => [name, serialize(spec)]));
+  const modes = [...byMode.values()];
   const variantSchemas = [];
   for (const [label, mode] of byMode) {
     const entries = [...mode].map(([name, spec]) => [name, serialize(spec)]);
@@ -294,10 +283,20 @@ export function snapshot(runtime, version, byVariant, id) {
     version,
     probed: new Date().toISOString().slice(0, 10),
     variants: labels,
-    tools: sorted([...tools].map(([name, { variants }]) => [
-      name,
-      { ...union.get(name), ...(variants.size < labels.length ? { variants: labels.filter((label) => variants.has(label)) } : {}) },
-    ])),
+    tools: sorted([...tools].map(([name, { variants }]) => {
+      const spec = union.get(name);
+      // Keep named enum values for prose references, and record where any
+      // mode with the parameter also accepts values outside that list.
+      const unrestrictedParams = Object.keys(spec.enums ?? {}).filter((path) => modes.some((mode) => {
+        const schema = mode.get(name);
+        return schema?.params.has(path) && !Object.hasOwn(schema.enums, path);
+      }));
+      return [name, {
+        ...spec,
+        ...(variants.size < labels.length ? { variants: labels.filter((label) => variants.has(label)) } : {}),
+        ...(unrestrictedParams.length ? { unrestrictedParams } : {}),
+      }];
+    })),
     variantSchemas: Object.fromEntries(variantSchemas),
   };
 }

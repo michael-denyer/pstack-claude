@@ -82,7 +82,7 @@ export function cellRefs(cell, tools) {
       const [, name, value] = assignment;
       const path = schema.params.find((p) => leaf(p) === name);
       const allowed = path && schema.enums?.[path];
-      const ok = Boolean(path) && (!allowed || allowed.includes(value.replace(/^"(.*)"$/, "$1")));
+      const ok = Boolean(path) && (!allowed || schema.unrestrictedParams?.includes(path) || allowed.includes(value.replace(/^"(.*)"$/, "$1")));
       refs.push({ tool, token: span, ok });
     } else if (name) {
       const isParam = schema.params.some((p) => leaf(p) === name);
@@ -126,7 +126,7 @@ export function variantTools(snapshot, variant) {
     throw new Error(`${snapshot.file ?? snapshot.id ?? snapshot.runtime}: unknown variant "${variant}"`);
   }
   return Object.fromEntries(
-    Object.entries(snapshot.tools).flatMap(([name, { variants, ...union }]) =>
+    Object.entries(snapshot.tools).flatMap(([name, { variants, unrestrictedParams, ...union }]) =>
       !variants || variants.includes(variant) ? [[name, snapshot.variantSchemas?.[variant]?.[name] ?? union]] : []),
   );
 }

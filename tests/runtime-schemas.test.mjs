@@ -135,9 +135,10 @@ describe("checkRuntimes", () => {
       declared.variantClaims.push({ runtime: "grok", variant: "default", tool: "todo_write", row, cell });
       return declared;
     });
-    const changed = (path) => path.endsWith("grok.md")
-      ? read(path).replace(`| ${row} | \`todo_write\` |`, `| ${row} | ${cell} |`)
+    const withCell = (text) => (path) => path.endsWith("grok.md")
+      ? read(path).replace(`| ${row} | \`todo_write\` |`, `| ${row} | ${text} |`)
       : read(path);
+    const changed = withCell(cell);
     const todo = (mode) => ({ name: "todo_write", schema: { properties: { mode } } });
     const { tools, variantSchemas } = snapshot("Grok Build", grok.version, {
       default: [todo({ enum: ["short"] })],
@@ -154,6 +155,9 @@ describe("checkRuntimes", () => {
     delete legacy.variantSchemas;
     expect(checkRuntimes({ ...withClaim, snapshots: snapshots.map((entry) => entry.id === "grok" ? legacy : entry) }, changed).faults)
       .toEqual([expect.stringContaining("re-probe tools/runtime-schemas/grok.json for variant-specific parameters")]);
+    const enumCell = "`todo_write` with `mode` set to `short`";
+    Object.assign(withClaim.declared.variantClaims.at(-1), { variant: "default", cell: enumCell });
+    expect(checkRuntimes({ ...withClaim, snapshots }, withCell(enumCell)).faults).toEqual([]);
   });
   test("a variantClaim fails when the tool is absent from the claimed variant or present in an absentIn variant", () => {
     const bad = { runtime: "grok", variant: "default", tool: "send_subagent_message", why: "seeded" };

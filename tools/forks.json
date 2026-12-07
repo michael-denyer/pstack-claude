@@ -306,6 +306,12 @@
       "since": "0.9.128",
       "upstream": "not-proposed"
     },
+    "plugins/pstack/skills/statechart/scripts/lean/run.ts": {
+      "kind": "policy",
+      "why": "Checks Lake's bundled Lean version, limits toolchain children to the named environment used by the port, and matches qualified replay targets by their full suffix.",
+      "since": "0.9.179",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/statechart/scripts/run.ts": {
       "kind": "policy",
       "why": "Gives mise and java a named environment through childEnv, not the whole environment, because the plugin directory's scanner reads a whole environment given to a child beside a download URL as a credential forward (MCP_FORWARDS_CREDENTIAL_ENV).",

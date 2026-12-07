@@ -363,6 +363,11 @@
       "rationale": "upstream's family test reads Cursor slug prefixes; Claude Code names models by alias, so a family is the model name"
     },
     {
+      "pattern": "`.cursor/rules/**`",
+      "replacement": "`.claude/rules/**`",
+      "rationale": "Claude Code reads project-scoped rules from .claude/rules/"
+    },
+    {
       "pattern": "~/.cursor/skills/",
       "replacement": "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/",
       "rationale": "Claude Code reads user skills from its config directory; must precede the .cursor/skills/ rule, whose pattern it contains"

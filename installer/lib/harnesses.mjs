@@ -1,4 +1,4 @@
-import { isAbsolute, join, sep } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 
 const REPO = "michael-denyer/pstack-claude";
 const SKILLS_LABEL =
@@ -176,6 +176,19 @@ export const HARNESSES = [
         run("agy", "plugin", "install", agyDir),
       ];
     },
+  },
+  {
+    id: "freehand",
+    name: "Freehand",
+    bin: "freehand",
+    needsBundle: true,
+    steps: ({ home, env, pluginDir }) => [
+      {
+        kind: "link-skills",
+        from: join(pluginDir, "skills"),
+        to: resolve(env.FREEHAND_HOME || join(home, ".freehand"), "skills"),
+      },
+    ],
   },
   {
     id: "skills",

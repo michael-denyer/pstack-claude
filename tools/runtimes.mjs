@@ -13,6 +13,7 @@ import { CLAUDE_CODE } from "./harnesses/claude.mjs";
 import codex, { codexModelNamesSection, validateCodexMarketplace } from "./harnesses/codex.mjs";
 import copilot, { copilotModelNamesSection, validateCopilotManifest } from "./harnesses/copilot.mjs";
 import dsh, { dshModelNamesSection } from "./harnesses/dsh.mjs";
+import freehand from "./harnesses/freehand.mjs";
 import grok, { grokModelNamesSection, validateGrokPlugin } from "./harnesses/grok.mjs";
 import kimi, { kimiModelNamesSection, validateKimiManifest } from "./harnesses/kimi.mjs";
 import minimax, { MINIMAX_MANIFESTS, minimaxModelNamesSection, validateMiniMaxPackage } from "./harnesses/minimax.mjs";
@@ -76,7 +77,7 @@ export {
   windowsSessionStart,
 };
 
-export const RUNTIMES = [codex, pi, copilot, muse, minimax, agy, omp, kimi, grok, dsh, opencode, vibe].map((runtime) => ({
+export const RUNTIMES = [codex, pi, copilot, muse, minimax, agy, omp, kimi, grok, dsh, opencode, vibe, freehand].map((runtime) => ({
   ...runtime,
   ...runtime.configureInstall?.(harnessById(runtime.install), runtime.install),
   tools: `${SKILLS}/poteto-mode/references/${runtime.mapping}`,

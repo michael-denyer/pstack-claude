@@ -105,8 +105,8 @@ function installHarness(harness, ctx, detected) {
 
 // The only variables the installer reads; nothing else is looked at or passed on.
 function readEnv() {
-  const { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME } = process.env;
-  const env = { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME };
+  const { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME, FREEHAND_HOME } = process.env;
+  const env = { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME, FREEHAND_HOME };
   return Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined));
 }
 

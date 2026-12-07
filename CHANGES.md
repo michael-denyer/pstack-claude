@@ -2,6 +2,14 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.178 - Shared installer layouts, model sheets, and runtime checks
+
+Vibe and Antigravity now use the same `open-pstack` install recipe from npm and a local checkout. Vibe expands `VIBE_HOME=~/example` and reads the model sheet from valid POSIX paths that end in a newline. Antigravity installs without the top-level `agents/` directory. Tests exercise both installs from the packed npm tarball.
+
+Pi, OMP, and OpenCode share model-sheet decoding. The shell and PowerShell hooks treat a lone carriage return at the end of the file as part of the line, so `session hook: off` must still match exactly after line-ending normalization. Codex's mapping gives separate wake-up verdicts for desktop, web, and CLI or IDE sessions.
+
+Stable runtime IDs connect the per-harness adapters to installer profiles and tool-schema snapshots. The generator derives the routing summary, setup guidance, bug-report runtime choices, and shared mandate criteria. The schema checker validates Codex's alternate stop tool, Grok's mode-dependent messaging, and the arguments and enum values recorded for each mode. [#687](https://github.com/michael-denyer/pstack-claude/pull/687) · [#689](https://github.com/michael-denyer/pstack-claude/pull/689)
+
 ## 0.9.177 - Wake-up checks before unattended work, Pi agents in Rex tabs, and watch-pr and hook fixes
 
 With `session hook: off` in the Antigravity sheet, or `PSTACK_SESSION_HOOK=off` in its environment, the `SessionStart` hook now leaves out only the poteto-mode mandate and still injects the sheet's checked role lines and the names of any roles whose line it ignored. Before, it printed `{}`, and the saved tiers were lost with the mandate: [`agy-tools.md`](plugins/pstack/skills/poteto-mode/references/agy-tools.md) tells the agent not to read the sheet, which sits behind Antigravity's system protection boundary, so on a plugin install the hook is its only reader. The sheet's own header already said that `off` stops the hook from injecting the mandate, and on Claude Code and Codex the role lines reach the session through the include line or `AGENTS.md` with the hook off. When the sheet has no line to inject, the hook still prints `{}`, which Antigravity parses as JSON. [#640](https://github.com/michael-denyer/pstack-claude/issues/640)

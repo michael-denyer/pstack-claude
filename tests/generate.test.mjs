@@ -526,8 +526,8 @@ describe("lead lines", () => {
     for (const text of ["# X\n\nA.\n", "# X\n\nA."]) expect(stampLeadLine(text, "A.")).toBe(text);
   });
 
-  test("Codex, Copilot, Muse, Antigravity, and Vibe stamp noted skill preambles; the other runtimes, including DSH, stamp none", () => {
-    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe"]);
+  test("Codex, Copilot, Muse, Antigravity, Vibe, and Freehand stamp noted skill preambles; the other runtimes, including DSH, stamp none", () => {
+    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe", "Freehand"]);
     expect(codex.preamble).toBe(
       "On Codex, read the [platform mapping](../poteto-mode/references/codex-tools.md), including its per-skill notes, before following this skill.",
     );
@@ -543,6 +543,14 @@ describe("lead lines", () => {
     expect(RUNTIMES.find((r) => r.name === "Vibe").preamble).toBe(
       "On Vibe, read the [platform mapping](../poteto-mode/references/vibe-tools.md), including its per-skill notes, before following this skill.",
     );
+    const freehand = RUNTIMES.find((r) => r.id === "freehand");
+    expect(freehand.preamble).toContain("find `poteto-mode` in the skill catalog");
+    for (const skill of [
+      "automate-me", "create-formal-verification-skill", "create-verification-skill", "maintain-formal-verification-skill",
+      "maintain-verification-skill", "recall", "reflect", "setup-pstack", "show-me-your-work",
+    ]) {
+      expect(leads.get(`plugins/pstack/skills/${skill}/SKILL.md`)).toContain(freehand.preamble);
+    }
     expect(RUNTIMES.find((r) => r.name === "Kimi Code CLI").preamble).toBeNull();
     expect(pi.preamble).toBeNull();
     expect(RUNTIMES.find((r) => r.name === "MiniMax Code").preamble).toBeNull();

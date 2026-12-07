@@ -19,10 +19,15 @@ The role lines are the same everywhere. What differs is the sheet path, how the 
 | OpenCode 2 | `${XDG_CONFIG_HOME:-~/.config}/opencode/pstack-models.md` | add the path to the `instructions` array in `opencode.jsonc`; the plugin reads the hook setting directly | the `models` command in the session; see [opencode-tools.md](../../poteto-mode/references/opencode-tools.md#model-names) | native skill activation and routing tested on 2.2.5 with a loopback provider |
 | Vibe | `${VIBE_HOME:-~/.vibe}/pstack-models.md` | the routing hook reads its `session hook` line; the agent reads its role lines | the `[[models]]` aliases in `config.toml`, see [vibe-tools.md](../../poteto-mode/references/vibe-tools.md#model-names) | native plugin load, routing hook, and subagent registration checked on Vibe 3.2.0 |
 | DeepSeek Harness | no role sheet | use the native delegation defaults | `list_subagent_models` when exposed, see [dsh-tools.md](../../poteto-mode/references/dsh-tools.md#model-names) | skills-only; no SessionStart hook or native pstack extension |
+| Freehand | no role sheet | model and effort apply to the session | `freehand models`, see [freehand-tools.md](../../poteto-mode/references/freehand-tools.md#model-names) | skills-only; discovery and headless invocation verified on 0.1.3 with a loopback provider |
 | Gemini CLI | `~/.gemini/pstack-models.md` | `@~/.gemini/pstack-models.md` in `~/.gemini/GEMINI.md` | the `model` slash command in the session | from published docs, no live session |
 | Prime Agent | no documented sheet path; Prime's configuration chooses models | | | no live session |
 
 Every runtime uses its row above in place of the Claude Code paths and step 7's include line. A section below exists only for a step change the table cannot express.
+
+## Freehand
+
+Skip steps 1 through 8. To confirm installation, run `freehand skills` and look for `poteto-mode`. Use Freehand's session model and effort settings. The verification skill offers in steps 9 and 10 still apply.
 
 ## Codex
 

@@ -55,6 +55,13 @@ const noPluginDev = (mapping, runtime) => `${mapping} does not say whether ${run
 // names, checked beside the term's row text, and `unmapped` terms its mapping
 // has no row for, each with the reason. A row with no entry answers every term.
 export const DECLARED = {
+  Freehand: {
+    unmapped: {
+      ".claude/skills": "freehand-tools.md gives Freehand's own project and user skill directories",
+      "~/.claude/orchestrate": noStore("Freehand"),
+      mcp__: MCP_DESKTOP_ONLY,
+    },
+  },
   Codex: {
     words: { "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "`claude-project-dir.mjs`" },
     unmapped: { mcp__: MCP_DESKTOP_ONLY },
@@ -220,6 +227,9 @@ describe("declared mapping coverage", () => {
       "Vibe: .claude/skills",
       "Vibe: ~/.claude/orchestrate",
       "Vibe: mcp__",
+      "Freehand: .claude/skills",
+      "Freehand: ~/.claude/orchestrate",
+      "Freehand: mcp__",
     ]);
   });
 });

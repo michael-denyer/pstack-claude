@@ -1,0 +1,1 @@
+Freehand can use pstack's skills. Run `open-pstack --only freehand` to link them into Freehand's user skill directory and invoke `/poteto-mode` in a fresh session. The [Freehand mapping](../plugins/pstack/skills/poteto-mode/references/freehand-tools.md) covers its shell-based tools and session model settings.

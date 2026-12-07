@@ -5,7 +5,7 @@
 // and enum values, both across the probe and per variant when they differ. tools/runtime-schemas.mjs
 // checks the mapping files against these snapshots.
 //
-//   node tools/runtime-schema-probe.mjs <grok|codex|agy> <binary> > tools/runtime-schemas/<grok|codex|agy>.json
+//   node tools/runtime-schema-probe.mjs <grok|codex|agy|freehand> <binary> > tools/runtime-schemas/<id>.json
 //
 // The stub answers each request with "DONE", so no model call is made and no
 // account is needed. It imports only node: built-ins, so it runs as-is inside
@@ -77,6 +77,19 @@ const PROBES = {
       return {
         argv: [bin, "-p", PROMPT],
         env: { GEMINI_API_KEY: "dummy", GOOGLE_GEMINI_BASE_URL: `http://127.0.0.1:${port}` },
+      };
+    },
+  },
+  freehand: {
+    runtime: "Freehand",
+    variants: { default: {} },
+    setup({ bin, root, port }) {
+      return {
+        argv: [
+          bin, "-p", PROMPT, "--provider", "openai-chat", "--model", "probe",
+          "--api-base", `http://127.0.0.1:${port}/v1`, "--api-key-env", "PSTACK_PROBE_KEY",
+        ],
+        env: { FREEHAND_HOME: join(root, "freehand-home"), PSTACK_PROBE_KEY: "dummy" },
       };
     },
   },

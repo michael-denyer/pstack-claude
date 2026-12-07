@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, sep } from "node:path";
+import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { which } from "../installer/lib/detect.mjs";
@@ -67,7 +67,7 @@ const sections = readmeCommands();
 const ctx = { home: "/home/u", env: {}, platform: "linux", pluginDir: PLUGIN_DIR };
 
 describe("registry matches the README recipes", () => {
-  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe", "agy"].includes(h.id));
+  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe", "agy", "freehand"].includes(h.id));
   for (const harness of withBin) {
     test(`${harness.id} runs the README commands`, () => {
       // Claude Code's README uses the in-session /plugin form of the same commands.
@@ -146,6 +146,15 @@ describe("registry matches the README recipes", () => {
     expect(relative.to).toBe(join("/home/u", ".vibe", "plugins", "pstack"));
   });
 
+  test("Freehand links user skills and its README delegates to open-pstack", () => {
+    const freehand = HARNESSES.find((h) => h.id === "freehand");
+    expect(sections.Freehand).toContain("npx open-pstack --only freehand");
+    expect(sections.Freehand).toContain("node installer/bin/open-pstack.mjs --only freehand");
+    expect(freehand.steps(ctx)).toEqual([
+      { kind: "link-skills", from: join(PLUGIN_DIR, "skills"), to: resolve(ctx.home, ".freehand", "skills") },
+    ]);
+  });
+
   test("skills links each skill dir into ~/.agents/skills", () => {
     expect(readme).toContain("mkdir -p ~/.agents/skills");
     const skills = HARNESSES.find((h) => h.id === "skills");
@@ -211,7 +220,7 @@ function writeStubs(root, bin, log, exitCodes) {
       `process.exit(Number(code));\n`,
   );
   const node = nodePath();
-  for (const name of ["claude", "codex", "pi", "copilot", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy", "vibe"]) {
+  for (const name of ["claude", "codex", "pi", "copilot", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy", "vibe", "freehand"]) {
     const code = exitCodes[name] ?? 0;
     if (onWindows) {
       const forward = name === "muse" ? `"%~1" "%~2" "%~3"` : "%*";
@@ -248,7 +257,7 @@ function sandbox(exitCodes = {}, extraEnv = {}) {
   };
   const argvs = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   const calls = () => argvs().map((argv) => argv.join(" "));
-  return { root, home, xdg, minimax, open, argvs, calls, staged: join(xdg, "open-pstack", "pstack") };
+  return { root, home, xdg, minimax, env, open, argvs, calls, staged: join(xdg, "open-pstack", "pstack") };
 }
 
 describe("open-pstack CLI", () => {
@@ -282,6 +291,9 @@ describe("open-pstack CLI", () => {
     expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", "plugin.json"))).toBe(true);
     expect(existsSync(join(s.home, ".vibe", "plugins", "pstack", "ai.mistral.vibe", "hooks.toml"))).toBe(true);
+    expect(realpathSync(join(s.home, ".freehand", "skills", "poteto-mode"))).toBe(
+      realpathSync(join(s.staged, "skills", "poteto-mode")),
+    );
     expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
     expect(existsSync(join(`${s.staged}-agy`, ".antigravity-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);
@@ -299,6 +311,28 @@ describe("open-pstack CLI", () => {
       ["muse", "plugins", "install", s.staged],
       ["muse", "plugins", "approve", "pstack"],
     ]);
+  });
+
+  run("--only freehand honors FREEHAND_HOME and keeps an existing skill on reinstall", () => {
+    const s = sandbox();
+    const freehandHome = join(s.root, "custom freehand");
+    const skills = join(freehandHome, "skills");
+    const personal = join(skills, "bro", "SKILL.md");
+    mkdirSync(dirname(personal), { recursive: true });
+    writeFileSync(personal, "personal skill");
+    const install = () => spawnSync(nodePath(), [cli, "--only", "freehand"], {
+      cwd: s.root,
+      env: { ...s.env, FREEHAND_HOME: "custom freehand" },
+      encoding: "utf8",
+    });
+    expect(install().status).toBe(0);
+    const second = install();
+    expect(second.status).toBe(0);
+    expect(second.stdout).toMatch(/freehand\s+skipped/);
+    expect(readFileSync(personal, "utf8")).toBe("personal skill");
+    expect(realpathSync(join(skills, "poteto-mode"))).toBe(realpathSync(join(s.staged, "skills", "poteto-mode")));
+    expect(existsSync(join(s.home, ".freehand"))).toBe(false);
+    expect(s.calls()).toEqual([]);
   });
 
   run("--only skills links every skill into ~/.agents/skills", () => {

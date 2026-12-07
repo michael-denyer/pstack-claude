@@ -1,0 +1,19 @@
+{
+  "id": "freehand",
+  "runtime": "Freehand",
+  "version": "0.1.3",
+  "probed": "2026-12-07",
+  "variants": [
+    "default"
+  ],
+  "tools": {
+    "bash": {
+      "params": [
+        "command",
+        "description",
+        "timeout_s"
+      ]
+    }
+  },
+  "variantSchemas": {}
+}

@@ -4,6 +4,7 @@
 
 import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { HARNESSES, harnessById } from "../installer/lib/harnesses.mjs";
 import { code, codeList, PLUGIN, SKILLS } from "./plugin.mjs";
 
 // Every runtime other than Claude Code that reads the skills through a mapping
@@ -68,6 +69,8 @@ const WINDOWS_OFF_CASES = "tests/session-hook-windows.test.mjs";
 // no mapping file, Model names section, or packaging validator. Its hooks file
 // and sheet reader carry the same obligations, declared here.
 export const CLAUDE_CODE = {
+  id: "claude",
+  install: "claude",
   name: "Claude Code",
   windowsHook: {
     form: "unknown",
@@ -94,6 +97,8 @@ export const CLAUDE_CODE = {
 
 export const RUNTIMES = [
   {
+    id: "codex",
+    install: "codex",
     name: "Codex",
     key: "codex",
     mapping: "codex-tools.md",
@@ -121,6 +126,8 @@ export const RUNTIMES = [
     hooks: (manifest) => [manifest.hooks],
   },
   {
+    id: "pi",
+    install: "pi",
     name: "Pi",
     key: "pi",
     mapping: "pi-tools.md",
@@ -139,6 +146,8 @@ export const RUNTIMES = [
     hookSources: (manifest) => manifest.pi.extensions.map(fromRepoRoot),
   },
   {
+    id: "copilot",
+    install: "copilot",
     name: "GitHub Copilot",
     mapping: "copilot-tools.md",
     modelNames: copilotModelNamesSection,
@@ -177,6 +186,8 @@ export const RUNTIMES = [
     pluginRootVar: "COPILOT_PLUGIN_ROOT",
   },
   {
+    id: "muse",
+    install: "muse",
     name: "Muse",
     key: "muse",
     mapping: "muse-tools.md",
@@ -209,6 +220,8 @@ export const RUNTIMES = [
     stampManifest: stampMuseManifest,
   },
   {
+    id: "minimax",
+    install: "minimax",
     name: "MiniMax Code",
     mapping: "minimax-tools.md",
     modelNames: minimaxModelNamesSection,
@@ -229,6 +242,8 @@ export const RUNTIMES = [
     hookSources: () => ["hooks/hooks.json"],
   },
   {
+    id: "agy",
+    install: "agy",
     name: "Antigravity",
     mapping: "agy-tools.md",
     modelNames: agyModelNamesSection,
@@ -262,6 +277,8 @@ export const RUNTIMES = [
     hookSources: () => ["hooks.json"],
   },
   {
+    id: "omp",
+    install: "omp",
     name: "OMP",
     mapping: "omp-tools.md",
     modelNames: ompModelNamesSection,
@@ -276,6 +293,8 @@ export const RUNTIMES = [
     hookSources: (manifest) => manifest.omp.extensions,
   },
   {
+    id: "kimi",
+    install: "kimi",
     name: "Kimi Code CLI",
     mapping: "kimi-tools.md",
     modelNames: kimiModelNamesSection,
@@ -300,6 +319,8 @@ export const RUNTIMES = [
     hookSources: () => [],
   },
   {
+    id: "grok",
+    install: "grok",
     name: "Grok Build",
     mapping: "grok.md",
     modelNames: grokModelNamesSection,
@@ -316,6 +337,8 @@ export const RUNTIMES = [
     hookSources: () => [],
   },
   {
+    id: "dsh",
+    install: "skills",
     name: "DeepSeek Harness",
     mapping: "dsh-tools.md",
     modelNames: dshModelNamesSection,
@@ -336,6 +359,8 @@ export const RUNTIMES = [
     hookSources: () => [],
   },
   {
+    id: "opencode",
+    install: "opencode",
     name: "OpenCode 2",
     mapping: "opencode-tools.md",
     modelNames: openCodeModelNamesSection,
@@ -365,6 +390,8 @@ export const RUNTIMES = [
     hookSources: (manifest) => [fromRepoRoot(manifest.exports["./server"])],
   },
   {
+    id: "vibe",
+    install: "vibe",
     name: "Vibe",
     mapping: "vibe-tools.md",
     modelNames: vibeModelNamesSection,
@@ -784,24 +811,38 @@ export function openCodeModelNamesSection(models) {
 }
 
 // Vibe's native plugin format needs its manifest at the plugin root, so the
-// installer copies this build's manifest and ai.mistral.vibe directory there.
+// installer copies this build's manifest and ai.mistral.vibe directory there
+// using the overlay declared on the `vibe` profile in installer/lib/harnesses.mjs.
 // The build carries the routing hook and one subagent document per Claude agent.
 export function validateVibeBuild({ manifest, read, pathExists, readdir }) {
-  const at = `${PLUGIN}/vibe/plugin.json`;
+  const layout = harnessById("vibe")?.layout;
+  const overlays = layout?.add ?? [];
+  const manifestOverlay = overlays.find((entry) => entry.to === "plugin.json");
+  const extensionOverlay = overlays.find((entry) => entry.to === "ai.mistral.vibe");
+  if (!manifestOverlay || !extensionOverlay) {
+    throw new Error("installer/lib/harnesses.mjs: vibe layout must overlay plugin.json and ai.mistral.vibe");
+  }
+  for (const { from } of overlays) {
+    if (!pathExists(`${PLUGIN}/${from}`)) {
+      throw new Error(`installer/lib/harnesses.mjs: vibe overlay source ${PLUGIN}/${from} is missing`);
+    }
+  }
+  const at = `${PLUGIN}/${manifestOverlay.from}`;
   if (manifest.name !== "pstack") throw new Error(`${at}: expected pstack name`);
   if (manifest.extensions?.["ai.mistral.vibe"]?.schemaVersion !== 1) {
     throw new Error(`${at}: extensions["ai.mistral.vibe"].schemaVersion must be 1`);
   }
-  const hooks = `${PLUGIN}/vibe/ai.mistral.vibe/hooks.toml`;
+  const extDir = `${PLUGIN}/${extensionOverlay.from}`;
+  const hooks = `${extDir}/hooks.toml`;
   if (!pathExists(hooks)) throw new Error(`${at}: ${hooks} is missing`);
   const text = read(hooks);
   if (!text.includes('type = "session_start"')) throw new Error(`${hooks}: expected a session_start hook`);
   if (!text.includes("session-start.sh")) throw new Error(`${hooks}: the hook must run hooks/session-start.sh`);
-  const agents = readdir(`${PLUGIN}/vibe/ai.mistral.vibe/agents`).filter((file) => file.endsWith(".toml"));
+  const agents = readdir(`${extDir}/agents`).filter((file) => file.endsWith(".toml"));
   const claude = readdir(`${PLUGIN}/agents`).filter((file) => file.endsWith(".md"));
   if (agents.length !== claude.length) {
     throw new Error(
-      `${PLUGIN}/vibe/ai.mistral.vibe/agents: ${agents.length} subagent documents for ${claude.length} Claude agents`,
+      `${extDir}/agents: ${agents.length} subagent documents for ${claude.length} Claude agents`,
     );
   }
 }
@@ -836,6 +877,10 @@ export const AGY_HOOKS = {
 };
 
 export function validateAgyManifest(manifest, { claude, read, statOf, checkExecutable = true }) {
+  const exclude = harnessById("agy")?.layout?.exclude ?? [];
+  if (!exclude.includes("agents")) {
+    throw new Error('installer/lib/harnesses.mjs: agy layout must exclude top-level "agents"');
+  }
   const at = `${PLUGIN}/.antigravity-plugin/plugin.json`;
   if (manifest.name !== claude.name) throw new Error(`${at}: name "${manifest.name}" != Claude Code manifest name "${claude.name}"`);
   if (manifest.logo && !statOf(manifest.logo)?.isFile()) throw new Error(`${at}: ${manifest.logo} is not a file in the plugin`);
@@ -846,6 +891,12 @@ export function validateAgyManifest(manifest, { claude, read, statOf, checkExecu
   const script = statOf(agyScript);
   if (!script?.isFile()) throw new Error(`${hooksFile}: ${agyScript} is not a file in the plugin`);
   if (checkExecutable && !(script.mode & 0o111)) throw new Error(`${hooksFile}: ${agyScript} is not executable`);
+  for (const rel of [manifest.logo, "hooks.json", agyScript].filter(Boolean)) {
+    const top = rel.split("/")[0];
+    if (exclude.includes(top)) {
+      throw new Error(`${at}: required path "${rel}" sits under excluded top-level entry "${top}"`);
+    }
+  }
 }
 
 export function agyModelNamesSection(models) {
@@ -1109,6 +1160,13 @@ export function obligationFaults(subject, { read, exists }) {
   const faults = [];
   const fail = (field, message) => faults.push(`${subject.name}: ${field} ${message}`);
 
+  if (typeof subject.id !== "string" || !/^[a-z0-9-]+$/.test(subject.id)) {
+    fail("id", "must be a lowercase slug (letters, digits, hyphens)");
+  }
+  if (typeof subject.install !== "string" || !harnessById(subject.install)) {
+    fail("install", `must name a profile id in installer/lib/harnesses.mjs (got "${subject.install}")`);
+  }
+
   const hook = subject.windowsHook;
   if (!hook || !Object.hasOwn(WINDOWS_HOOK_FORMS, hook.form ?? "")) {
     fail("windowsHook", `must declare a form, one of ${Object.keys(WINDOWS_HOOK_FORMS).join(", ")}`);
@@ -1246,6 +1304,28 @@ export function obligationFaults(subject, { read, exists }) {
 }
 
 export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];
+
+export const runtimeById = (id) => OBLIGED.find((subject) => subject.id === id);
+
+// Registry-wide invariants across OBLIGED and installer/lib/harnesses.mjs:
+// every runtime has a unique stable id, and every installer profile is linked
+// by at least one runtime row so neither registry drifts silently.
+export function registryFaults(subjects = OBLIGED, profiles = HARNESSES) {
+  const faults = [];
+  const seen = new Set();
+  const linked = new Set();
+  for (const subject of subjects) {
+    if (seen.has(subject.id)) faults.push(`duplicate runtime id "${subject.id}"`);
+    seen.add(subject.id);
+    if (typeof subject.install === "string") linked.add(subject.install);
+  }
+  for (const profile of profiles) {
+    if (!linked.has(profile.id)) {
+      faults.push(`installer profile "${profile.id}" is not linked by any runtime row in tools/runtimes.mjs`);
+    }
+  }
+  return faults;
+}
 
 // Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>",
 // or "<runtime>: wakeUp: <when>: <why>" for a kind of session.

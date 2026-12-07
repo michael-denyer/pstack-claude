@@ -55,8 +55,9 @@ import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
+import { harnessById } from "../installer/lib/harnesses.mjs";
 import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
-import { declaredUnknowns, OBLIGED, obligationFaults, PLATFORM_ADAPTATION_OPEN, platformAdaptation, RUNTIMES, roleSkills } from "./runtimes.mjs";
+import { declaredUnknowns, OBLIGED, obligationFaults, PLATFORM_ADAPTATION_OPEN, platformAdaptation, registryFaults, RUNTIMES, roleSkills } from "./runtimes.mjs";
 import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree, walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -82,12 +83,14 @@ export const PORTABLE_ASSETS = [
   { source: "NOTICE-skills.md", target: "poteto-mode/references/licenses/NOTICE.md" },
 ];
 
+const VIBE_EXT_DIR = `${PLUGIN}/${harnessById("vibe").layout.add.find((entry) => entry.to === "ai.mistral.vibe").from}`;
+
 // The generator removes every entry of these directories that no planned path
 // runs through, so no hand-written file may live in one.
 export const OWNED_DIRS = [
   `${SKILLS}/poteto-mode/references/agents`,
   `${SKILLS}/poteto-mode/references/licenses`,
-  `${PLUGIN}/vibe/ai.mistral.vibe/agents`,
+  `${VIBE_EXT_DIR}/agents`,
 ];
 
 // Codex's per-skill metadata, planned for every principle leaf.
@@ -981,7 +984,7 @@ export function plan(root, models) {
   }
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
   for (const agent of claudeAgents(root)) {
-    put(`${PLUGIN}/vibe/ai.mistral.vibe/agents/${agent.name}.toml`, vibeAgentToml(agent));
+    put(`${VIBE_EXT_DIR}/agents/${agent.name}.toml`, vibeAgentToml(agent));
   }
   return { files, ownedDirs: OWNED_DIRS };
 }
@@ -1114,7 +1117,11 @@ export function problems(root, models) {
   for (const { file, root } of hooksFiles) {
     attempt(() => validateHooks(readFileSync(join(pluginRoot, file), "utf8"), { statOf, file, root, checkExecutable }));
   }
-  // Each runtime's Windows hook form, sheet readers, and reflect folder, as its row declares them.
+  // Each runtime's stable id, install profile, Windows hook form, sheet readers, reflect folder, sessionHookOff, and wakeUp.
+  attempt(() => {
+    const faults = registryFaults();
+    if (faults.length) throw new Error(`tools/runtimes.mjs:\n  ${faults.join("\n  ")}`);
+  });
   for (const subject of OBLIGED) {
     attempt(() => {
       const faults = obligationFaults(subject, { read, exists: pathExists });

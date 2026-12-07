@@ -67,7 +67,7 @@ const sections = readmeCommands();
 const ctx = { home: "/home/u", env: {}, platform: "linux", pluginDir: PLUGIN_DIR };
 
 describe("registry matches the README recipes", () => {
-  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe"].includes(h.id));
+  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe", "agy"].includes(h.id));
   for (const harness of withBin) {
     test(`${harness.id} runs the README commands`, () => {
       // Claude Code's README uses the in-session /plugin form of the same commands.
@@ -84,17 +84,16 @@ describe("registry matches the README recipes", () => {
     });
   }
 
-  test("agy stages a copy without agents before installing, matching the README", () => {
+  test("agy stages a copy without agents before installing, and README delegates to open-pstack", () => {
     const agy = HARNESSES.find((h) => h.id === "agy");
+    expect(agy.layout).toEqual({ exclude: ["agents"] });
     expect(agy.steps(ctx)).toEqual([
       { kind: "stage", from: PLUGIN_DIR, to: AGY_PLUGIN_DIR, exclude: ["agents"] },
       { kind: "run", argv: ["agy", "plugin", "install", AGY_PLUGIN_DIR] },
     ]);
     const agyLines = sections["Antigravity (agy)"];
-    const rmIdx = agyLines.indexOf('rm -rf "$stage/pstack/agents"');
-    const installIdx = agyLines.indexOf('agy plugin install "$stage/pstack"');
-    expect(rmIdx).toBeGreaterThan(-1);
-    expect(installIdx).toBeGreaterThan(rmIdx);
+    expect(agyLines).toContain("npx open-pstack --only agy");
+    expect(agyLines).toContain("node installer/bin/open-pstack.mjs --only agy");
   });
 
   test("kimi prints the README in-session commands", () => {
@@ -116,10 +115,17 @@ describe("registry matches the README recipes", () => {
     expect(moved.to).toBe(join("/data", "plugins", "pstack"));
   });
 
-  test("vibe stages the plugin and copies the native build to its root", () => {
+  test("vibe stages the plugin and overlays the native build, and README delegates to open-pstack", () => {
     const vibe = HARNESSES.find((h) => h.id === "vibe");
-    expect(readme).toContain('cp plugins/pstack/vibe/plugin.json "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/plugin.json"');
-    expect(readme).toContain('cp -R plugins/pstack/vibe/ai.mistral.vibe "${VIBE_HOME:-$HOME/.vibe}/plugins/pstack/ai.mistral.vibe"');
+    expect(vibe.layout).toEqual({
+      add: [
+        { from: "vibe/plugin.json", to: "plugin.json" },
+        { from: "vibe/ai.mistral.vibe", to: "ai.mistral.vibe" },
+      ],
+    });
+    const vibeLines = sections.Vibe;
+    expect(vibeLines).toContain("npx open-pstack --only vibe");
+    expect(vibeLines).toContain("node installer/bin/open-pstack.mjs --only vibe");
     const [step] = vibe.steps({ ...ctx, env: {} });
     expect(step).toEqual({
       kind: "stage",
@@ -567,15 +573,19 @@ describe("open-pstack CLI", () => {
   // npm pack runs prepack, which stages the plugin and the repository's notices
   // into installer/. A relative link in a shipped Markdown file must land on a
   // file the tarball carries, so NOTICE.md's links to other repository files
-  // point at the release's tag instead. The staged copies are removed after, or
-  // the CLI tests in later runs would load installer/plugin instead of the source.
-  test("every local Markdown link in the npm tarball resolves inside it", () => {
+  // point at the release's tag instead. The same test executes the packed CLI
+  // against throwaway homes for Vibe and Antigravity and checks the final
+  // installed artifacts directly. The staged copies are removed after, or the
+  // CLI tests in later runs would load installer/plugin instead of the source.
+  test("the npm tarball resolves every Markdown link and installs Vibe and Antigravity end to end", () => {
     const installer = join(repoRoot, "installer");
     const tarball = mkdtempSync(join(tmpdir(), "open-pstack-tarball-"));
+    const npmCache = mkdtempSync(join(tmpdir(), "open-pstack-npm-cache-"));
     try {
+      const packEnv = { ...process.env, npm_config_cache: npmCache };
       const pack = onWindows
-        ? spawnSync("npm pack --dry-run --json --ignore-scripts=false", { cwd: installer, encoding: "utf8", shell: true })
-        : spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts=false"], { cwd: installer, encoding: "utf8" });
+        ? spawnSync("npm pack --dry-run --json --ignore-scripts=false", { cwd: installer, env: packEnv, encoding: "utf8", shell: true })
+        : spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts=false"], { cwd: installer, env: packEnv, encoding: "utf8" });
       expect({ status: pack.status, err: pack.status === 0 ? "" : (pack.error?.message ?? pack.stderr) }).toEqual({ status: 0, err: "" });
       const [{ version, files }] = JSON.parse(pack.stdout);
       for (const { path } of files) {
@@ -605,8 +615,71 @@ describe("open-pstack CLI", () => {
       expect(skillsNotice).toContain("`tools/forks.json`");
       expect(readFileSync(join(repoRoot, "NOTICE.md"), "utf8").includes(pathNote)).toBe(false);
       expect(readFileSync(join(repoRoot, "NOTICE-skills.md"), "utf8").includes(pathNote)).toBe(false);
+
+      // Run the actual packed CLI into throwaway homes for Vibe (tilde VIBE_HOME,
+      // rerun convergence, relative fallback) and Antigravity (agents excluded).
+      const packedCli = join(tarball, "bin", "open-pstack.mjs");
+      const runPacked = (extraEnv, ...args) => {
+        const s = sandbox({}, extraEnv);
+        const r = spawnSync(nodePath(), [packedCli, ...args], {
+          env: userEnv(s.home, {
+            PATH: [join(s.root, "b in&"), dirname(nodePath())].join(delimiter),
+            XDG_DATA_HOME: s.xdg,
+            MINIMAX_DATA_DIR: s.minimax,
+            ...extraEnv,
+          }),
+          encoding: "utf8",
+          input: "",
+        });
+        return { s, code: r.status, out: r.stdout, err: r.stderr };
+      };
+
+      const expectedAgents = readdirSync(join(repoRoot, "plugins/pstack/agents"))
+        .filter((file) => file.endsWith(".md"))
+        .map((file) => file.replace(/\.md$/, ".toml"))
+        .sort();
+      const expectedVibeManifest = readFileSync(join(repoRoot, "plugins/pstack/vibe/plugin.json"), "utf8");
+
+      const vibeTilde = runPacked({ VIBE_HOME: "~/example" }, "--only", "vibe");
+      expect({ code: vibeTilde.code, err: vibeTilde.err }).toEqual({ code: 0, err: "" });
+      const vibeDest = join(vibeTilde.s.home, "example", "plugins", "pstack");
+      expect(readFileSync(join(vibeDest, "plugin.json"), "utf8")).toBe(expectedVibeManifest);
+      expect(existsSync(join(vibeDest, "ai.mistral.vibe", "hooks.toml"))).toBe(true);
+      expect(readdirSync(join(vibeDest, "ai.mistral.vibe", "agents")).sort()).toEqual(expectedAgents);
+      expect(existsSync(join(vibeDest, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
+      expect(existsSync(join(vibeDest, "hooks", "session-start.sh"))).toBe(true);
+      expect(existsSync(join(vibeDest, "hooks", "session-start.ps1"))).toBe(true);
+      // Rerun converges without nesting pstack/pstack.
+      const vibeRerun = spawnSync(nodePath(), [packedCli, "--only", "vibe"], {
+        env: userEnv(vibeTilde.s.home, {
+          PATH: [join(vibeTilde.s.root, "b in&"), dirname(nodePath())].join(delimiter),
+          XDG_DATA_HOME: vibeTilde.s.xdg,
+          VIBE_HOME: "~/example",
+        }),
+        encoding: "utf8",
+        input: "",
+      });
+      expect({ code: vibeRerun.status, err: vibeRerun.stderr }).toEqual({ code: 0, err: "" });
+      expect(existsSync(join(vibeDest, "pstack"))).toBe(false);
+      expect(readFileSync(join(vibeDest, "plugin.json"), "utf8")).toBe(expectedVibeManifest);
+
+      const vibeRelative = runPacked({ VIBE_HOME: "relative/vibe" }, "--only", "vibe");
+      expect({ code: vibeRelative.code, err: vibeRelative.err }).toEqual({ code: 0, err: "" });
+      expect(vibeRelative.out).toContain('warning: VIBE_HOME "relative/vibe" is not an absolute path');
+      expect(existsSync(join(vibeRelative.s.home, ".vibe", "plugins", "pstack", "plugin.json"))).toBe(true);
+      expect(existsSync(join(vibeRelative.s.home, "relative"))).toBe(false);
+
+      const agyPacked = runPacked({}, "--only", "agy");
+      expect({ code: agyPacked.code, err: agyPacked.err }).toEqual({ code: 0, err: "" });
+      const agyDest = `${agyPacked.s.staged}-agy`;
+      expect(agyPacked.s.argvs()).toEqual([["agy", "plugin", "install", agyDest]]);
+      expect(existsSync(join(agyDest, "agents"))).toBe(false);
+      expect(existsSync(join(agyDest, ".antigravity-plugin", "plugin.json"))).toBe(true);
+      expect(existsSync(join(agyDest, "hooks.json"))).toBe(true);
+      expect(existsSync(join(agyDest, "skills", "principle-laziness-protocol", "agents", "openai.yaml"))).toBe(true);
     } finally {
       rmSync(tarball, { recursive: true, force: true });
+      rmSync(npmCache, { recursive: true, force: true });
       for (const staged of ["plugin", "LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "NOTICE.md", "NOTICE-skills.md"])
         rmSync(join(installer, staged), { recursive: true, force: true });
     }

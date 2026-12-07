@@ -2,8 +2,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { childEnv } from "../run.ts";
 import { parseFacts } from "./frontends/facts.ts";
-import { type Facts, shortName, SUPPORTED_LEAN } from "./ir.ts";
+import { type Facts, SUPPORTED_LEAN } from "./ir.ts";
 import {
   assertSupportedLean,
   miseLeanTool,
@@ -121,6 +122,19 @@ export function findPackageRoot(leanFile: string): PackageRoot {
   }
 }
 
+function leanEnv(): NodeJS.ProcessEnv {
+  return {
+    ...childEnv(),
+    LEAN_SYSROOT: process.env.LEAN_SYSROOT,
+    LEAN_PATH: process.env.LEAN_PATH,
+    LEAN_SRC_PATH: process.env.LEAN_SRC_PATH,
+    ELAN_HOME: process.env.ELAN_HOME,
+    ELAN_TOOLCHAIN: process.env.ELAN_TOOLCHAIN,
+    LAKE_HOME: process.env.LAKE_HOME,
+    LAKE_PACKAGES_DIR: process.env.LAKE_PACKAGES_DIR,
+  };
+}
+
 type Toolchain = {
   lean: string;
   lake: string;
@@ -142,7 +156,15 @@ function parseLeanVersionOutput(text: string): string | undefined {
   return m ? `v${m[1]}` : undefined;
 }
 
-async function verifyLeanVersion(input: {
+function checkLakeVersion(probe: SpawnResult, wanted: string, source: string): void {
+  const found = probe.stdout.match(/\bLean version ([^\s)]+)/)?.[1];
+  if (probe.status !== 0 || probe.error || !found || `v${found}` !== wanted) {
+    const detail = probe.error?.message || probe.stderr.trim() || probe.stdout.trim() || `exit ${probe.status}`;
+    throw new Error(`${source}: lake must report Lean ${wanted}; got ${detail}.`);
+  }
+}
+
+async function verifyToolchain(input: {
   lean: string;
   env: NodeJS.ProcessEnv;
   cwd: string;
@@ -168,6 +190,15 @@ async function verifyLeanVersion(input: {
       `${input.source} is Lean ${found ?? "unknown"}, but statechart requires ${input.wanted}.`,
     );
   }
+  const lake = path.join(path.dirname(input.lean), binName("lake"));
+  const lakeProbe = await runChild({
+    file: lake,
+    args: ["--version"],
+    cwd: input.cwd,
+    env: input.env,
+    signal: input.signal,
+  });
+  checkLakeVersion(lakeProbe, input.wanted, input.source);
 }
 
 async function resolveToolchain(input: {
@@ -176,6 +207,7 @@ async function resolveToolchain(input: {
   signal: AbortSignal | undefined;
 }): Promise<Toolchain> {
   const wanted = input.pinnedVersion ? assertSupportedLean(input.pinnedVersion) : SUPPORTED_LEAN;
+  const baseEnv = leanEnv();
   const sysroot = process.env.LEAN_SYSROOT;
   if (sysroot) {
     const binDir = path.join(sysroot, "bin");
@@ -184,8 +216,8 @@ async function resolveToolchain(input: {
     if (!fs.existsSync(lean) || !fs.existsSync(lake)) {
       throw new Error(`LEAN_SYSROOT=${sysroot} is missing bin/lean or bin/lake.`);
     }
-    const env = withBinDir(binDir, process.env);
-    await verifyLeanVersion({
+    const env = withBinDir(binDir, baseEnv);
+    await verifyToolchain({
       lean,
       env,
       cwd: input.pkgDir,
@@ -200,7 +232,7 @@ async function resolveToolchain(input: {
     file: "lean",
     args: ["--version"],
     cwd: input.pkgDir,
-    env: process.env,
+    env: baseEnv,
     signal: input.signal,
   });
   if (probe.status === 0 && !probe.error) {
@@ -214,18 +246,19 @@ async function resolveToolchain(input: {
       file: "lake",
       args: ["--version"],
       cwd: input.pkgDir,
-      env: process.env,
+      env: baseEnv,
       signal: input.signal,
     });
     if (lakeProbe.status === 0 && !lakeProbe.error) {
-      return { lean: "lean", lake: "lake", env: process.env };
+      checkLakeVersion(lakeProbe, wanted, "lake on PATH");
+      return { lean: "lean", lake: "lake", env: baseEnv };
     }
   }
 
   const platform = platformKeyOf({ platform: process.platform, arch: process.arch });
   const toolSpec = platform ? miseLeanTool({ version: wanted, platform }) : undefined;
   if (toolSpec) {
-    const miseEnv = { ...process.env, MISE_CEILING_PATHS: input.pkgDir };
+    const miseEnv = { ...baseEnv, MISE_CEILING_PATHS: input.pkgDir };
     let where = await runChild({
       file: "mise",
       args: ["where", toolSpec],
@@ -264,8 +297,8 @@ async function resolveToolchain(input: {
         const lean = path.join(binDir, binName("lean"));
         const lake = path.join(binDir, binName("lake"));
         if (fs.existsSync(lean) && fs.existsSync(lake)) {
-          const env = withBinDir(binDir, process.env);
-          await verifyLeanVersion({
+          const env = withBinDir(binDir, baseEnv);
+          await verifyToolchain({
             lean,
             env,
             cwd: input.pkgDir,
@@ -387,8 +420,7 @@ export async function extractFacts(input: {
     const facts = parseFacts(fs.readFileSync(replayFile, "utf8"));
     const targetMatches =
       facts.target === input.theorem ||
-      facts.target.endsWith(`.${input.theorem}`) ||
-      shortName(facts.target) === shortName(input.theorem);
+      facts.target.endsWith(`.${input.theorem}`);
     const fileMatches = path.basename(facts.file) === path.basename(input.file);
     if (!targetMatches || !fileMatches) {
       throw new Error(
@@ -413,7 +445,7 @@ export async function extractFacts(input: {
       file: process.execPath,
       args: [customCmd, absFile, input.theorem],
       cwd: pkg.dir,
-      env: process.env,
+      env: leanEnv(),
       signal: input.signal,
     });
     if (res.status !== 0) {

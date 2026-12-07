@@ -2,6 +2,12 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.179 - Lean proof charts, /no-prose, and Freehand skills
+
+Freehand can use pstack's skills. Run `open-pstack --only freehand` to link them into Freehand's user skill directory and invoke `/poteto-mode` in a fresh session. The [Freehand mapping](plugins/pstack/skills/poteto-mode/references/freehand-tools.md) covers its shell-based tools and session model settings.
+
+Synced pstack to [upstream v0.15.51](https://github.com/cursor/plugins/tree/b87eb865a58305cf57ce461ee02dec56ce4166bd/pstack). `/statechart` now draws Lean 4 lemma graphs and proof trees and reports proof gaps, failed steps, and custom axioms. The new `/no-prose` skill turns enforceable agent instructions into checks and uses blinded trials to decide which remaining prose to keep. The eval playbook adds matched controls, repeated trials, and checks for grading bias.
+
 ## 0.9.178 - Shared installer layouts, model sheets, and runtime checks
 
 Vibe and Antigravity now use the same `open-pstack` install recipe from npm and a local checkout. Vibe expands `VIBE_HOME=~/example` and reads the model sheet from valid POSIX paths that end in a newline. Antigravity installs without the top-level `agents/` directory. Tests exercise both installs from the packed npm tarball.

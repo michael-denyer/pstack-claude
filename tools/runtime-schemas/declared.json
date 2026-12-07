@@ -1,118 +1,136 @@
 {
   "unknown": {
-    "Pi": "tools/runtime-schema-probe.mjs has no Pi probe",
-    "GitHub Copilot": "tools/runtime-schema-probe.mjs has no GitHub Copilot probe",
-    "Muse": "tools/runtime-schema-probe.mjs has no Muse probe",
-    "MiniMax Code": "tools/runtime-schema-probe.mjs has no MiniMax Code probe",
-    "OMP": "tools/runtime-schema-probe.mjs has no OMP probe",
-    "Kimi Code CLI": "tools/runtime-schema-probe.mjs has no Kimi Code CLI probe",
-    "DeepSeek Harness": "tools/runtime-schema-probe.mjs has no DeepSeek Harness probe",
-    "OpenCode 2": "tools/runtime-schema-probe.mjs has no OpenCode 2 probe",
-    "Vibe": "tools/runtime-schema-probe.mjs has no Vibe probe"
+    "pi": "tools/runtime-schema-probe.mjs has no Pi probe",
+    "copilot": "tools/runtime-schema-probe.mjs has no GitHub Copilot probe",
+    "muse": "tools/runtime-schema-probe.mjs has no Muse probe",
+    "minimax": "tools/runtime-schema-probe.mjs has no MiniMax Code probe",
+    "omp": "tools/runtime-schema-probe.mjs has no OMP probe",
+    "kimi": "tools/runtime-schema-probe.mjs has no Kimi Code CLI probe",
+    "dsh": "tools/runtime-schema-probe.mjs has no DeepSeek Harness probe",
+    "opencode": "tools/runtime-schema-probe.mjs has no OpenCode 2 probe",
+    "vibe": "tools/runtime-schema-probe.mjs has no Vibe probe"
   },
+  "variantClaims": [
+    {
+      "runtime": "grok",
+      "variant": "active-agent-messages",
+      "absentIn": ["default"],
+      "tool": "send_subagent_message",
+      "phrase": "GROK_ACTIVE_AGENT_MESSAGES",
+      "why": "grok.md documents send_subagent_message as gated behind GROK_ACTIVE_AGENT_MESSAGES=1 and absent in the default variant"
+    },
+    {
+      "runtime": "codex",
+      "variant": "unlisted-model",
+      "absentIn": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"],
+      "tool": "close_agent",
+      "phrase": "`close_agent`",
+      "why": "codex-tools.md documents close_agent as present only in the classic toolset (unlisted-model), not the code-mode variants"
+    }
+  ],
   "exceptions": [
     {
-      "runtime": "Grok Build",
+      "runtime": "grok",
       "tool": "run_terminal_command",
       "tokens": ["curl"],
       "why": "a command the row runs through run_terminal_command, not a parameter"
     },
     {
-      "runtime": "Grok Build",
+      "runtime": "grok",
       "tool": "send_subagent_message",
       "tokens": ["GROK_ACTIVE_AGENT_MESSAGES"],
       "why": "the environment variable that turns send_subagent_message on, which the probe's active-agent-messages variant sets"
     },
     {
-      "runtime": "Grok Build",
+      "runtime": "grok",
       "tool": "spawn_subagent",
       "tokens": ["run_in_background"],
       "phrase": "`background`, a skill's `run_in_background`, defaults",
       "why": "the Subagent row names the Claude Code parameter that background stands in for. Only this wording is excepted: the row before #676 passed run_in_background as spawn_subagent's own parameter"
     },
     {
-      "runtime": "Grok Build",
+      "runtime": "grok",
       "tool": "scheduler_delete",
       "tokens": ["recurring: false"],
       "why": "the argument the wake-up row says Grok Build refuses on scheduler_create, whose snapshot has no recurring parameter"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["shell"],
       "why": "no probed variant of Codex 0.173.0-alpha.4.1 sent a shell tool; each sent exec_command. A configuration the probe does not try may still send shell, since `codex features list` shows a stable shell_tool flag"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["cat", "head", "tail"],
       "phrase": "`shell` (`cat`, `head`, `tail`)",
       "why": "commands the Read a file row runs through Codex's shell tool, not tools or parameters"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["rg", "grep", "find", "ls"],
       "phrase": "`shell` (`rg`, `grep`, `find`, `ls`)",
       "why": "commands the search row runs through Codex's shell tool, not tools or parameters"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["curl", "wget"],
       "phrase": "`shell` with `curl` / `wget`",
       "why": "commands the Fetch a URL row runs through Codex's shell tool, not tools or parameters"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["poteto-mode"],
       "why": "the skill whose directory the principle-leaf row resolves, not a tool"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["workspace-write"],
       "why": "the Codex sandbox mode the Autopilot store row names, not a tool"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["update_plan"],
       "why": "no probed variant of Codex 0.173.0-alpha.4.1 sent update_plan, although the name occurs in the binary. Whether a signed-in session sends it is unknown"
     },
     {
-      "runtime": "Codex",
+      "runtime": "codex",
       "tool": null,
       "tokens": ["session_meta"],
       "why": "a rollout record type the transcript row reads from a file, not a tool"
     },
     {
-      "runtime": "Antigravity",
+      "runtime": "agy",
       "tool": null,
       "tokens": ["rg", "fd"],
       "why": "commands the row runs through run_command, which it names after them"
     },
     {
-      "runtime": "Antigravity",
+      "runtime": "agy",
       "tool": "search_web",
       "tokens": ["curl"],
       "why": "a command run through run_command, the row's alternative to search_web"
     },
     {
-      "runtime": "Antigravity",
+      "runtime": "agy",
       "tool": "send_message",
       "tokens": ["conversationId"],
       "why": "the subagent id the row passes as Recipient, not a parameter"
     },
     {
-      "runtime": "Antigravity",
+      "runtime": "agy",
       "tool": "update_steps",
       "tokens": ["skip: <reason>"],
       "why": "the line format of the todo.md checklist the row also asks for, not an update_steps argument"
     },
     {
-      "runtime": "Antigravity",
+      "runtime": "agy",
       "tool": null,
       "tokens": ["antigravity", "antigravity-ide"],
       "why": "directories under ~/.gemini/ in the transcript row, not tools"

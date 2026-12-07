@@ -119,45 +119,95 @@ export function loadSchemas(root = repoRoot) {
   return { declared, snapshots };
 }
 
+// Subset of snapshot.tools present in a single probed variant.
+export function variantTools(snapshot, variant) {
+  if (!snapshot.variants?.includes(variant)) {
+    throw new Error(`${snapshot.file ?? snapshot.id ?? snapshot.runtime}: unknown variant "${variant}"`);
+  }
+  return Object.fromEntries(
+    Object.entries(snapshot.tools).filter(([, spec]) => !spec.variants || spec.variants.includes(variant)),
+  );
+}
+
 // The faults in the declarations and each mapping, as strings, plus the
-// runtimes declared unknown. An exception lists `tokens` that share one
-// runtime, one tool (null for none), and one reason. With a `phrase`, it
+// runtimes declared unknown. Entries in declared.json and snapshots join to
+// RUNTIMES by stable runtime `id`. An exception lists `tokens` that share one
+// runtime id, one tool (null for none), and one reason. With a `phrase`, it
 // matches only in a cell that contains the phrase, so a token one row names
 // on purpose still fails in another row, or in the same row reworded.
+// `variantClaims` check mode-specific tool claims against the specific probed
+// variants where the tool is present or absent rather than the merged union.
 export function checkRuntimes({ declared, snapshots }, read = (path) => readFileSync(join(repoRoot, path), "utf8")) {
   const faults = [];
-  const names = new Set(RUNTIMES.map((runtime) => runtime.name));
+  const byId = new Map(RUNTIMES.map((runtime) => [runtime.id, runtime]));
   const unknown = declared.unknown ?? {};
-  for (const name of Object.keys(unknown)) {
-    if (!names.has(name)) faults.push(`${DECLARED}: unknown names ${name}, which is no RUNTIMES row`);
-    else if (!unknown[name]?.trim()) faults.push(`${DECLARED}: ${name}'s unknown reason is empty`);
+  for (const id of Object.keys(unknown)) {
+    if (!byId.has(id)) faults.push(`${DECLARED}: unknown names "${id}", which is no RUNTIMES id`);
+    else if (!unknown[id]?.trim()) faults.push(`${DECLARED}: ${byId.get(id).name}'s unknown reason is empty`);
   }
   const excepted = [];
-  for (const { runtime, tool = null, tokens, phrase, why } of declared.exceptions ?? []) {
-    if (!Array.isArray(tokens) || !tokens.length || !why?.trim()) {
-      faults.push(`${DECLARED}: a ${runtime} exception needs a non-empty tokens list and a why`);
+  for (const { runtime: id, tool = null, tokens, phrase, why } of declared.exceptions ?? []) {
+    if (!byId.has(id)) {
+      faults.push(`${DECLARED}: exception names "${id}", which is no RUNTIMES id`);
+    } else if (!Array.isArray(tokens) || !tokens.length || !why?.trim()) {
+      faults.push(`${DECLARED}: a ${byId.get(id).name} exception needs a non-empty tokens list and a why`);
     } else {
-      excepted.push(...tokens.map((token) => ({ runtime, tool, token, phrase, used: false })));
+      excepted.push(...tokens.map((token) => ({ id, name: byId.get(id).name, tool, token, phrase, used: false })));
     }
   }
-  for (const { file, runtime } of snapshots) {
-    if (!names.has(runtime)) faults.push(`${file}: runtime ${runtime} is no RUNTIMES row`);
-    if (snapshots.filter((s) => s.runtime === runtime).length > 1) faults.push(`${file}: ${runtime} has more than one snapshot`);
+  for (const { file, id, runtime } of snapshots) {
+    const row = byId.get(id);
+    if (!row) faults.push(`${file}: id "${id}" is no RUNTIMES id`);
+    else if (runtime !== row.name) faults.push(`${file}: runtime "${runtime}" != RUNTIMES name "${row.name}" for id "${id}"`);
+    if (id && snapshots.filter((s) => s.id === id).length > 1) faults.push(`${file}: ${id} has more than one snapshot`);
   }
-  for (const runtime of RUNTIMES) {
-    const snapshot = snapshots.find((s) => s.runtime === runtime.name);
-    if (!snapshot) {
-      if (!(runtime.name in unknown)) faults.push(`${runtime.name}: no snapshot in ${SCHEMA_DIR} and no unknown reason in ${DECLARED}`);
+  const snapshotById = new Map(snapshots.filter((s) => s.id).map((s) => [s.id, s]));
+  for (const claim of declared.variantClaims ?? []) {
+    const row = byId.get(claim.runtime);
+    const snapshot = snapshotById.get(claim.runtime);
+    if (!row) {
+      faults.push(`${DECLARED}: variantClaim names "${claim.runtime}", which is no RUNTIMES id`);
       continue;
     }
-    if (runtime.name in unknown) faults.push(`${runtime.name}: has a snapshot and an unknown reason in ${DECLARED}`);
+    if (!snapshot) {
+      faults.push(`${DECLARED}: variantClaim for ${row.name} (${claim.tool}) has no snapshot`);
+      continue;
+    }
+    if (!snapshot.variants?.includes(claim.variant)) {
+      faults.push(`${DECLARED}: variantClaim for ${row.name} names unknown variant "${claim.variant}"`);
+      continue;
+    }
+    const present = variantTools(snapshot, claim.variant);
+    if (!Object.hasOwn(present, claim.tool)) {
+      faults.push(`${DECLARED}: ${row.name} variant "${claim.variant}" does not expose \`${claim.tool}\` (${snapshot.file})`);
+    }
+    for (const absent of claim.absentIn ?? []) {
+      if (!snapshot.variants?.includes(absent)) {
+        faults.push(`${DECLARED}: variantClaim for ${row.name} names unknown absentIn variant "${absent}"`);
+        continue;
+      }
+      if (Object.hasOwn(variantTools(snapshot, absent), claim.tool)) {
+        faults.push(`${DECLARED}: ${row.name} variant "${absent}" unexpectedly exposes \`${claim.tool}\` (${snapshot.file})`);
+      }
+    }
+    if (claim.phrase && !read(row.tools).includes(claim.phrase)) {
+      faults.push(`${row.tools}: missing variant-scoped phrasing "${claim.phrase}" for \`${claim.tool}\``);
+    }
+  }
+  for (const runtime of RUNTIMES) {
+    const snapshot = snapshotById.get(runtime.id);
+    if (!snapshot) {
+      if (!(runtime.id in unknown)) faults.push(`${runtime.name}: no snapshot in ${SCHEMA_DIR} and no unknown reason in ${DECLARED}`);
+      continue;
+    }
+    if (runtime.id in unknown) faults.push(`${runtime.name}: has a snapshot and an unknown reason in ${DECLARED}`);
     const refs = mappingRefs(read(runtime.tools), snapshot);
     if (!refs.some((ref) => ref.ok && ref.token.replace(/\(\)$/, "") === ref.tool)) {
       faults.push(`${runtime.tools}: its Tool actions table names no tool from ${snapshot.file}`);
     }
     for (const ref of refs.filter((r) => !r.ok)) {
       const matches = excepted.filter(
-        (e) => e.runtime === runtime.name && e.tool === ref.tool && e.token === ref.token && (!e.phrase || ref.cell.includes(e.phrase)),
+        (e) => e.id === runtime.id && e.tool === ref.tool && e.token === ref.token && (!e.phrase || ref.cell.includes(e.phrase)),
       );
       for (const exception of matches) exception.used = true;
       if (matches.length) continue;
@@ -165,10 +215,10 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
       faults.push(`${runtime.tools}:${ref.line}: \`${ref.token}\` ${where} is not in ${runtime.name} ${snapshot.version}'s tools (${snapshot.file})`);
     }
   }
-  for (const { runtime, tool, token } of excepted.filter((e) => !e.used)) {
-    faults.push(`${DECLARED}: the ${runtime} exception for \`${token}\` (tool ${tool}) matches no unresolved token`);
+  for (const { name, tool, token } of excepted.filter((e) => !e.used)) {
+    faults.push(`${DECLARED}: the ${name} exception for \`${token}\` (tool ${tool}) matches no unresolved token`);
   }
-  return { faults, unknown: Object.entries(unknown).map(([name, why]) => `${name}: ${why}`) };
+  return { faults, unknown: Object.entries(unknown).map(([id, why]) => `${byId.get(id)?.name ?? id}: ${why}`) };
 }
 
 if (isMain(import.meta.url)) {

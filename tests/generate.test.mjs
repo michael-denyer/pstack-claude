@@ -161,9 +161,10 @@ describe("regions", () => {
 });
 
 describe("runtime model names", () => {
-  test("each runtime's mapping file owns a stamped Model names section", () => {
+  test("each runtime's mapping file owns a stamped Model names section (and Wake-up verdicts when opted in)", () => {
     for (const runtime of RUNTIMES) {
-      expect(regions(models).filter((r) => r.file === runtime.tools).map((r) => r.name)).toEqual(["Model names section"]);
+      const expected = runtime.stampWakeUp ? ["Model names section", "Wake-up verdicts subsection"] : ["Model names section"];
+      expect(regions(models).filter((r) => r.file === runtime.tools).map((r) => r.name)).toEqual(expected);
     }
   });
 

@@ -68,6 +68,7 @@ import {
   PLATFORM_ADAPTATION_OPEN,
   platformAdaptation,
   registryFaults,
+  renderWakeUpVerdicts,
   RUNTIMES,
   roleSkills,
   sessionHookRuntimesSentence,
@@ -331,6 +332,15 @@ export const section = (title) => (lines) => {
   return [start + 1, end];
 };
 
+// The body of a "### <title>" subsection: everything up to the next "## " or "### " heading or EOF.
+export const subSection = (title) => (lines) => {
+  const start = lines.indexOf(`### ${title}`);
+  if (start === -1) return null;
+  let end = start + 1;
+  while (end < lines.length && !/^#{2,3} /.test(lines[end])) end++;
+  return [start + 1, end];
+};
+
 // The inside of the first ```<lang> fence after the `### N. <title>` step
 // heading. The ordinal is not part of the anchor, so inserting a step above it
 // does not move the region.
@@ -438,6 +448,12 @@ export function regions(models) {
       name: "Model names section",
       locate: section("Model names"),
       render: () => blankPadded(runtime.modelNames(models)),
+    })),
+    ...RUNTIMES.filter((runtime) => runtime.stampWakeUp).map((runtime) => ({
+      file: runtime.tools,
+      name: "Wake-up verdicts subsection",
+      locate: subSection("Wake-up verdicts"),
+      render: () => blankPadded(renderWakeUpVerdicts(runtime)),
     })),
     {
       file: skillFile("setup-pstack").replace("SKILL.md", "scripts/sheet.awk"),

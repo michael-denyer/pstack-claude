@@ -64,6 +64,14 @@ describe("declared obligations", () => {
   // A fact nothing in this repository establishes is declared unknown, and
   // generate.mjs --check prints each one. Adding one is a decision: it lands
   // here by name.
+  test("fails when a wakeUp entry is missing condition or evidence on a stampWakeUp runtime", () => {
+    const codex = row("Codex");
+    const stripped = codex.wakeUp.map((entry, i) => (i === 0 ? { when: entry.when, answer: entry.answer, stated: entry.stated } : entry));
+    expect(faultsOf("Codex", { wakeUp: stripped })).toEqual([
+      `Codex: wakeUp (${codex.wakeUp[0].when}) must declare condition and evidence when stampWakeUp is enabled`,
+    ]);
+  });
+
   test("the unknowns are the ones listed here", () => {
     expect(declaredUnknowns().map((line) => line.split(": ").slice(0, 2).join(": "))).toEqual([
       "Claude Code: windowsHook",

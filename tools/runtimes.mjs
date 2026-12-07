@@ -119,10 +119,26 @@ export const RUNTIMES = [
       {
         when: "a scheduled task in the ChatGPT desktop app",
         answer: "able",
+        condition: "returns to this chat with its context while the computer is on and the app is running, when the default sandbox allows the step's commands and none would wait for approval",
+        evidence: "ChatGPT desktop scheduled tasks docs",
         stated: "arm a wake-up as a scheduled task in this chat, which returns to the chat with its context while the computer is on and the app is running",
       },
-      { when: "the Codex CLI or IDE extension", answer: "unable", stated: "count that session as unable to wake itself after the turn ends" },
+      {
+        when: "a scheduled task in ChatGPT web",
+        answer: "able",
+        condition: "returns to this chat with no local folder or worktree between runs, only when the step needs no local checkout and its commands run there",
+        evidence: "ChatGPT web scheduled tasks docs",
+        stated: "On the web a scheduled task returns to the chat but keeps no local folder or worktree between runs",
+      },
+      {
+        when: "the Codex CLI or IDE extension",
+        answer: "unable",
+        condition: "scheduled tasks are managed in ChatGPT web/desktop and docs do not establish returning to a CLI or IDE session (`clock.sleep` pauses inside the active turn; `create_goal` takes no wake-up time)",
+        evidence: "Codex CLI 0.173.0-alpha.4.1 probe (`tools/runtime-schemas/codex.json`) and docs",
+        stated: "count that session as unable to wake itself after the turn ends",
+      },
     ],
+    stampWakeUp: true,
     checkModels: tierExamples("codex"),
     skillPreambles: true,
     manifest: `${PLUGIN}/.codex-plugin/plugin.json`,
@@ -1160,6 +1176,23 @@ export const WAKE_UP_ANSWERS = {
   unable: /\bas unable\b/,
   unknown: /\bas unable\b/,
 };
+
+// Bounded wake-up capability verdict table rendered into mappings that opt in
+// via `stampWakeUp: true`, keeping the structured per-client facts owned once
+// in tools/runtimes.mjs.
+export function renderWakeUpVerdicts(runtime) {
+  const verdict = (answer) => (answer === "able" ? "able (conditional)" : answer === "unknown" ? "unknown (treat as unable)" : "unable");
+  const rows = runtime.wakeUp.map(
+    (entry) => `| ${entry.when} | ${verdict(entry.answer)} | ${entry.condition} *(evidence: ${entry.evidence})* |`,
+  );
+  return [
+    "Stamped from `tools/runtimes.mjs` (edit there, rerun `tools/generate.mjs`). Unknown or unverified client modes count as unable to wake themselves after the turn ends; run active-turn work only.",
+    "",
+    "| Client / session | Wake-up verdict | Conditions and evidence |",
+    "| --- | --- | --- |",
+    ...rows,
+  ].join("\n");
+}
 // The line a row states its answer on names the `loop` skill or ScheduleWakeup.
 const WAKE_UP_ROW = /`\/?loop`|ScheduleWakeup/;
 
@@ -1311,6 +1344,9 @@ export function obligationFaults(subject, { read, exists }) {
         continue;
       }
       if (entry.answer === "unknown" ? !reason(entry.why) : entry.why !== undefined) fail("wakeUp", `${at} needs a why when, and only when, its answer is unknown`);
+      if (subject.stampWakeUp && (!reason(entry.condition) || !reason(entry.evidence))) {
+        fail("wakeUp", `${at} must declare condition and evidence when stampWakeUp is enabled`);
+      }
       // A row states its answer in its own mapping. Only Claude Code, which has
       // none, names the file that states it.
       if (subject.tools !== undefined && entry.doc !== undefined) fail("wakeUp", `${at} names doc ${entry.doc}, but its answer belongs in ${subject.tools}`);

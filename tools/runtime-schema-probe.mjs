@@ -248,7 +248,7 @@ function flatten(schema, prefix, out) {
   return out;
 }
 
-export function snapshot(runtime, version, byVariant) {
+export function snapshot(runtime, version, byVariant, id) {
   const labels = Object.keys(byVariant);
   const tools = {};
   for (const [label, found] of Object.entries(byVariant)) {
@@ -260,6 +260,7 @@ export function snapshot(runtime, version, byVariant) {
   }
   const sorted = (object) => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
   return {
+    ...(id ? { id } : {}),
     runtime,
     version,
     probed: new Date().toISOString().slice(0, 10),
@@ -294,7 +295,7 @@ async function main([key, bin]) {
   if (!version) throw new Error(`no version in ${bin} --version: ${JSON.stringify(versionText)}`);
   const byVariant = {};
   for (const [label, variant] of Object.entries(probe.variants)) byVariant[label] = await runVariant(probe, bin, label, variant);
-  process.stdout.write(`${JSON.stringify(snapshot(probe.runtime, version, byVariant), null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(snapshot(probe.runtime, version, byVariant, key), null, 2)}\n`);
 }
 
 // Not isMain from plugin.mjs: the container gets this one file.

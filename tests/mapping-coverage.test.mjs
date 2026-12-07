@@ -57,7 +57,6 @@ const noPluginDev = (mapping, runtime) => `${mapping} does not say whether ${run
 export const DECLARED = {
   Freehand: {
     unmapped: {
-      "plugin-dev": noPluginDev("freehand-tools.md", "Freehand"),
       ".claude/skills": "freehand-tools.md gives Freehand's own project and user skill directories",
       "~/.claude/orchestrate": noStore("Freehand"),
       mcp__: MCP_DESKTOP_ONLY,
@@ -228,7 +227,6 @@ describe("declared mapping coverage", () => {
       "Vibe: .claude/skills",
       "Vibe: ~/.claude/orchestrate",
       "Vibe: mcp__",
-      "Freehand: plugin-dev",
       "Freehand: .claude/skills",
       "Freehand: ~/.claude/orchestrate",
       "Freehand: mcp__",

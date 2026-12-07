@@ -32,12 +32,12 @@ For the active session, read `$FREEHAND_SESSION/log/journal.jsonl`. It contains 
 
 | Skill | On Freehand |
 | --- | --- |
-| `automate-me` | Scope mining through [session history](#session-history) and read the relevant chats sequentially. Look for existing mode skills in Freehand's skill catalog and author an Agent Skills directory in the user or trusted project skill directory. |
+| `automate-me` | Scope mining through [session history](#session-history) and read the relevant chats sequentially. Look for existing mode skills in the catalog and write new ones in the user or trusted project skill directory. For `plugin-dev:skill-development`, use Agent Skills `name` and `description` frontmatter for step 1 of [Authoring a skill](../playbooks/authoring-a-skill.md), then follow the remaining steps. Freehand discovers skills with `disable-model-invocation`. If the user wants explicit activation, say so in the description. |
 | `create-formal-verification-skill` | Write `.freehand/skills/<area>/SKILL.md` at the trusted project root. Keep the skill name tied to the area it verifies. |
-| `create-verification-skill` | Write `.freehand/skills/verify/SKILL.md` and its feature map under `.freehand/skills/verify/features/` at the trusted project root. |
+| `create-verification-skill` | Write `.freehand/skills/verify/SKILL.md` and its feature map under `.freehand/skills/verify/features/` at the trusted project root. In a monorepo, write both under the touched package and start Freehand there to discover that package's skill. |
 | `maintain-formal-verification-skill` | Find the formal verification skill in the trusted project's Freehand skill directories. |
 | `maintain-verification-skill` | Find the driver and feature map under the trusted project's skill directories. Read each feature's source sequentially before driving the app. |
-| `recall` | Use [session history](#session-history) for the requested working directories and time window. Search the selected chats and the shared sources sequentially. |
+| `recall` | Use [session history](#session-history) for the requested working directories and time window. Read one or two selected chats directly. For a larger search, ask the user to narrow it or use a runtime with delegation. Keep the required shared-record sweep and search its available sources sequentially. |
 | `reflect` | Follow [session history](#session-history) for the active session only. Freehand loads `.freehand/skills/` in a trusted project. Copy an approved project override to `.freehand/skills/<skill>/` and start a fresh session. Resolve symlinks before editing and keep the staged pstack files intact. |
 | `setup-pstack` | Follow the Freehand section of [Other runtimes](../../setup-pstack/references/runtimes.md#freehand). Model and effort are session settings. |
 | `show-me-your-work` | Audit the trail against the active session's journal. A required independent reviewer remains a separate gate. |

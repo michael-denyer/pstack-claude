@@ -82,7 +82,7 @@ export function cellRefs(cell, tools) {
       const [, name, value] = assignment;
       const path = schema.params.find((p) => leaf(p) === name);
       const allowed = path && schema.enums?.[path];
-      const ok = Boolean(path) && (!allowed || allowed.includes(value.replace(/^"(.*)"$/, "$1")));
+      const ok = Boolean(path) && (!allowed || schema.unrestrictedParams?.includes(path) || allowed.includes(value.replace(/^"(.*)"$/, "$1")));
       refs.push({ tool, token: span, ok });
     } else if (name) {
       const isParam = schema.params.some((p) => leaf(p) === name);
@@ -119,14 +119,39 @@ export function loadSchemas(root = repoRoot) {
   return { declared, snapshots };
 }
 
-// Subset of snapshot.tools present in a single probed variant.
+// Schemas for tools present in one variant. Older snapshots carry only
+// membership and the union, which is enough for a tool exclusive to a variant.
 export function variantTools(snapshot, variant) {
   if (!snapshot.variants?.includes(variant)) {
     throw new Error(`${snapshot.file ?? snapshot.id ?? snapshot.runtime}: unknown variant "${variant}"`);
   }
   return Object.fromEntries(
-    Object.entries(snapshot.tools).filter(([, spec]) => !spec.variants || spec.variants.includes(variant)),
+    Object.entries(snapshot.tools).flatMap(([name, { variants, unrestrictedParams, ...union }]) =>
+      !variants || variants.includes(variant) ? [[name, snapshot.variantSchemas?.[variant]?.[name] ?? union]] : []),
   );
+}
+
+function variantCellFaults(snapshot, claim, present, markdown) {
+  const rows = toolActionRows(markdown).filter(([, cells]) => cells[0] === claim.row);
+  const [line, cells] = rows[0] ?? [];
+  const cell = cells?.at(-1);
+  const missing = `missing variant-scoped phrasing for \`${claim.tool}\` in Tool actions row "${claim.row}"`;
+  if (rows.length !== 1 || !claim.cell || cell !== claim.cell) return [missing];
+  const isClaimedTool = ({ tool, token }) => tool === claim.tool && token.replace(/\(\)$/, "") === tool;
+  const unionRefs = cellRefs(cell, snapshot.tools);
+  if (!unionRefs.some(isClaimedTool)) return [missing];
+  if (!Object.hasOwn(present, claim.tool)) return [];
+
+  const unionArguments = new Set(unionRefs.filter((ref) => ref.ok && ref.tool === claim.tool && !isClaimedTool(ref)).map(({ token }) => token));
+  if (!unionArguments.size) return [];
+  const membership = snapshot.tools[claim.tool].variants ?? snapshot.variants;
+  if (!Object.hasOwn(snapshot, "variantSchemas") && membership.length !== 1) {
+    return [`${line}: re-probe ${snapshot.file} for variant-specific parameters of \`${claim.tool}\``];
+  }
+  const tools = { ...snapshot.tools, [claim.tool]: present[claim.tool] };
+  return cellRefs(cell, tools)
+    .filter(({ tool, token, ok }) => !ok && tool === claim.tool && unionArguments.has(token))
+    .map(({ token }) => `${line}: \`${token}\` is not in \`${claim.tool}\` for variant "${claim.variant}" (${snapshot.file})`);
 }
 
 // The faults in the declarations and each mapping, as strings, plus the
@@ -177,10 +202,7 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
       faults.push(`${DECLARED}: variantClaim for ${row.name} names unknown variant "${claim.variant}"`);
       continue;
     }
-    const present = variantTools(snapshot, claim.variant);
-    if (!Object.hasOwn(present, claim.tool)) {
-      faults.push(`${DECLARED}: ${row.name} variant "${claim.variant}" does not expose \`${claim.tool}\` (${snapshot.file})`);
-    }
+    const required = [[claim.variant, claim.tool]];
     for (const absent of claim.absentIn ?? []) {
       if (!snapshot.variants?.includes(absent)) {
         faults.push(`${DECLARED}: variantClaim for ${row.name} names unknown absentIn variant "${absent}"`);
@@ -189,10 +211,18 @@ export function checkRuntimes({ declared, snapshots }, read = (path) => readFile
       if (Object.hasOwn(variantTools(snapshot, absent), claim.tool)) {
         faults.push(`${DECLARED}: ${row.name} variant "${absent}" unexpectedly exposes \`${claim.tool}\` (${snapshot.file})`);
       }
+      if (claim.fallbackTool) required.push([absent, claim.fallbackTool]);
     }
-    if (claim.phrase && !read(row.tools).includes(claim.phrase)) {
-      faults.push(`${row.tools}: missing variant-scoped phrasing "${claim.phrase}" for \`${claim.tool}\``);
+    const markdown = read(row.tools);
+    const cellFaults = new Set();
+    for (const [variant, tool] of required) {
+      const present = variantTools(snapshot, variant);
+      if (!Object.hasOwn(present, tool)) {
+        faults.push(`${DECLARED}: ${row.name} variant "${variant}" does not expose \`${tool}\` (${snapshot.file})`);
+      }
+      for (const fault of variantCellFaults(snapshot, { ...claim, tool, variant }, present, markdown)) cellFaults.add(fault);
     }
+    for (const fault of cellFaults) faults.push(`${row.tools}: ${fault}`);
   }
   for (const runtime of RUNTIMES) {
     const snapshot = snapshotById.get(runtime.id);

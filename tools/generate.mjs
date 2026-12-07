@@ -51,6 +51,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -379,6 +380,47 @@ const lineStartingWith = (prefix) => (lines) => {
   return at === -1 ? null : [at, at + 1];
 };
 
+function lineRegion(file, name, prefix, ...replacements) {
+  return {
+    file,
+    name,
+    locate(lines) {
+      const range = lineStartingWith(prefix)(lines);
+      return range && replacements.every(([pattern]) => pattern.test(lines[range[0]])) ? range : null;
+    },
+    render(lines, [start]) {
+      return [replacements.reduce((line, [pattern, replacement]) => line.replace(pattern, () => replacement), lines[start])];
+    },
+  };
+}
+
+function locateRuntimeOptions(lines) {
+  const field = lines.indexOf("    id: runtime");
+  if (field === -1) return null;
+  const end = lines.findIndex((line, i) => i > field && /^  - |^\S/.test(line));
+  const options = lines.findIndex((line, i) => i > field && (end === -1 || i < end) && /^      options:/.test(line));
+  if (options === -1) return null;
+  let afterOptions = options + 1;
+  while (lines[afterOptions]?.startsWith("        - ")) afterOptions++;
+  return [options, afterOptions];
+}
+
+function renderRuntimeOptions(lines, [start, end]) {
+  const options = [...OBLIGED.map(({ name }) => name), "Another harness", "More than one, or not specific to a runtime"];
+  const replacement = ["      options:", ...options.map((name) => `        - ${name}`)];
+  const expected = Bun.YAML.parse(lines.join("\n"));
+  const field = expected?.body?.find((entry) => entry.id === "runtime");
+  if (field?.type !== "dropdown" || !Array.isArray(field.attributes?.options)) {
+    throw new Error(".github/ISSUE_TEMPLATE/bug_report.yml: expected a runtime dropdown with options");
+  }
+  field.attributes.options = options;
+  const updated = Bun.YAML.parse([...lines.slice(0, start), ...replacement, ...lines.slice(end)].join("\n"));
+  if (!isDeepStrictEqual(updated, expected)) {
+    throw new Error(".github/ISSUE_TEMPLATE/bug_report.yml: generated options must update only the runtime dropdown");
+  }
+  return replacement;
+}
+
 const blankPadded = (body) => ["", ...body.split("\n"), ""];
 
 const SHEET_ROLES_OPEN = "  # Stamped from plugins/pstack/models.json; edit there and rerun tools/generate.mjs.";
@@ -459,66 +501,36 @@ export function regions(models) {
       render: () => sheetRoles(models),
     },
     ...RUNTIMES.flatMap((runtime) => runtime.extraRegions?.(models, { lineStartingWith, tableRows }) ?? []),
-    {
-      file: skillFile("setup-pstack").replace("SKILL.md", "references/runtimes.md"),
-      name: "session hook runtime list",
-      locate: lineStartingWith("The role lines are the same everywhere."),
-      render: (lines, range) => [
-        lines[range[0]].replace(/The `session hook` line applies to [^.]+?\./, sessionHookRuntimesSentence()),
-      ],
-    },
-    {
-      file: skillFile("setup-pstack"),
-      name: "PSTACK_SESSION_HOOK scope",
-      locate: lineStartingWith("On Claude Code, the plugin's `SessionStart` hook"),
-      render: (lines, range) => [
-        lines[range[0]].replace(
-          /On Claude Code, and on [^,]+(?:, [^,]+)* when the runtime passes the variable to its hooks,/,
-          `${envOptOutPhrase()[0].toUpperCase()}${envOptOutPhrase().slice(1)},`,
-        ),
-      ],
-    },
-    {
-      file: skillFile("setup-pstack"),
-      name: "PSTACK_SESSION_HOOK confirm scope",
-      locate: lineStartingWith("Tell the user where the override was written,"),
-      render: (lines, range) => [
-        lines[range[0]]
-          .replace(
-            /on Claude Code, or on [^,]+(?:, [^,]+)* when the runtime passes the variable to its hooks,/,
-            `${envOptOutPhrase("or")},`,
-          )
-          .replace(
-            /MiniMax Code passes its hooks a fixed set of variables, and the [^.]+? plugins read only the sheet/,
-            envOptOutSheetOnlyClause(),
-          ),
-      ],
-    },
-    {
-      file: "README.md",
-      name: "automatic routing summary",
-      locate: lineStartingWith("pstack provides automatic routing on "),
-      render: (lines, range) => [
-        lines[range[0]].replace(/^pstack provides automatic routing on [^.]+?\./, autoRoutingRuntimesSentence()),
-      ],
-    },
+    lineRegion(
+      skillFile("setup-pstack").replace("SKILL.md", "references/runtimes.md"),
+      "session hook runtime list",
+      "The role lines are the same everywhere.",
+      [/The `session hook` line applies to .+? plugins and to the pstack Pi extension\./, sessionHookRuntimesSentence()],
+    ),
+    lineRegion(
+      skillFile("setup-pstack"),
+      "PSTACK_SESSION_HOOK scope",
+      "On Claude Code, the plugin's `SessionStart` hook",
+      [/On Claude Code, and on .+? when the runtime passes the variable to its hooks,/, envOptOutPhrase().replace(/^o/, "O") + ","],
+    ),
+    lineRegion(
+      skillFile("setup-pstack"),
+      "PSTACK_SESSION_HOOK confirm scope",
+      "Tell the user where the override was written,",
+      [/on Claude Code, or on .+? when the runtime passes the variable to its hooks,/, envOptOutPhrase("or") + ","],
+      [/MiniMax Code passes its hooks a fixed set of variables, and the .+? plugins read only the sheet/, envOptOutSheetOnlyClause()],
+    ),
+    lineRegion(
+      "README.md",
+      "automatic routing summary",
+      "pstack provides automatic routing on ",
+      [/^pstack provides automatic routing on .+?\.(?=\s|$)/, autoRoutingRuntimesSentence()],
+    ),
     {
       file: ".github/ISSUE_TEMPLATE/bug_report.yml",
       name: "runtime dropdown options",
-      locate: (lines) => {
-        const idLine = lines.indexOf("    id: runtime");
-        if (idLine === -1) return null;
-        const opts = lines.indexOf("      options:", idLine);
-        if (opts === -1) return null;
-        let end = opts + 1;
-        while (end < lines.length && lines[end].startsWith("        - ")) end++;
-        return [opts + 1, end];
-      },
-      render: () => [
-        ...OBLIGED.map((subject) => `        - ${subject.name}`),
-        "        - Another harness",
-        "        - More than one, or not specific to a runtime",
-      ],
+      locate: locateRuntimeOptions,
+      render: renderRuntimeOptions,
     },
   ];
 }
@@ -969,6 +981,27 @@ export function claudeAgents(root) {
     });
 }
 
+const requiredHookMandateCopies = [
+  "kimi-instructions.md",
+  "session-start-agy.md",
+  "session-start-minimax.md",
+  "session-start-muse.md",
+  "session-start-opencode.md",
+];
+
+const isRoutingCriteriaIntro = (line) => line.endsWith("when a task meets any of these:");
+
+function routingCriteriaRange(lines, file) {
+  const intro = lines.findIndex(isRoutingCriteriaIntro);
+  const start = intro + 2;
+  let end = start;
+  while (lines[end]?.startsWith("- ")) end++;
+  if (intro === -1 || lines[intro + 1] !== "" || end === start || lines[end] !== "" || !lines[end + 1]?.startsWith("It routes")) {
+    throw new Error(`${file}: missing shared routing criteria block to stamp`);
+  }
+  return [start, end + 2];
+}
+
 export function plan(root, models) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
   const version = read("VERSION").trim();
@@ -1027,23 +1060,22 @@ export function plan(root, models) {
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
   // Stamp the shared routing criteria and routing paragraph from
   // session-start-context.md into every Build mandate copy so they never drift.
-  const baseMandatePath = `${PLUGIN}/hooks/session-start-context.md`;
+  const hookDir = `${PLUGIN}/hooks`;
+  const baseMandate = "session-start-context.md";
+  const baseMandatePath = `${hookDir}/${baseMandate}`;
   const baseLines = read(baseMandatePath).split("\n");
-  const criteriaStart = baseLines.findIndex((line) => line.startsWith("- "));
-  const criteriaEnd = baseLines.findIndex((line) => line.startsWith("It routes"));
-  const sharedCriteria = baseLines.slice(criteriaStart, criteriaEnd + 1);
-  for (const entry of readdirSync(join(root, PLUGIN, "hooks")).sort()) {
-    if (!entry.endsWith(".md") || entry === "session-start-context.md") continue;
-    const rel = `${PLUGIN}/hooks/${entry}`;
-    if (!read(rel).includes("when a task meets any of these:")) continue;
+  const sharedCriteria = baseLines.slice(...routingCriteriaRange(baseLines, baseMandatePath));
+  const mandateCopies = new Set(requiredHookMandateCopies);
+  for (const entry of readdirSync(join(root, hookDir)).sort()) {
+    if (entry === baseMandate || mandateCopies.has(entry) || !entry.endsWith(".md")) continue;
+    if (read(`${hookDir}/${entry}`).split("\n").some(isRoutingCriteriaIntro)) mandateCopies.add(entry);
+  }
+  for (const entry of mandateCopies) {
+    const rel = `${hookDir}/${entry}`;
     stamp(rel, (text) => {
       const lines = text.split("\n");
-      const start = lines.findIndex((line) => line.startsWith("- "));
-      const end = lines.findIndex((line) => line.startsWith("It routes"));
-      if (start === -1 || end === -1 || end < start) {
-        throw new Error(`${rel}: missing shared routing criteria block to stamp`);
-      }
-      lines.splice(start, end - start + 1, ...sharedCriteria);
+      const [start, end] = routingCriteriaRange(lines, rel);
+      lines.splice(start, end - start, ...sharedCriteria);
       return lines.join("\n");
     });
   }

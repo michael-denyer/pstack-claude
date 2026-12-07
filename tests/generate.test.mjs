@@ -139,6 +139,33 @@ describe("regions", () => {
     expect(applyRegions("plugins/pstack/skills/other/SKILL.md", text, models)).toBe(text);
   });
 
+  test("a generated runtime sentence needs its own anchor", () => {
+    const file = "plugins/pstack/skills/setup-pstack/references/runtimes.md";
+    const text = readFileSync(join(repoRoot, file), "utf8")
+      .replace(/The `session hook` line applies to [^.]+\./, "Only Claude Code supports the `session hook` line.");
+    expect(() => applyRegions(file, text, models)).toThrow(/no anchor for the session hook runtime list/);
+  });
+
+  test("regenerating a runtime sentence keeps the prose that follows it", () => {
+    const file = "plugins/pstack/skills/setup-pstack/references/runtimes.md";
+    const text = readFileSync(join(repoRoot, file), "utf8")
+      .replace(/The `session hook` line applies to [^.]+\./, "The `session hook` line applies to the Claude Code plugins and to the pstack Pi extension. Ask before changing the sheet.");
+    const stamped = applyRegions(file, text, models);
+    expect(stamped).toContain("Vibe plugins and to the pstack Pi extension. Ask before changing the sheet.");
+  });
+
+  test("regenerating the README runtime list preserves following sentences", () => {
+    const file = "README.md";
+    const source = readFileSync(join(repoRoot, file), "utf8");
+    const text = source.replace(
+      /^(pstack provides automatic routing on ).+?(?= The runtimes deliver)/m,
+      "$1Claude Code and OpenCode 2.5. Consult its mapping before enabling the hook.",
+    );
+    expect(text).not.toBe(source);
+    const stamped = applyRegions(file, text, models);
+    expect(stamped).toContain("and Vibe. Consult its mapping before enabling the hook. The runtimes deliver");
+  });
+
   test("setup-pstack override sheet scopes PSTACK_SESSION_HOOK=off to the runtimes that honor it", () => {
     const file = "plugins/pstack/skills/setup-pstack/SKILL.md";
     const stamped = applyRegions(file, readFileSync(join(repoRoot, file), "utf8"), models);
@@ -594,6 +621,44 @@ describe("plan, changes, apply", () => {
 
   test("the working tree is what the plan says", () => {
     expect(changes(repoRoot, plan(repoRoot))).toEqual([]);
+  });
+
+  test("plan rejects a malformed source routing block", () => {
+    const root = repoCopy();
+    const file = "plugins/pstack/hooks/session-start-context.md";
+    const path = join(root, file);
+    writeFileSync(path, readFileSync(path, "utf8").replace("It routes", "This routes"));
+    expect(() => plan(root)).toThrow(`${file}: missing shared routing criteria block to stamp`);
+  });
+
+  test("plan regenerates a newly discovered Build mandate copy", () => {
+    const root = repoCopy();
+    const dir = "plugins/pstack/hooks";
+    const file = `${dir}/session-start-example.md`;
+    const template = readFileSync(join(root, dir, "session-start-agy.md"), "utf8");
+    writeFileSync(join(root, file), template.replace(/^- it involves .+$/m, "- a stale criterion"));
+    const intended = plan(root);
+    expect(changes(root, intended)).toContainEqual({ kind: "write", path: file });
+    expect(intended.files[file]).toBe(template);
+  });
+
+  test("plan rejects a known mandate copy that loses its introductory anchor", () => {
+    const root = repoCopy();
+    const file = "plugins/pstack/hooks/session-start-agy.md";
+    const path = join(root, file);
+    writeFileSync(path, readFileSync(path, "utf8").replace("when a task meets any of these:", "for these tasks:"));
+    expect(() => plan(root)).toThrow(`${file}: missing shared routing criteria block to stamp`);
+  });
+
+  test("the build rejects swapped Vibe and Antigravity install profiles", () => {
+    const root = repoCopy();
+    for (const [id, install] of [["vibe", "agy"], ["agy", "vibe"]]) {
+      const file = join(root, "tools/harnesses", `${id}.mjs`);
+      writeFileSync(file, readFileSync(file, "utf8").replace(`install: "${id}"`, `install: "${install}"`));
+    }
+    const result = spawnSync(process.execPath, [join(root, "tools/generate.mjs"), "--check"], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/Vibe.*profile "agy".*overlay/);
   });
 
   test("a manifestless DSH runtime still gets mapping regions while both manifest loops skip it", () => {

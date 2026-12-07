@@ -2,9 +2,11 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { applyRegions, loadModels } from "../tools/generate.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 
-const form = Bun.YAML.parse(readFileSync(new URL("../.github/ISSUE_TEMPLATE/bug_report.yml", import.meta.url), "utf8"));
+const file = ".github/ISSUE_TEMPLATE/bug_report.yml";
+const form = Bun.YAML.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"));
 const options = form.body.find((field) => field.id === "runtime").attributes.options;
 
 test("the runtime dropdown lists Claude Code and every runtime in RUNTIMES, in that order", () => {
@@ -17,4 +19,23 @@ test("the runtime dropdown ends with the two choices that name no single support
     "Another harness",
     "More than one, or not specific to a runtime",
   ]);
+});
+
+test("regenerating inline runtime options leaves the next dropdown intact", () => {
+  const input = [
+    "body:",
+    "  - type: dropdown",
+    "    id: runtime",
+    "    attributes:",
+    "      options: [Old runtime]",
+    "  - type: dropdown",
+    "    id: os",
+    "    attributes:",
+    "      options:",
+    "        - Windows",
+    "        - Linux",
+  ].join("\n");
+  const updated = Bun.YAML.parse(applyRegions(file, input, loadModels()));
+  expect(updated.body[0].attributes.options).toEqual(options);
+  expect(updated.body[1].attributes.options).toEqual(["Windows", "Linux"]);
 });

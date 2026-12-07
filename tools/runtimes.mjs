@@ -6,6 +6,7 @@
 // controls poteto-mode's Platform Adaptation sentence and bug-report options);
 // `CLAUDE_CODE` sits beside them in `OBLIGED`.
 import { SKILLS } from "./plugin.mjs";
+import { harnessById } from "../installer/lib/harnesses.mjs";
 
 import agy, { AGY_HOOKS, agyModelNamesSection, validateAgyManifest } from "./harnesses/agy.mjs";
 import { CLAUDE_CODE } from "./harnesses/claude.mjs";
@@ -77,6 +78,7 @@ export {
 
 export const RUNTIMES = [codex, pi, copilot, muse, minimax, agy, omp, kimi, grok, dsh, opencode, vibe].map((runtime) => ({
   ...runtime,
+  ...runtime.configureInstall?.(harnessById(runtime.install), runtime.install),
   tools: `${SKILLS}/poteto-mode/references/${runtime.mapping}`,
   notesHeader: `| Skill | On ${runtime.name} |`,
   preamble: runtime.skillPreambles

@@ -97,7 +97,7 @@ export function renderWakeUpVerdicts(runtime) {
     (entry) => `| ${entry.when} | ${verdict(entry.answer)} | ${entry.condition} *(evidence: ${entry.evidence})* |`,
   );
   return [
-    "Stamped from `tools/runtimes.mjs` (edit there, rerun `tools/generate.mjs`). Unknown or unverified client modes count as unable to wake themselves after the turn ends; run active-turn work only.",
+    `Stamped from \`tools/harnesses/${runtime.id}.mjs\` (edit there, rerun \`tools/generate.mjs\`). Unknown or unverified client modes count as unable to wake themselves after the turn ends; run active-turn work only.`,
     "",
     "| Client / session | Wake-up verdict | Conditions and evidence |",
     "| --- | --- | --- |",
@@ -121,7 +121,8 @@ export function obligationFaults(subject, { read, exists }) {
   const faults = [];
   const fail = (field, message) => faults.push(`${subject.name}: ${field} ${message}`);
 
-  if (typeof subject.id !== "string" || !/^[a-z0-9-]+$/.test(subject.id)) {
+  const validId = typeof subject.id === "string" && /^[a-z0-9-]+$/.test(subject.id);
+  if (!validId) {
     fail("id", "must be a lowercase slug (letters, digits, hyphens)");
   }
   if (typeof subject.install !== "string" || !harnessById(subject.install)) {
@@ -226,6 +227,7 @@ export function obligationFaults(subject, { read, exists }) {
   }
 
   const wake = subject.wakeUp;
+  const beforeWake = faults.length;
   if (!Array.isArray(wake) || !wake.length) {
     fail("wakeUp", `must list { when, answer, stated } for each kind of session, with answer one of ${Object.keys(WAKE_UP_ANSWERS).join(", ")}`);
   } else {
@@ -245,6 +247,10 @@ export function obligationFaults(subject, { read, exists }) {
         fail("wakeUp", `${at} must declare condition and evidence when stampWakeUp is enabled`);
       }
       if (subject.tools !== undefined && entry.doc !== undefined) fail("wakeUp", `${at} names doc ${entry.doc}, but its answer belongs in ${subject.tools}`);
+      if (subject.stampWakeUp) {
+        if (entry.stated !== undefined) fail("wakeUp", `${at} must keep the verdict in the adapter and generated table`);
+        continue;
+      }
       const doc = subject.tools ?? entry.doc;
       const counted = entry.answer === "able" ? "able" : "unable";
       if (!reason(entry.stated) || !WAKE_UP_ANSWERS[entry.answer].test(entry.stated)) {
@@ -255,6 +261,11 @@ export function obligationFaults(subject, { read, exists }) {
         const lines = read(doc).split("\n").filter((each) => each.includes(entry.stated));
         if (!lines.length) fail("wakeUp", `${at} ${doc} does not say "${entry.stated}"`);
         else if (!lines.some((each) => WAKE_UP_ROW.test(each))) fail("wakeUp", `${at} ${doc} says "${entry.stated}" outside a row that names \`loop\` or ScheduleWakeup`);
+      }
+    }
+    if (subject.stampWakeUp && validId && faults.length === beforeWake) {
+      if (!subject.tools || !exists(subject.tools) || !read(subject.tools).includes(`\n### Wake-up verdicts\n\n${renderWakeUpVerdicts(subject)}\n`)) {
+        fail("wakeUp", `${subject.tools}: Wake-up verdicts are stale or missing`);
       }
     }
   }

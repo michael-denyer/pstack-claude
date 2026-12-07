@@ -15,7 +15,7 @@ On Antigravity, read the [platform mapping](../poteto-mode/references/agy-tools.
 
 On Vibe, read the [platform mapping](../poteto-mode/references/vibe-tools.md), including its per-skill notes, before following this skill.
 
-On Freehand, read the [platform mapping](../poteto-mode/references/freehand-tools.md), including its per-skill notes, before following this skill.
+On Freehand, read the [platform mapping](../poteto-mode/references/freehand-tools.md), including its per-skill notes, before following this skill. If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/freehand-tools.md` from its directory.
 
 Write the current runtime's per-role model override sheet. Each pstack skill names a default model inline; the override sheet adapts those defaults to the models you actually have access to.
 

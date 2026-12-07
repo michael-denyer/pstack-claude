@@ -59,7 +59,6 @@ export const DECLARED = {
     unmapped: {
       "plugin-dev": noPluginDev("freehand-tools.md", "Freehand"),
       ".claude/skills": "freehand-tools.md gives Freehand's own project and user skill directories",
-      "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "The reflect row exports the active Freehand session through the CLI",
       "~/.claude/orchestrate": noStore("Freehand"),
       mcp__: MCP_DESKTOP_ONLY,
     },
@@ -231,7 +230,6 @@ describe("declared mapping coverage", () => {
       "Vibe: mcp__",
       "Freehand: plugin-dev",
       "Freehand: .claude/skills",
-      "Freehand: ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects",
       "Freehand: ~/.claude/orchestrate",
       "Freehand: mcp__",
     ]);

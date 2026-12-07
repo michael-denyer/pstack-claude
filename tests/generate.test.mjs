@@ -544,8 +544,13 @@ describe("lead lines", () => {
       "On Vibe, read the [platform mapping](../poteto-mode/references/vibe-tools.md), including its per-skill notes, before following this skill.",
     );
     const freehand = RUNTIMES.find((r) => r.id === "freehand");
-    expect(leads.get("plugins/pstack/skills/reflect/SKILL.md")).toContain(freehand.preamble);
-    expect(leads.get("plugins/pstack/skills/setup-pstack/SKILL.md")).toContain(freehand.preamble);
+    expect(freehand.preamble).toContain("find `poteto-mode` in the skill catalog");
+    for (const skill of [
+      "automate-me", "create-formal-verification-skill", "create-verification-skill", "maintain-formal-verification-skill",
+      "maintain-verification-skill", "recall", "reflect", "setup-pstack", "show-me-your-work",
+    ]) {
+      expect(leads.get(`plugins/pstack/skills/${skill}/SKILL.md`)).toContain(freehand.preamble);
+    }
     expect(RUNTIMES.find((r) => r.name === "Kimi Code CLI").preamble).toBeNull();
     expect(pi.preamble).toBeNull();
     expect(RUNTIMES.find((r) => r.name === "MiniMax Code").preamble).toBeNull();

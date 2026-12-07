@@ -82,10 +82,10 @@ export const RUNTIMES = [codex, pi, copilot, muse, minimax, agy, omp, kimi, grok
   ...runtime.configureInstall?.(harnessById(runtime.install), runtime.install),
   tools: `${SKILLS}/poteto-mode/references/${runtime.mapping}`,
   notesHeader: `| Skill | On ${runtime.name} |`,
-  preamble: runtime.skillPreambles
+  preamble: runtime.preamble ?? (runtime.skillPreambles
     ? `On ${runtime.name}, read the [platform mapping](../poteto-mode/references/${runtime.mapping}), ` +
       "including its per-skill notes, before following this skill."
-    : null,
+    : null),
 }));
 
 export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];

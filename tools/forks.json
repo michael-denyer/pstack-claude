@@ -230,7 +230,7 @@
     },
     "plugins/pstack/skills/reflect/SKILL.md": {
       "kind": "port-feature",
-      "why": "Finds the session transcript with the port's find-transcript.mjs under the Claude Code projects directory that claude-project-dir.mjs prints, so a reflect run can read turns compacted out of its context, and edits a skill copy under the Claude Code skills directories. Before approval it says that the copy of a pstack skill is a separate skill, which pstack's routing can keep bypassing. It also indexes a transcript too large to read in full with index-transcript.mjs, answers a decision question in the request after the findings, and edits an existing project or personal skill in place. The Freehand preamble points to its active-session export and trusted project skill directory.",
+      "why": "Finds the session transcript with the port's find-transcript.mjs under the Claude Code projects directory that claude-project-dir.mjs prints, so a reflect run can read turns compacted out of its context, and edits a skill copy under the Claude Code skills directories. Before approval it says that the copy of a pstack skill is a separate skill, which pstack's routing can keep bypassing. It also indexes a transcript too large to read in full with index-transcript.mjs, answers a decision question in the request after the findings, and edits an existing project or personal skill in place. The Freehand preamble points to its active-session journal and trusted project skill directory.",
       "since": "0.1.0",
       "upstream": "not-proposed"
     },

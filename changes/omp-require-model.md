@@ -1,0 +1,1 @@
+OMP refuses `poteto-agent` task calls without a model when the model sheet specifies concrete role selectors, so the agent can retry with the correct selector instead of silently inheriting the parent model.

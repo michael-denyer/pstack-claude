@@ -57,7 +57,21 @@ import { Value } from "typebox/value";
 
 import { harnessById } from "../installer/lib/harnesses.mjs";
 import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
-import { declaredUnknowns, OBLIGED, obligationFaults, PLATFORM_ADAPTATION_OPEN, platformAdaptation, registryFaults, RUNTIMES, roleSkills } from "./runtimes.mjs";
+import {
+  autoRoutingRuntimesSentence,
+  declaredUnknowns,
+  envOptOutPhrase,
+  envOptOutSheetOnlyClause,
+  envOptOutSheetSentence,
+  OBLIGED,
+  obligationFaults,
+  PLATFORM_ADAPTATION_OPEN,
+  platformAdaptation,
+  registryFaults,
+  RUNTIMES,
+  roleSkills,
+  sessionHookRuntimesSentence,
+} from "./runtimes.mjs";
 import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree, walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -449,6 +463,67 @@ export function regions(models) {
       locate: lineStartingWith(ROLE_SKILLS_LINE),
       render: () => [`${ROLE_SKILLS_LINE} ${roleSkills(models).map(code).join(", ")}.`],
     },
+    {
+      file: skillFile("setup-pstack").replace("SKILL.md", "references/runtimes.md"),
+      name: "session hook runtime list",
+      locate: lineStartingWith("The role lines are the same everywhere."),
+      render: (lines, range) => [
+        lines[range[0]].replace(/The `session hook` line applies to [^.]+?\./, sessionHookRuntimesSentence()),
+      ],
+    },
+    {
+      file: skillFile("setup-pstack"),
+      name: "PSTACK_SESSION_HOOK scope",
+      locate: lineStartingWith("On Claude Code, the plugin's `SessionStart` hook"),
+      render: (lines, range) => [
+        lines[range[0]].replace(
+          /On Claude Code, and on [^,]+(?:, [^,]+)* when the runtime passes the variable to its hooks,/,
+          `${envOptOutPhrase()[0].toUpperCase()}${envOptOutPhrase().slice(1)},`,
+        ),
+      ],
+    },
+    {
+      file: skillFile("setup-pstack"),
+      name: "PSTACK_SESSION_HOOK confirm scope",
+      locate: lineStartingWith("Tell the user where the override was written,"),
+      render: (lines, range) => [
+        lines[range[0]]
+          .replace(
+            /on Claude Code, or on [^,]+(?:, [^,]+)* when the runtime passes the variable to its hooks,/,
+            `${envOptOutPhrase("or")},`,
+          )
+          .replace(
+            /MiniMax Code passes its hooks a fixed set of variables, and the [^.]+? plugins read only the sheet/,
+            envOptOutSheetOnlyClause(),
+          ),
+      ],
+    },
+    {
+      file: "README.md",
+      name: "automatic routing summary",
+      locate: lineStartingWith("pstack provides automatic routing on "),
+      render: (lines, range) => [
+        lines[range[0]].replace(/^pstack provides automatic routing on [^.]+?\./, autoRoutingRuntimesSentence()),
+      ],
+    },
+    {
+      file: ".github/ISSUE_TEMPLATE/bug_report.yml",
+      name: "runtime dropdown options",
+      locate: (lines) => {
+        const idLine = lines.indexOf("    id: runtime");
+        if (idLine === -1) return null;
+        const opts = lines.indexOf("      options:", idLine);
+        if (opts === -1) return null;
+        let end = opts + 1;
+        while (end < lines.length && lines[end].startsWith("        - ")) end++;
+        return [opts + 1, end];
+      },
+      render: () => [
+        ...OBLIGED.map((subject) => `        - ${subject.name}`),
+        "        - Another harness",
+        "        - More than one, or not specific to a runtime",
+      ],
+    },
   ];
 }
 
@@ -517,7 +592,7 @@ export function applyRegions(file, text, models, { strict = true } = {}) {
       if (strict) throw new Error(`${file}: no anchor for the ${region.name} to stamp`);
       continue;
     }
-    lines.splice(range[0], range[1] - range[0], ...region.render());
+    lines.splice(range[0], range[1] - range[0], ...region.render(lines, range));
   }
   return lines.join("\n");
 }
@@ -745,8 +820,7 @@ function overrideSheetBlock(models) {
     "`default effort` sets the level for a value without one; `session` uses the runtime's platform mapping to start from the parent session's effort. On Codex this requires active-turn metadata or an explicit effort choice. " +
     "`session hook: off` stops the supported runtime's pstack routing hook from injecting the poteto-mode mandate; " +
     "any other value, or no line, leaves it on. " +
-    "Setting `PSTACK_SESSION_HOOK=off` in the environment also keeps the hook off on Claude Code, and on Codex, GitHub Copilot, Muse, and Antigravity when the runtime passes the variable to its hooks; " +
-    "MiniMax Code passes its hooks a fixed set of variables, and the OMP, OpenCode, and Pi plugins read only the sheet.\n\n" +
+    envOptOutSheetSentence() + "\n\n" +
     rows +
     `\n\ndefault effort: ${models.defaultEffort}\nsession hook: on`
   );
@@ -983,6 +1057,28 @@ export function plan(root, models) {
     put(path, read(source));
   }
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
+  // Stamp the shared routing criteria and routing paragraph from
+  // session-start-context.md into every Build mandate copy so they never drift.
+  const baseMandatePath = `${PLUGIN}/hooks/session-start-context.md`;
+  const baseLines = read(baseMandatePath).split("\n");
+  const criteriaStart = baseLines.findIndex((line) => line.startsWith("- "));
+  const criteriaEnd = baseLines.findIndex((line) => line.startsWith("It routes"));
+  const sharedCriteria = baseLines.slice(criteriaStart, criteriaEnd + 1);
+  for (const entry of readdirSync(join(root, PLUGIN, "hooks")).sort()) {
+    if (!entry.endsWith(".md") || entry === "session-start-context.md") continue;
+    const rel = `${PLUGIN}/hooks/${entry}`;
+    if (!read(rel).includes("when a task meets any of these:")) continue;
+    stamp(rel, (text) => {
+      const lines = text.split("\n");
+      const start = lines.findIndex((line) => line.startsWith("- "));
+      const end = lines.findIndex((line) => line.startsWith("It routes"));
+      if (start === -1 || end === -1 || end < start) {
+        throw new Error(`${rel}: missing shared routing criteria block to stamp`);
+      }
+      lines.splice(start, end - start + 1, ...sharedCriteria);
+      return lines.join("\n");
+    });
+  }
   for (const agent of claudeAgents(root)) {
     put(`${VIBE_EXT_DIR}/agents/${agent.name}.toml`, vibeAgentToml(agent));
   }

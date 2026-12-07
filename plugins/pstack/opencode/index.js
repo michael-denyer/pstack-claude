@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isSessionHookOff, readSheetText } from "../lib/model-sheet.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const skillsDir = join(root, "skills");
@@ -33,15 +34,7 @@ function readAgents() {
 
 function hookEnabled() {
   const config = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-  try {
-    const bytes = readFileSync(join(config, "opencode", "pstack-models.md"));
-    const text = bytes[0] === 0xff && bytes[1] === 0xfe
-      ? new TextDecoder("utf-16le", { fatal: true, ignoreBOM: true }).decode(bytes)
-      : bytes.toString("utf8");
-    return !text.replace(/^\uFEFF/, "").split(/\r?\n/).includes("session hook: off");
-  } catch {
-    return true;
-  }
+  return !isSessionHookOff(readSheetText(join(config, "opencode", "pstack-models.md")));
 }
 
 export default {

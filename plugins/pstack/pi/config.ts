@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
+import { isSessionHookOff, readSheetText, splitSheetLines } from "../lib/model-sheet.mjs";
+
 const PARENT_MODEL_ALIASES = ["inherit-parent", "auto"];
 
 // A parent passes it to each agent it starts, so the agent knows its depth.
@@ -88,7 +90,7 @@ interface Sheet {
 }
 
 export function parseSheet(text: string): Sheet {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const lines = splitSheetLines(text);
   const piModels = new Map<string, string>();
   for (const line of lines) {
     const m = /^pi models:\s*(.*)$/.exec(line.trim());
@@ -100,7 +102,7 @@ export function parseSheet(text: string): Sheet {
   }
   return {
     text,
-    hookOff: lines.some((l) => l === "session hook: off"),
+    hookOff: isSessionHookOff(lines),
     askToolOff: lines.some((l) => l === "pi ask tool: off"),
     agentToolsOff: lines.some((l) => l === "pi agent tools: off"),
     hcHost: lines.some((l) => l === "pi agent host: hc"),
@@ -136,23 +138,10 @@ function projectSheetFile(cwd: string): string | undefined {
 
 export function readSheet(agentDir: string, cwd?: string): Sheet | undefined {
   const file = (cwd ? projectSheetFile(cwd) : undefined) ?? join(agentDir, "pstack-models.md");
-  let bytes: Buffer;
-  try {
-    bytes = readFileSync(file);
-  } catch {
-    // An absent or unreadable sheet leaves the defaults in place, as the session hooks do.
-    return undefined;
-  }
-  // Windows PowerShell 5.1's `>` writes UTF-16 LE with a byte-order mark. A
-  // sheet that is not valid UTF-16 LE counts as absent, as in the session hooks.
-  if (bytes[0] !== 0xff || bytes[1] !== 0xfe) return parseSheet(bytes.toString("utf8"));
-  try {
-    // ignoreBOM keeps the byte-order mark, so parseSheet drops exactly one, as for
-    // UTF-8. A Node built without ICU throws here, and the sheet counts as absent.
-    return parseSheet(new TextDecoder("utf-16le", { fatal: true, ignoreBOM: true }).decode(bytes));
-  } catch {
-    return undefined;
-  }
+  // An absent, unreadable, or invalid UTF-16 LE sheet leaves defaults in place,
+  // as in the session hooks.
+  const text = readSheetText(file);
+  return text === undefined ? undefined : parseSheet(text);
 }
 
 // The parts of models.json the extension reads; the generator checks the rest.

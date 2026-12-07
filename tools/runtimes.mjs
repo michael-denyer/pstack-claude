@@ -62,6 +62,7 @@ const SESSION_START_SH = `${PLUGIN}/hooks/session-start.sh`;
 const SESSION_START_PS1 = `${PLUGIN}/hooks/session-start.ps1`;
 const READ_SHEET_SH = `${SKILLS}/setup-pstack/scripts/read-sheet.sh`;
 const SHEET_AWK = `${SKILLS}/setup-pstack/scripts/sheet.awk`;
+const MODEL_SHEET_JS = `${PLUGIN}/lib/model-sheet.mjs`;
 const OFF_CASES = "tests/session-hook-off.test.mjs";
 const WINDOWS_OFF_CASES = "tests/session-hook-windows.test.mjs";
 
@@ -72,6 +73,8 @@ export const CLAUDE_CODE = {
   id: "claude",
   install: "claude",
   name: "Claude Code",
+  routing: "hook",
+  envOptOut: "always",
   windowsHook: {
     form: "unknown",
     file: "hooks/hooks.json",
@@ -100,6 +103,8 @@ export const RUNTIMES = [
     id: "codex",
     install: "codex",
     name: "Codex",
+    routing: "hook",
+    envOptOut: "if-forwarded",
     key: "codex",
     mapping: "codex-tools.md",
     modelNames: codexModelNamesSection,
@@ -129,11 +134,13 @@ export const RUNTIMES = [
     id: "pi",
     install: "pi",
     name: "Pi",
+    routing: "module",
+    envOptOut: "sheet-only",
     key: "pi",
     mapping: "pi-tools.md",
     modelNames: piModelNamesSection,
     windowsHook: { form: "module", file: "pi/index.ts" },
-    sheetReaders: [{ file: `${PLUGIN}/pi/config.ts`, cases: "tests/pi/prompt.test.mjs" }],
+    sheetReaders: [{ file: `${PLUGIN}/pi/config.ts`, through: [MODEL_SHEET_JS], cases: "tests/pi/prompt.test.mjs" }],
     reflect: { folder: "`.pi/skills/<skill>/`", stated: "copy the skill folder there: `.pi/skills/<skill>/` for a project copy" },
     sessionHookOff: { form: "keeps-roles", cases: OFF_CASES },
     wakeUp: [
@@ -149,6 +156,8 @@ export const RUNTIMES = [
     id: "copilot",
     install: "copilot",
     name: "GitHub Copilot",
+    routing: "hook",
+    envOptOut: "if-forwarded",
     mapping: "copilot-tools.md",
     modelNames: copilotModelNamesSection,
     windowsHook: { form: "powershell", file: "hooks/copilot-hooks.json" },
@@ -189,6 +198,8 @@ export const RUNTIMES = [
     id: "muse",
     install: "muse",
     name: "Muse",
+    routing: "hook",
+    envOptOut: "if-forwarded",
     key: "muse",
     mapping: "muse-tools.md",
     modelNames: museModelNamesSection,
@@ -223,6 +234,8 @@ export const RUNTIMES = [
     id: "minimax",
     install: "minimax",
     name: "MiniMax Code",
+    routing: "hook",
+    envOptOut: "blocked",
     mapping: "minimax-tools.md",
     modelNames: minimaxModelNamesSection,
     windowsHook: {
@@ -245,6 +258,8 @@ export const RUNTIMES = [
     id: "agy",
     install: "agy",
     name: "Antigravity",
+    routing: "hook",
+    envOptOut: "if-forwarded",
     mapping: "agy-tools.md",
     modelNames: agyModelNamesSection,
     windowsHook: { form: "polyglot", file: "hooks.json" },
@@ -280,10 +295,12 @@ export const RUNTIMES = [
     id: "omp",
     install: "omp",
     name: "OMP",
+    routing: "module",
+    envOptOut: "sheet-only",
     mapping: "omp-tools.md",
     modelNames: ompModelNamesSection,
     windowsHook: { form: "module", file: "omp/index.mjs" },
-    sheetReaders: [{ file: `${PLUGIN}/omp/index.mjs`, cases: "tests/omp.test.mjs" }],
+    sheetReaders: [{ file: `${PLUGIN}/omp/index.mjs`, through: [MODEL_SHEET_JS], cases: "tests/omp.test.mjs" }],
     reflect: { folder: "`.omp/skills/<skill>/`", stated: "copy the skill folder there: `.omp/skills/<skill>/` for a project copy" },
     sessionHookOff: { form: "drops-mandate", cases: OFF_CASES },
     wakeUp: [{ when: "any session", answer: "unable", stated: "Only the user can start it, so count the session as unable to wake itself" }],
@@ -296,6 +313,8 @@ export const RUNTIMES = [
     id: "kimi",
     install: "kimi",
     name: "Kimi Code CLI",
+    routing: "prompt",
+    envOptOut: "none",
     mapping: "kimi-tools.md",
     modelNames: kimiModelNamesSection,
     windowsHook: { form: "none", why: "no hook: kimi.plugin.json's systemPromptPath loads hooks/kimi-instructions.md as text" },
@@ -322,6 +341,8 @@ export const RUNTIMES = [
     id: "grok",
     install: "grok",
     name: "Grok Build",
+    routing: "hint",
+    envOptOut: "none",
     mapping: "grok.md",
     modelNames: grokModelNamesSection,
     windowsHook: { form: "none", why: "no hook: the routing instruction ships as the grok/skills/pstack-routing skill" },
@@ -340,6 +361,8 @@ export const RUNTIMES = [
     id: "dsh",
     install: "skills",
     name: "DeepSeek Harness",
+    routing: "none",
+    envOptOut: "none",
     mapping: "dsh-tools.md",
     modelNames: dshModelNamesSection,
     windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
@@ -362,10 +385,12 @@ export const RUNTIMES = [
     id: "opencode",
     install: "opencode",
     name: "OpenCode 2",
+    routing: "module",
+    envOptOut: "sheet-only",
     mapping: "opencode-tools.md",
     modelNames: openCodeModelNamesSection,
     windowsHook: { form: "module", file: "opencode/index.js" },
-    sheetReaders: [{ file: `${PLUGIN}/opencode/index.js`, cases: "tests/opencode.test.mjs" }],
+    sheetReaders: [{ file: `${PLUGIN}/opencode/index.js`, through: [MODEL_SHEET_JS], cases: "tests/opencode.test.mjs" }],
     reflect: {
       unknown:
         "opencode-tools.md calls `.claude/skills/` a Claude-specific path that proves no load, and names no folder " +
@@ -393,6 +418,8 @@ export const RUNTIMES = [
     id: "vibe",
     install: "vibe",
     name: "Vibe",
+    routing: "hook",
+    envOptOut: "if-forwarded",
     mapping: "vibe-tools.md",
     modelNames: vibeModelNamesSection,
     // Vibe 3.2 runs a hook's command in the session's shell on Windows: Git
@@ -1304,6 +1331,37 @@ export function obligationFaults(subject, { read, exists }) {
 }
 
 export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];
+
+const englishList = (items, conj = "and") =>
+  items.length <= 1 ? (items[0] ?? "") : items.length === 2 ? `${items[0]} ${conj} ${items[1]}` : `${items.slice(0, -1).join(", ")}, ${conj} ${items.at(-1)}`;
+
+// Derived prose sentences stamped into README.md, setup-pstack, and the
+// override sheet so adding a harness cannot leave a runtime list behind.
+export function autoRoutingRuntimesSentence() {
+  const names = OBLIGED.filter((r) => ["hook", "module", "prompt"].includes(r.routing)).map((r) => r.name);
+  return `pstack provides automatic routing on ${englishList(names)}.`;
+}
+
+export function sessionHookRuntimesSentence() {
+  const plugins = OBLIGED.filter((r) => r.sessionHookOff.form !== "none" && r.id !== "pi").map((r) => r.name);
+  return `The \`session hook\` line applies to the ${englishList(plugins)} plugins and to the pstack Pi extension.`;
+}
+
+export function envOptOutPhrase(conj = "and") {
+  const always = OBLIGED.filter((r) => r.envOptOut === "always").map((r) => r.name);
+  const forwarded = OBLIGED.filter((r) => r.envOptOut === "if-forwarded").map((r) => r.name);
+  return `on ${englishList(always, conj)}, ${conj} on ${englishList(forwarded, conj)} when the runtime passes the variable to its hooks`;
+}
+
+export function envOptOutSheetOnlyClause() {
+  const blocked = OBLIGED.filter((r) => r.envOptOut === "blocked").map((r) => r.name);
+  const sheetOnly = OBLIGED.filter((r) => r.envOptOut === "sheet-only").map((r) => r.name);
+  return `${englishList(blocked)} passes its hooks a fixed set of variables, and the ${englishList(sheetOnly)} plugins read only the sheet`;
+}
+
+export function envOptOutSheetSentence() {
+  return `Setting \`PSTACK_SESSION_HOOK=off\` in the environment also keeps the hook off ${envOptOutPhrase()}; ${envOptOutSheetOnlyClause()}.`;
+}
 
 export const runtimeById = (id) => OBLIGED.find((subject) => subject.id === id);
 

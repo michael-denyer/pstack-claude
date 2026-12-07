@@ -55,7 +55,6 @@ import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { harnessById } from "../installer/lib/harnesses.mjs";
 import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
 import {
   autoRoutingRuntimesSentence,
@@ -70,10 +69,13 @@ import {
   registryFaults,
   renderWakeUpVerdicts,
   RUNTIMES,
-  roleSkills,
   sessionHookRuntimesSentence,
+  vibeAgentToml,
+  vibeDescription,
 } from "./runtimes.mjs";
 import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree, walk } from "./validate-skills.mjs";
+
+export { vibeAgentToml, vibeDescription };
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -98,18 +100,14 @@ export const PORTABLE_ASSETS = [
   { source: "NOTICE-skills.md", target: "poteto-mode/references/licenses/NOTICE.md" },
 ];
 
-const VIBE_EXT_DIR = `${PLUGIN}/${harnessById("vibe").layout.add.find((entry) => entry.to === "ai.mistral.vibe").from}`;
-
 // The generator removes every entry of these directories that no planned path
-// runs through, so no hand-written file may live in one.
+// runs through, so no hand-written file may live in one. Harness-specific owned
+// directories are declared on their adapters under tools/harnesses/.
 export const OWNED_DIRS = [
   `${SKILLS}/poteto-mode/references/agents`,
   `${SKILLS}/poteto-mode/references/licenses`,
-  `${VIBE_EXT_DIR}/agents`,
+  ...RUNTIMES.flatMap((runtime) => runtime.ownedDirs ?? []),
 ];
-
-// Codex's per-skill metadata, planned for every principle leaf.
-const CODEX_PRINCIPLE_POLICY = "policy:\n  allow_implicit_invocation: false\n";
 
 // Replace the manifest's single "version" value, preserving all formatting.
 // Exactly one "version" field per manifest is a precondition: a second one
@@ -384,7 +382,6 @@ const lineStartingWith = (prefix) => (lines) => {
 const blankPadded = (body) => ["", ...body.split("\n"), ""];
 
 const SHEET_ROLES_OPEN = "  # Stamped from plugins/pstack/models.json; edit there and rerun tools/generate.mjs.";
-const ROLE_SKILLS_LINE = "Skills that dispatch on role models:";
 
 // awk string literals: models.json role labels and effort levels hold no quote
 // or backslash, which parseModels does not check, so check here.
@@ -461,24 +458,7 @@ export function regions(models) {
       locate: between(SHEET_ROLES_OPEN, "  return n"),
       render: () => sheetRoles(models),
     },
-    {
-      file: skillFile("setup-pstack").replace("SKILL.md", "copilot.md"),
-      name: "roles by tier",
-      locate: tableRows("| Tier | Roles |", "| "),
-      render: () =>
-        [
-          ["Default", "default"],
-          ["Strongest", "strongest"],
-          ["Worker", "worker"],
-          ["Panel", "panel"],
-        ].map(([label, tier]) => `| ${label} | ${models.roles.filter((r) => r.tier === tier).map((r) => code(r.role)).join(", ")} |`),
-    },
-    {
-      file: `${PLUGIN}/hooks/session-start-copilot.md`,
-      name: "role-model skill list",
-      locate: lineStartingWith(ROLE_SKILLS_LINE),
-      render: () => [`${ROLE_SKILLS_LINE} ${roleSkills(models).map(code).join(", ")}.`],
-    },
+    ...RUNTIMES.flatMap((runtime) => runtime.extraRegions?.(models, { lineStartingWith, tableRows }) ?? []),
     {
       file: skillFile("setup-pstack").replace("SKILL.md", "references/runtimes.md"),
       name: "session hook runtime list",
@@ -989,34 +969,6 @@ export function claudeAgents(root) {
     });
 }
 
-// Vibe caps a subagent description at 300 characters. Cut at the last sentence
-// that fits, and refuse a first sentence that does not, so a human shortens the
-// source rather than the generator inventing a description.
-export function vibeDescription(description, file) {
-  if (description.length <= 300) return description;
-  let out = "";
-  for (const sentence of description.match(/[^.!?]+[.!?]+/g) ?? []) {
-    if ((out + sentence).trim().length > 300) break;
-    out += sentence;
-  }
-  out = out.trim();
-  if (!out) throw new Error(`${file}: the first sentence exceeds Vibe's 300-character description limit`);
-  return out;
-}
-
-// One Vibe subagent document. JSON string escaping is a subset of TOML's basic
-// string escapes, so the instructions survive quotes, backslashes and newlines.
-export function vibeAgentToml({ file, name, description, instructions }) {
-  return [
-    `# Generated from ${file} by tools/generate.mjs.`,
-    "schema_version = 1",
-    'agent_type = "subagent"',
-    `description = ${JSON.stringify(vibeDescription(description, file))}`,
-    `instructions = ${JSON.stringify(instructions)}`,
-    "",
-  ].join("\n");
-}
-
 export function plan(root, models) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
   const version = read("VERSION").trim();
@@ -1047,15 +999,15 @@ export function plan(root, models) {
   }
   // Checked here so a table that disagrees with the public skills fails before anything is written.
   slashCommands(read(COMMANDS_DOC), publicSkills(join(root, SKILLS)));
+  const skills = agentSkills(join(root, SKILLS));
+  const agents = claudeAgents(root);
   for (const runtime of RUNTIMES.filter((r) => r.stampManifest)) {
     stamp(runtime.manifest, (text) =>
-      runtime.stampManifest(text, { skills: agentSkills(join(root, SKILLS)).map(({ name }) => name) }),
+      runtime.stampManifest(text, { skills: skills.map(({ name }) => name) }),
     );
   }
-  // #543: Codex ignores user-invocable, so principle leaves reach its catalog
-  // unless per-skill policy metadata opts them out of implicit invocation.
-  for (const { name } of agentSkills(join(root, SKILLS)).filter(({ name }) => name.startsWith("principle-"))) {
-    put(`${SKILLS}/${name}/agents/openai.yaml`, CODEX_PRINCIPLE_POLICY);
+  for (const runtime of RUNTIMES.filter((r) => r.planFiles)) {
+    runtime.planFiles({ root, skills, agents, put, stamp });
   }
   for (const dir of OWNED_DIRS) {
     const outer = OWNED_DIRS.find((other) => dir.startsWith(`${other}/`));
@@ -1094,9 +1046,6 @@ export function plan(root, models) {
       lines.splice(start, end - start + 1, ...sharedCriteria);
       return lines.join("\n");
     });
-  }
-  for (const agent of claudeAgents(root)) {
-    put(`${VIBE_EXT_DIR}/agents/${agent.name}.toml`, vibeAgentToml(agent));
   }
   return { files, ownedDirs: OWNED_DIRS };
 }

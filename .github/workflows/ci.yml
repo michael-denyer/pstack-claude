@@ -88,6 +88,40 @@ jobs:
         run: bun test --timeout 10000 tests/session-hook-windows.test.mjs
         env:
           PSTACK_REQUIRE_WINDOWS_HOOK: "1"
+      # Pin PSScriptAnalyzer by SHA-256 from its GitHub release archive rather
+      # than pulling unpinned from PSGallery. PSAvoidUsingWriteHost is excluded
+      # because session-start.ps1 intentionally writes exact UTF-8 bytes via
+      # [Console]::Write without an extra newline.
+      - name: Lint PowerShell scripts with PSScriptAnalyzer
+        shell: bash
+        env:
+          PSSA_VERSION: "1.25.0"
+          PSSA_SHA256: 14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60
+          PSSA_ZIP: ${{ runner.temp }}/psscriptanalyzer.zip
+          PSSA_DEST: ${{ runner.temp }}/psscriptanalyzer
+        run: |
+          set -eo pipefail
+          curl --proto '=https' --tlsv1.2 --fail --no-progress-meter --show-error --location \
+            --output "$PSSA_ZIP" \
+            "https://github.com/PowerShell/PSScriptAnalyzer/releases/download/$PSSA_VERSION/PSScriptAnalyzer.$PSSA_VERSION.nupkg"
+          echo "$PSSA_SHA256  $PSSA_ZIP" | sha256sum --check
+          # shellcheck disable=SC2016 # PowerShell expands these, not bash
+          pwsh -NoProfile -NonInteractive -Command '
+            $ErrorActionPreference = "Stop"
+            $ProgressPreference = "SilentlyContinue"
+            Expand-Archive -LiteralPath $env:PSSA_ZIP -DestinationPath $env:PSSA_DEST -Force
+            Import-Module (Join-Path $env:PSSA_DEST "PSScriptAnalyzer.psd1")
+            $files = @(git ls-files "*.ps1")
+            if ($files.Count -eq 0) { throw "No tracked .ps1 files found" }
+            $findings = @(foreach ($file in $files) {
+              [Console]::Error.WriteLine("Analyzing $file")
+              Invoke-ScriptAnalyzer -Path $file -Severity Error,Warning -ExcludeRule PSAvoidUsingWriteHost
+            })
+            if ($findings.Count -gt 0) {
+              $findings | Format-Table -AutoSize RuleName,Severity,ScriptName,Line,Message
+              exit 1
+            }
+          '
 
   windows-worktree-audit:
     name: Windows worktree audit

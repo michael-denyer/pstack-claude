@@ -150,7 +150,9 @@ if (Test-Path -LiteralPath $sheet -PathType Leaf) {
         # count or an unpaired surrogate.
         $encoding = if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { [System.Text.UnicodeEncoding]::new($false, $false, $true) } else { [System.Text.UTF8Encoding]::new($false) }
         $sheetLines = ($encoding.GetString($bytes) -replace '^\uFEFF', '') -split "\r?\n"
-    } catch { }
+    } catch {
+        $sheetLines = $null
+    }
 }
 # Off drops the mandate. The Copilot and Muse hooks go on to inject the
 # sheet's checked role lines without it, as session-start.sh does.

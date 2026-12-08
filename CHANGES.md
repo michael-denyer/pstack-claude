@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.180 - Automatic Homebrew formula updates
+
+The [Homebrew tap](https://github.com/michael-denyer/homebrew-tap) checks for new stable releases every six hours. Its updater opens a formula PR pinned to the tested release commit and merges it after the tap’s required checks pass.
+
 ## 0.9.179 - Lean proof charts, /no-prose, and Freehand skills
 
 Freehand can use pstack's skills. Run `open-pstack --only freehand` to link them into Freehand's user skill directory and invoke `/poteto-mode` in a fresh session. The [Freehand mapping](plugins/pstack/skills/poteto-mode/references/freehand-tools.md) covers its shell-based tools and session model settings.

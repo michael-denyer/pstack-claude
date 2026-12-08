@@ -1,1 +1,0 @@
-The [Homebrew tap](https://github.com/michael-denyer/homebrew-tap) checks for new stable releases every six hours. Its updater opens a formula PR pinned to the tested release commit and merges it after the tap’s required checks pass.

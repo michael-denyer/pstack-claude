@@ -168,12 +168,13 @@ function writeTranscript(fixture, rel, worktree, mtimeSeconds) {
   if (mtimeSeconds) utimesSync(path, mtimeSeconds, mtimeSeconds);
 }
 
-function runAudit(fixture, { prs = [], gh, transcripts = [fixture.transcripts] } = {}) {
+function runAudit(fixture, { prs = [], gh, transcripts = [fixture.transcripts], opencodeApi } = {}) {
   const warnings = [];
   const calls = [];
   const output = audit({
     repo: fixture.repo,
     transcripts,
+    opencodeApi,
     warn: (line) => warnings.push(line),
     gh: gh ?? ((args, cwd) => {
       calls.push({ args, cwd });
@@ -196,6 +197,61 @@ function rowUnderNode(fixture, worktree) {
   return rowFor(run.stdout.trimEnd().split("\n").map((line) => line.split("\t")), worktree);
 }
 const head = (worktree) => git("-C", worktree, "rev-parse", "HEAD");
+
+test("counts OpenCode's exact current Location in the audited project", () => {
+  const fixture = createFixture();
+  const original = addWorktree(fixture, "original");
+  const assigned = addWorktree(fixture, "assigned");
+  const other = addWorktree(fixture, "assigned-other");
+  const updated = Date.now();
+  const moved = { id: "ses_moved", parentID: "ses_parent", projectID: "project", location: { directory: assigned }, time: { updated } };
+  const { rows, warnings } = runAudit(fixture, {
+    opencodeApi: (path) => {
+      const url = new URL(path, "http://localhost");
+      if (url.pathname === "/api/location") return { directory: gitPath(fixture.repo), project: { id: "project" } };
+      if (url.searchParams.has("cursor")) return { data: [moved], cursor: { next: null } };
+      return {
+        data: [
+          { ...moved, id: "ses_elsewhere", location: { directory: other }, title: original },
+          { ...moved, id: "ses_other_project", projectID: "unrelated", location: { directory: original } },
+          { ...moved, id: "ses_nested", location: { directory: `${original}/nested` } },
+        ],
+        cursor: { next: "page+2/=" },
+      };
+    },
+  });
+  expect(warnings).toEqual([]);
+  expect(rowFor(rows, assigned).slice(6, 8)).toEqual([ymd(updated / 1000), "verify-recent-chat"]);
+  expect(rowFor(rows, other).slice(6, 8)).toEqual([ymd(updated / 1000), "verify-recent-chat"]);
+  expect(rowFor(rows, original).slice(6, 8)).toEqual(["-", "safe"]);
+});
+
+test("distinguishes an empty OpenCode list from unavailable or partial metadata", () => {
+  const fixture = createFixture();
+  const assigned = addWorktree(fixture, "assigned");
+  const quiet = addWorktree(fixture, "quiet");
+  const updated = Date.now();
+  const run = (page) => runAudit(fixture, {
+    opencodeApi: (path) => path.startsWith("/api/location?")
+      ? { directory: gitPath(fixture.repo), project: { id: "project" } }
+      : page(path),
+  });
+  const empty = run(() => ({ data: [], cursor: { next: null } }));
+  expect(rowFor(empty.rows, quiet).slice(6, 8)).toEqual(["-", "safe"]);
+  expect(empty.warnings).toEqual([]);
+
+  const unavailable = run(() => { throw new Error("service unavailable"); });
+  expect(rowFor(unavailable.rows, quiet).slice(6, 8)).toEqual(["?", "review"]);
+  expect(unavailable.warnings[0]).toContain("OpenCode");
+
+  const partial = run((path) => path.includes("cursor=") ? { data: [] } : {
+    data: [{ id: "ses_assigned", projectID: "project", location: { directory: assigned }, time: { updated } }],
+    cursor: { next: "next-page" },
+  });
+  expect(rowFor(partial.rows, quiet).slice(6, 8)).toEqual(["?", "review"]);
+  expect(rowFor(partial.rows, assigned).slice(6, 8)).toEqual([ymd(updated / 1000), "verify-recent-chat"]);
+  expect(partial.warnings[0]).toContain("OpenCode");
+});
 
 test("audits every worktree of a fixture repo end to end", () => {
   const fixture = createFixture();

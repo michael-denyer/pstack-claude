@@ -198,11 +198,14 @@ function rowUnderNode(fixture, worktree) {
 }
 const head = (worktree) => git("-C", worktree, "rev-parse", "HEAD");
 
-test("counts OpenCode's exact current Location in the audited project", () => {
+test("counts OpenCode's current Location at or under a worktree in the audited project", () => {
   const fixture = createFixture();
   const original = addWorktree(fixture, "original");
   const assigned = addWorktree(fixture, "assigned");
   const other = addWorktree(fixture, "assigned-other");
+  const host = addWorktree(fixture, "host");
+  const outer = addWorktree(fixture, "outer");
+  const inner = addWorktree(fixture, "outer/inner", "-b", "outer-inner");
   const updated = Date.now();
   const moved = { id: "ses_moved", parentID: "ses_parent", projectID: "project", location: { directory: assigned }, time: { updated } };
   const { rows, warnings } = runAudit(fixture, {
@@ -214,7 +217,9 @@ test("counts OpenCode's exact current Location in the audited project", () => {
         data: [
           { ...moved, id: "ses_elsewhere", location: { directory: other }, title: original },
           { ...moved, id: "ses_other_project", projectID: "unrelated", location: { directory: original } },
-          { ...moved, id: "ses_nested", location: { directory: `${original}/nested` } },
+          { ...moved, id: "ses_nested", location: { directory: `${host}/nested/deeper` } },
+          { ...moved, id: "ses_inner", location: { directory: `${inner}/src` } },
+          { ...moved, id: "ses_sibling", location: { directory: `${original}-sibling/src` } },
         ],
         cursor: { next: "page+2/=" },
       };
@@ -223,6 +228,10 @@ test("counts OpenCode's exact current Location in the audited project", () => {
   expect(warnings).toEqual([]);
   expect(rowFor(rows, assigned).slice(6, 8)).toEqual([ymd(updated / 1000), "verify-recent-chat"]);
   expect(rowFor(rows, other).slice(6, 8)).toEqual([ymd(updated / 1000), "verify-recent-chat"]);
+  expect(rowFor(rows, host).slice(6, 8)).toEqual([ymd(updated / 1000), "verify-recent-chat"]);
+  expect(rowFor(rows, inner).slice(6, 8)).toEqual([ymd(updated / 1000), "verify-recent-chat"]);
+  // Removing outer would remove inner's files too. Its bucket is hold-untracked from the nested checkout.
+  expect(rowFor(rows, outer)[6]).toBe(ymd(updated / 1000));
   expect(rowFor(rows, original).slice(6, 8)).toEqual(["-", "safe"]);
 });
 

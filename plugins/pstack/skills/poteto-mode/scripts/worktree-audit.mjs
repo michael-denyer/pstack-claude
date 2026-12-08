@@ -159,8 +159,13 @@ function openCodeChats(repo, spellings, api) {
         complete = false;
         continue;
       }
-      const path = byDirectory.get(normalize(directory));
-      if (path) latest.set(path, Math.max(latest.get(path) ?? 0, updated / 1000));
+      // A session in a subdirectory holds every worktree it sits under, as a
+      // transcript that mentions a path below a worktree does.
+      for (let dir = resolve(directory); ; dir = dirname(dir)) {
+        const path = byDirectory.get(dir);
+        if (path) latest.set(path, Math.max(latest.get(path) ?? 0, updated / 1000));
+        if (dirname(dir) === dir) break;
+      }
     }
     const cursor = page.value.cursor?.next;
     if (cursor === null) return { latest, complete };

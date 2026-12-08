@@ -31,9 +31,11 @@ if command -v git >/dev/null 2>&1 &&
 	logname="$(basename "$logfile")"
 	if ! git -C "$logdir_abs" ls-files --error-unmatch -- "$logname" >/dev/null 2>&1 &&
 		! git -C "$logdir_abs" check-ignore -q -- "$logname"; then
-		exclude="$(git -C "$logdir_abs" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null)" &&
-			mkdir -p "$(dirname "$exclude")" 2>/dev/null &&
-			printf '/%s%s\n' "$(git -C "$logdir_abs" rev-parse --show-prefix)" "$logname" 2>/dev/null >> "$exclude" ||
+		{
+			exclude="$(git -C "$logdir_abs" rev-parse --path-format=absolute --git-path info/exclude)" &&
+				mkdir -p "$(dirname "$exclude")" &&
+				printf '/%s%s\n' "$(git -C "$logdir_abs" rev-parse --show-prefix)" "$logname" >> "$exclude"
+		} 2>/dev/null ||
 			printf 'log.sh: could not add %s to info/exclude, so git status lists it\n' "$logfile" >&2
 	fi
 fi

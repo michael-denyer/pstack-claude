@@ -314,7 +314,7 @@
     },
     "plugins/pstack/skills/statechart/scripts/run.ts": {
       "kind": "policy",
-      "why": "Gives mise and java a named environment through childEnv, not the whole environment, because the plugin directory's scanner reads a whole environment given to a child beside a download URL as a credential forward (MCP_FORWARDS_CREDENTIAL_ENV).",
+      "why": "Gives mise and java a named environment through childEnv, not the whole environment, because the plugin directory's scanner reads a whole environment given to a child beside a download URL as a credential forward (MCP_FORWARDS_CREDENTIAL_ENV). Annotates exitClass as returning 0 | 1 | 2 so strict tsc accepts CheckResult.",
       "since": "0.9.116",
       "upstream": "not-proposed"
     },
@@ -332,7 +332,7 @@
     },
     "plugins/pstack/skills/statechart/scripts/test/cli.test.ts": {
       "kind": "policy",
-      "why": "Resolves the temp folder before the symlinked-launcher test computes its relative link, because macOS keeps that folder under the /var symlink and the link would otherwise miss the launcher, so the suite passes on macOS. The signal-while-writing test's poll returns false when its walk meets the worker's rename of draft to done, instead of failing with ENOENT. Spawns the command with the named child environment from run.ts, not the whole environment, for the same scanner.",
+      "why": "Resolves the temp folder before the symlinked-launcher test computes its relative link, because macOS keeps that folder under the /var symlink and the link would otherwise miss the launcher, so the suite passes on macOS. The signal-while-writing test's poll returns false when its walk meets the worker's rename of draft to done, instead of failing with ENOENT. Spawns the command with the named child environment from run.ts, not the whole environment, for the same scanner. Awaits signalWhile without returning its handle object so strict tsc accepts TestFn.",
       "since": "0.9.105",
       "upstream": "not-proposed"
     },

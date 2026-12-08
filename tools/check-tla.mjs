@@ -1,0 +1,198 @@
+#!/usr/bin/env bun
+// Runs TLC over tla/PiScheduler.matrix: safety/liveness checks, reachability
+// witnesses (each reach predicate must be violated when negated), and expected
+// finding runs (labels starting with "finding " must fail on their named check).
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { isMain } from "./plugin.mjs";
+
+export function parseMatrix(text) {
+  let spec = null;
+  let section = 0;
+  let invariants = [];
+  let properties = [];
+  const runs = [];
+  const reaches = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("spec ")) {
+      spec = line.slice(5).trim();
+      section++;
+      invariants = [];
+      properties = [];
+    } else if (line.startsWith("check INVARIANTS ")) {
+      invariants.push(...line.slice("check INVARIANTS ".length).trim().split(/\s+/));
+    } else if (line.startsWith("check PROPERTIES ")) {
+      properties.push(...line.slice("check PROPERTIES ".length).trim().split(/\s+/));
+    } else if (line.startsWith("reach ")) {
+      const [pred, target] = line.slice(6).split("|").map((s) => s.trim());
+      if (!spec || !pred || !target) throw new Error(`Malformed reach directive: ${line}`);
+      reaches.push({ spec, section, pred, target });
+    } else if (line.startsWith("run ")) {
+      const [label, consts] = line.slice(4).split("|").map((s) => s.trim());
+      if (!spec || !label || !consts) throw new Error(`Malformed run directive: ${line}`);
+      const expectFail = label.startsWith("finding ");
+      if (expectFail && invariants.length + properties.length !== 1) {
+        throw new Error(`Finding run "${label}" must check exactly one invariant or property`);
+      }
+      runs.push({
+        spec,
+        section,
+        label,
+        constants: consts.split(/\s+/).filter(Boolean),
+        invariants: [...invariants],
+        properties: [...properties],
+        expectFail,
+      });
+    } else {
+      throw new Error(`Unrecognized matrix directive: ${line}`);
+    }
+  }
+  if (runs.length === 0) {
+    throw new Error("Matrix defines no runs");
+  }
+  return { runs, reaches };
+}
+
+export function resolveReachBase(reach, runs) {
+  const sameBlock = runs.filter((r) => r.spec === reach.spec && r.section === reach.section);
+  const exact = sameBlock.filter((r) => r.label === reach.target);
+  if (exact.length === 1) return exact[0];
+  const prefixed = sameBlock.filter((r) => r.label === reach.target || r.label.startsWith(`${reach.target} `));
+  if (prefixed.length === 1) return prefixed[0];
+  if (prefixed.length > 1) {
+    throw new Error(`Ambiguous reach target "${reach.target}" for ${reach.pred}: matched ${prefixed.map((r) => r.label).join(", ")}`);
+  }
+  throw new Error(`No run matching reach target "${reach.target}" for ${reach.pred}`);
+}
+
+export function verifyFindingOutput(run, res) {
+  const output = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+  if (run.invariants.length === 1) {
+    return res.status === 12 && output.includes(`Invariant ${run.invariants[0]} is violated.`);
+  }
+  if (run.properties.length === 1) {
+    return res.status === 13 && output.includes("Temporal properties were violated.");
+  }
+  return false;
+}
+
+function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch }) {
+  const metaDir = join(scratch, "states");
+  rmSync(metaDir, { recursive: true, force: true });
+  writeFileSync(join(scratch, cfgFile), cfgBody, "utf8");
+  return spawnSync(
+    java,
+    [
+      "-XX:+UseParallelGC",
+      "-cp",
+      jar,
+      "tlc2.TLC",
+      "-workers",
+      "auto",
+      "-cleanup",
+      "-metadir",
+      metaDir,
+      "-config",
+      cfgFile,
+      moduleFile,
+    ],
+    { cwd: scratch, encoding: "utf8" },
+  );
+}
+
+if (isMain(import.meta.url)) {
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const matrixPath = process.argv[2] ? resolve(process.argv[2]) : join(repo, "tla", "PiScheduler.matrix");
+  const jar = process.env.TLA2TOOLS ? resolve(process.env.TLA2TOOLS) : "";
+  const java = process.env.JAVA || "java";
+
+  if (!jar || !existsSync(jar)) {
+    console.error("Set TLA2TOOLS to a tla2tools.jar path before running tools/check-tla.mjs.");
+    process.exit(2);
+  }
+
+  const tlaDir = dirname(matrixPath);
+  const { runs, reaches } = parseMatrix(readFileSync(matrixPath, "utf8"));
+  const resolvedReaches = reaches.map((reach) => ({ reach, base: resolveReachBase(reach, runs) }));
+  const scratch = mkdtempSync(join(tmpdir(), "pstack-tla-check-"));
+  let failures = 0;
+
+  try {
+    for (const spec of new Set([...runs.map((r) => r.spec), ...reaches.map((r) => r.spec)])) {
+      copyFileSync(join(tlaDir, spec), join(scratch, spec));
+    }
+
+    for (const run of runs) {
+      const lines = ["SPECIFICATION Spec"];
+      for (const c of run.constants) {
+        const [k, v] = c.split("=");
+        lines.push(`CONSTANT ${k} = ${v}`);
+      }
+      for (const inv of run.invariants) lines.push(`INVARIANT ${inv}`);
+      for (const prop of run.properties) lines.push(`PROPERTY ${prop}`);
+
+      const res = runTlc({
+        java,
+        jar,
+        moduleFile: run.spec,
+        cfgFile: "check.cfg",
+        cfgBody: `${lines.join("\n")}\n`,
+        scratch,
+      });
+      const ok = run.expectFail ? verifyFindingOutput(run, res) : res.status === 0;
+      console.log(`${ok ? "PASS" : "FAIL"} [${run.expectFail ? "expected-fail" : "pass"}] ${run.label} (exit ${res.status})`);
+      if (!ok) {
+        failures++;
+        console.error(res.stdout.slice(-1500));
+        console.error(res.stderr.slice(-1500));
+      }
+    }
+
+    for (const { reach, base } of resolvedReaches) {
+      const baseMod = reach.spec.replace(/\.tla$/, "");
+      const wrapperMod = `Reach_${reach.pred}`;
+      const wrapperFile = `${wrapperMod}.tla`;
+      writeFileSync(
+        join(scratch, wrapperFile),
+        `---- MODULE ${wrapperMod} ----\nEXTENDS ${baseMod}\nNot_${reach.pred} == ~(${reach.pred})\n====\n`,
+        "utf8",
+      );
+      const lines = ["SPECIFICATION Spec"];
+      for (const c of base.constants) {
+        const [k, v] = c.split("=");
+        lines.push(`CONSTANT ${k} = ${v}`);
+      }
+      lines.push(`INVARIANT Not_${reach.pred}`);
+      const res = runTlc({
+        java,
+        jar,
+        moduleFile: wrapperFile,
+        cfgFile: "reach.cfg",
+        cfgBody: `${lines.join("\n")}\n`,
+        scratch,
+      });
+      // TLC exit 12 + named invariant violation proves the reach predicate was reached.
+      const ok = res.status === 12 && `${res.stdout}\n${res.stderr}`.includes(`Invariant Not_${reach.pred} is violated.`);
+      console.log(`${ok ? "PASS" : "FAIL"} [reach] ${reach.pred} (${reach.target}, exit ${res.status})`);
+      if (!ok) {
+        failures++;
+        console.error(res.stdout.slice(-1500));
+        console.error(res.stderr.slice(-1500));
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+
+  if (failures > 0) {
+    console.error(`${failures} TLA+ check(s) failed`);
+    process.exit(1);
+  }
+  console.log(`ok: ${runs.length} runs and ${reaches.length} reachability witnesses verified`);
+}

@@ -11,6 +11,15 @@ OpenCode 2 loads the native pstack plugin, which registers each skill as `pstack
 - `plugin-dev:skill-development` is a Claude plugin skill, not an OpenCode built-in. Use it only if available. Likewise, `.claude/skills/` and `CLAUDE.md` are Claude-specific paths, not proof that OpenCode loaded an instruction or skill.
 - `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/` holds Claude transcripts, not this OpenCode session's history. Use an available OpenCode history source or say the history is unavailable.
 
+## OpenCode history
+
+Use this section for Recall and for the local transcript fallback in the Session pickup playbook. Skip `claude-project-dir.mjs` and Claude's transcript directory. Session pickup still reads the project checkpoint first. Search transcripts only if the checkpoint pointer is missing. Diagnose an unavailable or incomplete checkpoint as the playbook directs.
+
+1. From the requested workspace or worktree, run `opencode session list --format json`. Use the OpenCode server and profile that own the requested history. For an explicitly connected server, pass the same `--server` URL and authentication.
+2. Filter the returned `directory` before selecting IDs. OpenCode lists top-level sessions for a project, which can include multiple linked worktrees. For Git, resolve each directory's worktree root and compare its canonical path to the requested worktree's root. A shared Git common directory or a path prefix does not prove a worktree match. Outside Git, keep only the requested workspace directory and its descendants. Skip entries whose scope cannot be verified.
+3. For Recall, apply the requested time window to `updated`. Use titles as clues for the topic, then search the scoped messages. Exclude the current session by `OPENCODE_SESSION_ID` when available. Do not guess which session is current from its title. If the listing limit can hide candidates in scope, increase `--max-count` or report the search as partial. For pickup, match a supplied ID exactly within the scoped list. If more than one candidate matches the supplied details, ask for the ID or a distinguishing detail. Do not pick the newest or assume titles are unique.
+4. Export each selected ID with `opencode session export <id> > <file>`. Use a private temporary file and remove it after reading. Before reading messages, check that the JSON's `info.id` matches the selected ID and `info.location.directory` still belongs to the requested workspace or worktree. A failed listing or export, or missing or unverified metadata, means that history is unavailable. Do not retry without an ID or widen the workspace. Tell the user about missing history and continue with the other evidence the skill or playbook allows.
+
 ## Per-skill notes
 
 | Skill | On OpenCode 2 |

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -211,3 +211,30 @@ test("a tracked log is not added to the exclude file", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The exclude entry is a convenience. A sandbox that keeps .git read-only must
+// not cost the decision row. Root and Windows ignore the permission bits.
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "a log whose exclude file cannot be written still gets its row",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "pstack-log-"));
+    try {
+      gitRepo(dir);
+      const info = join(dir, ".git", "info");
+      mkdirSync(info, { recursive: true });
+      writeFileSync(join(info, "exclude"), "", { flag: "a" });
+      chmodSync(join(info, "exclude"), 0o444);
+      chmodSync(info, 0o555);
+      const log = join(dir, "decisions.tsv");
+      const { status, stderr } = spawnSync("bash", [logScript, log, "work", "kept", "why", "file.txt", "done"], {
+        encoding: "utf8",
+      });
+      expect(stderr).toContain("could not add");
+      expect(status).toBe(0);
+      expect(readFileSync(log, "utf8").split("\n")[1]).toContain("\tkept\t");
+    } finally {
+      spawnSync("chmod", ["-R", "u+w", dir]);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

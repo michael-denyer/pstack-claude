@@ -161,3 +161,53 @@ test("a short write fails and says how many bytes of the row were appended", () 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function gitRepo(dir) {
+  const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.invalid");
+  writeFileSync(join(dir, "file.txt"), "base\n");
+  git("add", "file.txt");
+  git("commit", "-q", "-m", "base");
+  return git;
+}
+
+// "Leave it out of git" was a rule with no mechanism, so a log in the work dir
+// showed up in `git status`. The repository's .gitignore is not ours to edit.
+test("a log inside a linked worktree stays out of git status without a .gitignore", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-log-"));
+  try {
+    const main = join(dir, "main");
+    mkdirSync(main);
+    gitRepo(main)("worktree", "add", "-q", join(dir, "linked"), "-b", "linked");
+    const linked = join(dir, "linked");
+    const git = (...args) => execFileSync("git", ["-C", linked, ...args], { encoding: "utf8" }).trim();
+    const log = join(linked, "sub", ".audit", "task.tsv");
+    for (const decision of ["one", "two"]) {
+      execFileSync("bash", [logScript, log, "work", decision, "why", "file.txt", "done"]);
+    }
+    expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
+    const exclude = readFileSync(git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "utf8");
+    expect(exclude.split("\n").filter((line) => line === "/sub/.audit/task.tsv").length).toBe(1);
+    expect(() => readFileSync(join(linked, ".gitignore"))).toThrow();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a tracked log is not added to the exclude file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-log-"));
+  try {
+    const git = gitRepo(dir);
+    writeFileSync(join(dir, "decisions.tsv"), "ts\tphase\tdecision\twhy\tevidence\tresult\n");
+    git("add", "decisions.tsv");
+    git("commit", "-q", "-m", "trail");
+    execFileSync("bash", [logScript, join(dir, "decisions.tsv"), "work", "append", "why", "file.txt", "done"]);
+    const exclude = readFileSync(git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "utf8");
+    expect(exclude.split("\n")).not.toContain("/decisions.tsv");
+    expect(git("status", "--porcelain")).toBe("M decisions.tsv");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

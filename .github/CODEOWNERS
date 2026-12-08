@@ -1,0 +1,6 @@
+# Security- and release-sensitive paths always require maintainer review.
+/.github/ @michael-denyer
+/SECURITY.md @michael-denyer
+/installer/ @michael-denyer
+/tools/forks.json @michael-denyer
+/tools/release.mjs @michael-denyer

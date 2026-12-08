@@ -1,3 +1,7 @@
+# Hold new package resolutions for 7 days, matching Dependabot's cooldown.
+[install]
+minimumReleaseAge = 604800
+
 # A bare `bun test` runs the same suite CI does. The vendored poteto-mode
 # scripts carry their own dependencies and run from their own directory.
 [test]

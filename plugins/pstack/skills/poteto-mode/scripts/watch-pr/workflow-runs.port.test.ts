@@ -16,8 +16,17 @@ const run = (
   ...overrides,
 });
 
-const order = (runs: readonly RunOrderKey[]): number[] =>
+const ids = (runs: readonly RunOrderKey[]): number[] =>
   runs.toSorted(compareRuns).map((entry) => entry.id);
+
+// Sorting is stable, so a comparator that calls two runs equal keeps their
+// input order. The reversed input must sort the same way, or a case whose
+// input is already in the expected order would pass on that alone.
+const order = (runs: readonly RunOrderKey[]): number[] => {
+  const sorted = ids(runs);
+  expect(ids(runs.toReversed())).toEqual(sorted);
+  return sorted;
+};
 
 const permutations = <T>(items: readonly T[]): T[][] =>
   items.length <= 1

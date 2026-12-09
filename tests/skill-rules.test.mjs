@@ -74,7 +74,7 @@ const rules = [
     source: "#658 a Codex agent handing out a prompt for unattended work says where it can wake, or that none can",
     file: "poteto-mode/references/codex-tools.md",
     phrase:
-      "When you hand such a prompt to the user, say which of the Codex clients above can wake it after the turn ends, or that none can.",
+      "When you hand such a prompt to the user, say which of the Codex clients in [Wake-up verdicts](#wake-up-verdicts) can wake it after the turn ends, or that none can.",
   },
   {
     source: "#71 callable driver policy",
@@ -518,5 +518,13 @@ describe("port-local skill rules", () => {
     const lookup = text.indexOf("- For `session`, run `node <poteto-mode-dir>/scripts/codex-session-effort.mjs`");
     expect(gate).toBeGreaterThan(-1);
     expect(lookup).toBeGreaterThan(gate);
+  });
+
+  test("#735 the Codex unattended-work wake-up rule comes before the first section, not only in the loop row", () => {
+    const text = readFileSync(join(skillsDir, "poteto-mode/references/codex-tools.md"), "utf8");
+    const rule = text.indexOf("When a prompt asks for unattended work");
+    const firstSection = text.indexOf("\n## ");
+    expect(rule).toBeGreaterThan(-1);
+    expect(firstSection).toBeGreaterThan(rule);
   });
 });

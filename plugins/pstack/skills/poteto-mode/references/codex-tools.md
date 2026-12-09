@@ -2,6 +2,8 @@
 
 pstack skills are written in Claude Code tool language (the `Skill` tool, the `Agent` tool, `AskUserQuestion`, Claude model names). On Codex the skills are the same files; only the tool names resolve differently. Read this when a pstack skill names a Claude tool, a driver or bundled skill, or a Claude model. This file is Codex-specific. Gemini CLI, opencode, Prime Agent, and other runtimes must use their own concrete tools, model names, and configuration paths.
 
+When a prompt asks for unattended work, as the overnight recipe does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`. When you hand such a prompt to the user, say which of the Codex clients in [Wake-up verdicts](#wake-up-verdicts) can wake it after the turn ends, or that none can.
+
 ## Tool actions
 
 | pstack / Claude action | Codex equivalent |
@@ -81,7 +83,7 @@ The [driver policy](../SKILL.md#non-negotiables) selects the app driver. For ski
 | `run` (drive a CLI/TUI to see a change work) | Run the app yourself via `shell` and observe the real output. |
 | Project UI driver | Drive the UI with whatever automation you have, or hand the user a concrete manual check. Do not claim done without observing the artifact. |
 | `plugin-dev:skill-development` (Claude's SKILL.md authoring guidance) | Follow your platform's skill-authoring guidance; the `writing-skills` skill if present. Keep `name` + `description` frontmatter and progressive disclosure. |
-| `loop` (recurring/self-paced re-invocation, used by `babysit`) | Codex has no `loop` skill. Repeat a check whose stop condition your own work can reach within the turn, in that turn, until it holds. Re-run any other step, such as one that waits on CI, a reviewer, or a merge queue, yourself on a cadence. Use [Wake-up verdicts](#wake-up-verdicts) to check whether this client can wake the chat after the turn ends. Where the verdict allows it, schedule the wake-up in this chat. Without a wake-up, re-run the step only while the turn is active, and report the last state you saw when it ends. In a recipe or prompt that contains a literal `/loop`, drop only the command and keep the rest of the prompt. When a prompt asks for unattended work, as the overnight recipe does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`. When you hand such a prompt to the user, say which of the Codex clients above can wake it after the turn ends, or that none can. |
+| `loop` (recurring/self-paced re-invocation, used by `babysit`) | Codex has no `loop` skill. Repeat a check whose stop condition your own work can reach within the turn, in that turn, until it holds. Re-run any other step, such as one that waits on CI, a reviewer, or a merge queue, yourself on a cadence. Use [Wake-up verdicts](#wake-up-verdicts) to check whether this client can wake the chat after the turn ends. Where the verdict allows it, schedule the wake-up in this chat. Without a wake-up, re-run the step only while the turn is active, and report the last state you saw when it ends. In a recipe or prompt that contains a literal `/loop`, drop only the command and keep the rest of the prompt. A prompt that asks for unattended work, with or without `/loop`, gets the wake-up check at the [top of this file](#codex-tool-mapping-for-pstack). |
 
 ### Wake-up verdicts
 

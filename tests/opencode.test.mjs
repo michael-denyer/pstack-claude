@@ -105,6 +105,8 @@ test("routes only while every registered pstack skill belongs to the plugin", as
     const disabled = { sessionID: "root", system: [] };
     await context(disabled);
     expect(disabled.system).toEqual([]);
+    expect(skills.get("pstack-reflect").content).toContain("../poteto-mode/references/opencode-tools.md");
+    expect(skill.content).not.toContain("before following this skill");
   } finally {
     if (oldConfig === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = oldConfig;
@@ -161,6 +163,8 @@ describe("OpenCode model names", () => {
   test("uses user-requested configured IDs and names all role skills", () => {
     expect(section).toContain("providerID/modelID#variant");
     expect(section).toContain("only when the user explicitly");
+    expect(section).toContain("`tools.opencode.models`");
+    expect(section).toContain("`opencode_models`");
     expect(section).not.toMatch(/`(?:opus|fable|sonnet|haiku)`/);
     for (const skill of roleSkills(models)) expect(section).toContain(`\`${skill}\``);
   });
@@ -168,14 +172,28 @@ describe("OpenCode model names", () => {
 });
 
 describe("opencode-tools.md", () => {
-  test("reflect reads the session through OpenCode's export instead of Claude Code's transcript folder", () => {
+  test("reflect exports only the active OpenCode session and uses native skill directories", () => {
     const row = mapping.split("\n").find((line) => line.startsWith("| `reflect` |")) ?? "";
     const missing = [
-      "`opencode session list --format json`",
+      "`OPENCODE_SESSION_ID`",
+      "Never select by title or recency",
       "`opencode session export <id> > <file>`",
       "`--sanitize`",
       "say the transcript was not found",
+      "`.opencode/skills/<skill>/`",
+      "`${XDG_CONFIG_HOME:-~/.config}/opencode/skills/<skill>/`",
+      "`pstack-<skill>`",
     ].filter((phrase) => !row.includes(phrase));
     expect(missing).toEqual([]);
+  });
+
+  test("delegation distinguishes fresh children, verified worktree resumes, and idle notifications", () => {
+    expect(mapping).not.toContain("`background: true`");
+    expect(mapping).toContain("Omit `sessionID` for a fresh child");
+    expect(mapping).toContain("`tools.opencode.session.move`");
+    expect(mapping).toContain("`opencode_session_move`");
+    expect(mapping).toContain("actual working directory and Git HEAD");
+    expect(mapping).toContain("not proof that the assignment is complete");
+    expect(mapping).toContain("inherited rules can override the agent's rules");
   });
 });

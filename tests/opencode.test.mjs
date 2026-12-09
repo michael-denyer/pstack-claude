@@ -65,10 +65,10 @@ test("registers each noted skill's SKILL.md body, whose generated pointer leads 
   const { skills } = await setup();
   const pointed = [...skills.values()].filter((skill) => skill.content.includes(runtime.preamble)).map((skill) => skill.id);
   expect(pointed.sort()).toEqual(noteSkills(runtime, mapping).map((name) => `pstack-${name}`).sort());
+  for (const skill of skills.values()) expect(readFileSync(skill.path, "utf8")).toEndWith(`\n---\n${skill.content}`);
   const link = runtime.preamble.match(/\]\(([^)]+)\)/)[1];
-  for (const name of ["reflect", "recall"]) {
+  for (const name of noteSkills(runtime, mapping)) {
     const skill = skills.get(`pstack-${name}`);
-    expect(readFileSync(skill.path, "utf8")).toEndWith(`\n---\n${skill.content}`);
     expect(noteSkills(runtime, readFileSync(join(dirname(skill.path), link), "utf8"))).toContain(name);
   }
 });

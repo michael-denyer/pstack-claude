@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -12,8 +13,22 @@ import { envScript, jsonLines, replyOf, sizeOf } from "./hc-child.ts";
 const execFileAsync = promisify(execFile);
 export const SETTLE_POLL_MS = 500;
 const CLOSE_POLL_MS = 200;
-const CALL_TIMEOUT_MS = 10_000;
-const CREATE_TIMEOUT_MS = 60_000;
+export const DEFAULT_CALL_TIMEOUT_MS = 10_000;
+export const DEFAULT_CREATE_TIMEOUT_MS = 60_000;
+const timeoutStore = new AsyncLocalStorage<{ callMs: number; createMs: number }>();
+const currentCallTimeoutMs = (): number => timeoutStore.getStore()?.callMs ?? DEFAULT_CALL_TIMEOUT_MS;
+const currentCreateTimeoutMs = (): number => timeoutStore.getStore()?.createMs ?? DEFAULT_CREATE_TIMEOUT_MS;
+
+export function withOrcaTimeouts<T>(overrides: { callMs?: number; createMs?: number }, fn: () => Promise<T>): Promise<T> {
+  const inherited = timeoutStore.getStore();
+  return timeoutStore.run(
+    {
+      callMs: overrides.callMs ?? inherited?.callMs ?? DEFAULT_CALL_TIMEOUT_MS,
+      createMs: overrides.createMs ?? inherited?.createMs ?? DEFAULT_CREATE_TIMEOUT_MS,
+    },
+    fn,
+  );
+}
 
 const createResult = Type.Object({ result: Type.Object({ terminal: Type.Object({ handle: Type.String(), processId: Type.Number() }) }) });
 const worktreeResult = Type.Object({ result: Type.Object({ worktree: Type.Object({ id: Type.String(), path: Type.String(), branch: Type.String() }) }) });
@@ -48,7 +63,7 @@ export function orcaSession(root: string, env: NodeJS.ProcessEnv = process.env, 
 
 export async function opensTabs(session: OrcaSession): Promise<boolean> {
   if ("id" in session.worktree) return true;
-  return execFileAsync(session.cli, ["worktree", "show", `--worktree=${selector(session.worktree)}`, "--json"], { timeout: CALL_TIMEOUT_MS }).then(
+  return execFileAsync(session.cli, ["worktree", "show", `--worktree=${selector(session.worktree)}`, "--json"], { timeout: currentCallTimeoutMs() }).then(
     () => true,
     () => false,
   );
@@ -152,7 +167,7 @@ export class OrcaChild {
 
   // No --repo: Orca takes the repo from the workspace the CLI's directory is in.
   private async createWorkspace({ name, onWorktree }: NonNullable<OrcaOptions["create"]>, { session, cwd }: OrcaOptions): Promise<{ worktree: OrcaSession["worktree"]; cwd: string }> {
-    const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: CALL_TIMEOUT_MS }).catch((e: { stderr?: string; message: string }) => {
+    const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: currentCallTimeoutMs() }).catch((e: { stderr?: string; message: string }) => {
       throw new Error(`git rev-parse HEAD, for the commit of the Orca workspace, failed: ${e.stderr?.trim() || e.message}`);
     });
     if (this.ending) throw new Error("stopped before its tab opened");
@@ -161,7 +176,7 @@ export class OrcaChild {
     // A create whose reply was lost may still have made the workspace.
     const made = await this.orca(worktreeResult, ["worktree", "show", `--worktree=name:${name}`], { cwd }).catch(() => undefined);
     if (!made && this.ending) throw new Error("stopped before its tab opened");
-    const { id, path, branch } = (made ?? (await this.orca(worktreeResult, args, { cwd, timeout: CREATE_TIMEOUT_MS }))).result.worktree;
+    const { id, path, branch } = (made ?? (await this.orca(worktreeResult, args, { cwd, timeout: currentCreateTimeoutMs() }))).result.worktree;
     onWorktree({ id, path, branch: branch.replace(/^refs\/heads\//, "") });
     if (this.ending) throw new Error("stopped before its tab opened");
     return { worktree: { id }, cwd: path };
@@ -230,7 +245,7 @@ export class OrcaChild {
     );
   }
 
-  private async orca<T extends TSchema>(schema: T, args: string[], { cwd, timeout = CALL_TIMEOUT_MS }: { cwd?: string; timeout?: number } = {}): Promise<Static<T>> {
+  private async orca<T extends TSchema>(schema: T, args: string[], { cwd, timeout = currentCallTimeoutMs() }: { cwd?: string; timeout?: number } = {}): Promise<Static<T>> {
     const { stdout } = await execFileAsync(this.cli, [...args, "--json"], { cwd, timeout }).catch((e: { killed?: boolean }) => {
       throw e.killed ? new Error(`orca ${args[0]} ${args[1]} did not answer within ${timeout / 1000} s`) : e;
     });

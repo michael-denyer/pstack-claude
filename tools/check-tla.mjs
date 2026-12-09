@@ -140,7 +140,8 @@ if (isMain(import.meta.url)) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const matrixPath = process.argv[2] ? resolve(process.argv[2]) : join(repo, "tla", "PiScheduler.matrix");
   const jar = process.env.TLA2TOOLS ? resolve(process.env.TLA2TOOLS) : "";
-  const java = process.env.JAVA || "java";
+  // TLC runs from a scratch dir, so a JAVA path is made absolute here; a bare name is looked up on PATH.
+  const java = /[\\/]/.test(process.env.JAVA ?? "") ? resolve(process.env.JAVA) : process.env.JAVA || "java";
 
   if (!jar || !existsSync(jar)) {
     console.error("Set TLA2TOOLS to a tla2tools.jar path before running tools/check-tla.mjs.");

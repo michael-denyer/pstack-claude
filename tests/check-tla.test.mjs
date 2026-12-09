@@ -49,6 +49,24 @@ test("check-tla names the missing java binary instead of crashing", () => {
   }
 });
 
+test("check-tla runs a relative JAVA from the caller's directory, not the scratch dir", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-check-tla-relative-"));
+  try {
+    writeFileSync(join(dir, "S.tla"), "---- MODULE S ----\n====\n");
+    writeFileSync(join(dir, "S.matrix"), "spec S.tla\nrun base | N=1\n");
+    writeFileSync(join(dir, "fake-java"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), "S.matrix"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, JAVA: "./fake-java", TLA2TOOLS: "S.tla" },
+    });
+    expect(res.stdout).toContain("PASS [pass] base (exit 0)");
+    expect(res.status).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("check-tla fails a run that outgrows the output buffer and goes on to the next", () => {
   const dir = mkdtempSync(join(tmpdir(), "pstack-check-tla-loud-"));
   try {

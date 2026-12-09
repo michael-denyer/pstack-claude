@@ -19,6 +19,19 @@ interface WorkflowRun {
   readonly link: string;
 }
 
+// The fields that decide where a run sorts. replay/record.ts builds one from
+// raw gh output, so the run histories it prints as evidence use compareRuns.
+export type RunOrderKey = Pick<
+  WorkflowRun,
+  | "id"
+  | "status"
+  | "conclusion"
+  | "createdAt"
+  | "runAttempt"
+  | "runStartedAt"
+  | "updatedAt"
+>;
+
 export interface WorkflowRunResolution {
   readonly checks: readonly SuiteCheck[];
   readonly ownedSuiteIds: ReadonlySet<number>;
@@ -121,7 +134,7 @@ function parseWorkflowRun(run: Record<string, unknown>): WorkflowRun {
 // runner scheduling delay does not reorder two initial runs, and updated_at is
 // never used once run_started_at is set so late cancel updates cannot move an
 // older re-run ahead of the run that cancelled it.
-function runOrderTime(run: WorkflowRun): number {
+function runOrderTime(run: RunOrderKey): number {
   const created = Date.parse(run.createdAt);
   if (run.runAttempt <= 1) return created;
   if (run.runStartedAt !== null)
@@ -136,13 +149,13 @@ function runOrderTime(run: WorkflowRun): number {
 // re-run (older id, attempt > 1) sorts in bucket 1 so it follows a same-second
 // cancelled attempt-1 run without breaking transitivity or reordering two
 // attempt-1 runs.
-const sameSecondBucket = (run: WorkflowRun): number =>
+const sameSecondBucket = (run: RunOrderKey): number =>
   run.runAttempt > 1 &&
   !(run.status === "completed" && run.conclusion === "cancelled")
     ? 1
     : 0;
 
-function compareRuns(left: WorkflowRun, right: WorkflowRun): number {
+export function compareRuns(left: RunOrderKey, right: RunOrderKey): number {
   const timeDiff = runOrderTime(left) - runOrderTime(right);
   if (timeDiff !== 0) return timeDiff;
   const bucketDiff = sameSecondBucket(left) - sameSecondBucket(right);

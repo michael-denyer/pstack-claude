@@ -8,7 +8,7 @@
 // A fixture holds each answer once, cut down to the fields watch-pr parses,
 // with review comment text and reviewer names removed. Beside the answers it
 // holds `evidence`: the head's facts read straight from GitHub, which no
-// watch-pr code touches.
+// watch-pr code touches, except that compareRuns orders the run histories.
 // The `expected` verdict in heads.json is set by hand from that evidence.
 //
 // A fixture is written only when all of these hold, and the script exits 1
@@ -23,6 +23,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { compareRuns, type RunOrderKey } from "../workflow-runs.ts";
 import type { Fixture, LoggedCall, RecordedCall } from "./gh.ts";
 import {
   dig,
@@ -151,7 +152,24 @@ const tally = (names: readonly string[]): Record<string, number> =>
       .map((name) => [name, names.filter((other) => other === name).length])
   );
 
-// The head's facts as GitHub states them: nothing here goes through watch-pr.
+// gh's run, read leniently: a field that is missing or not a date still sorts,
+// as the epoch, attempt 1, or id 0, rather than stopping the recording.
+const validDate = (value: unknown): string | null =>
+  typeof value === "string" && Number.isFinite(Date.parse(value))
+    ? value
+    : null;
+const runOrderKey = (run: Json): RunOrderKey => ({
+  id: Number.isFinite(Number(run.id)) ? Number(run.id) : 0,
+  status: typeof run.status === "string" ? run.status : "",
+  conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
+  createdAt: validDate(run.created_at) ?? new Date(0).toISOString(),
+  runAttempt: typeof run.run_attempt === "number" ? run.run_attempt : 1,
+  runStartedAt: validDate(run.run_started_at),
+  updatedAt: validDate(run.updated_at),
+});
+
+// The head's facts as GitHub states them: nothing here goes through watch-pr
+// but compareRuns, which orders the run histories.
 function evidenceOf(
   head: Head,
   gh: string,
@@ -214,36 +232,8 @@ function evidenceOf(
       )
     )
     .map((history) => {
-      const parseTime = (value: unknown): number | null => {
-        if (typeof value !== "string") return null;
-        const ms = Date.parse(value);
-        return Number.isFinite(ms) ? ms : null;
-      };
-      const orderTime = (run: Json): number => {
-        const created = parseTime(run.created_at) ?? 0;
-        const attempt =
-          typeof run.run_attempt === "number" ? run.run_attempt : 1;
-        if (attempt <= 1) return created;
-        const started = parseTime(run.run_started_at);
-        if (started !== null) return Math.max(created, started);
-        const updated = parseTime(run.updated_at);
-        if (updated !== null) return Math.max(created, updated);
-        return created;
-      };
-      const sameSecondBucket = (run: Json): number =>
-        (typeof run.run_attempt === "number" ? run.run_attempt : 1) > 1 &&
-        !(run.status === "completed" && run.conclusion === "cancelled")
-          ? 1
-          : 0;
-      const runId = (run: Json): number => {
-        const id = Number(run.id);
-        return Number.isFinite(id) ? id : 0;
-      };
-      const ordered = history.toSorted(
-        (left, right) =>
-          orderTime(left) - orderTime(right) ||
-          sameSecondBucket(left) - sameSecondBucket(right) ||
-          runId(left) - runId(right)
+      const ordered = history.toSorted((left, right) =>
+        compareRuns(runOrderKey(left), runOrderKey(right))
       );
       return `${ordered[0].name} (${ordered[0].event}): ${ordered.map((run) => run.conclusion ?? run.status).join(", then ")}`;
     });

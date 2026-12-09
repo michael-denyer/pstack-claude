@@ -214,15 +214,20 @@ function evidenceOf(
       )
     )
     .map((history) => {
+      const parseTime = (value: unknown): number | null => {
+        if (typeof value !== "string") return null;
+        const ms = Date.parse(value);
+        return Number.isFinite(ms) ? ms : null;
+      };
       const orderTime = (run: Json): number => {
-        const created = Date.parse(String(run.created_at ?? ""));
+        const created = parseTime(run.created_at) ?? 0;
         const attempt =
           typeof run.run_attempt === "number" ? run.run_attempt : 1;
         if (attempt <= 1) return created;
-        if (typeof run.run_started_at === "string")
-          return Math.max(created, Date.parse(run.run_started_at));
-        if (typeof run.updated_at === "string")
-          return Math.max(created, Date.parse(run.updated_at));
+        const started = parseTime(run.run_started_at);
+        if (started !== null) return Math.max(created, started);
+        const updated = parseTime(run.updated_at);
+        if (updated !== null) return Math.max(created, updated);
         return created;
       };
       const sameSecondBucket = (run: Json): number =>
@@ -230,11 +235,15 @@ function evidenceOf(
         !(run.status === "completed" && run.conclusion === "cancelled")
           ? 1
           : 0;
+      const runId = (run: Json): number => {
+        const id = Number(run.id);
+        return Number.isFinite(id) ? id : 0;
+      };
       const ordered = history.toSorted(
         (left, right) =>
           orderTime(left) - orderTime(right) ||
           sameSecondBucket(left) - sameSecondBucket(right) ||
-          Number(left.id) - Number(right.id)
+          runId(left) - runId(right)
       );
       return `${ordered[0].name} (${ordered[0].event}): ${ordered.map((run) => run.conclusion ?? run.status).join(", then ")}`;
     });

@@ -1,0 +1,111 @@
+import { expect, it } from "bun:test";
+import { compareRuns, type RunOrderKey } from "./workflow-runs.ts";
+
+const at = (seconds: number): string =>
+  new Date(Date.UTC(2026, 11, 9, 12, 0, seconds)).toISOString();
+
+const run = (
+  overrides: Partial<RunOrderKey> & { id: number }
+): RunOrderKey => ({
+  status: "completed",
+  conclusion: "success",
+  createdAt: at(0),
+  runAttempt: 1,
+  runStartedAt: null,
+  updatedAt: null,
+  ...overrides,
+});
+
+const order = (runs: readonly RunOrderKey[]): number[] =>
+  runs.toSorted(compareRuns).map((entry) => entry.id);
+
+it("orders first attempts by creation time, then by id within the same second", () => {
+  expect(
+    order([
+      run({ id: 9, createdAt: at(5) }),
+      run({ id: 8, createdAt: at(0) }),
+      run({ id: 7, createdAt: at(0) }),
+    ])
+  ).toEqual([7, 8, 9]);
+});
+
+it("places a re-run where it started, not where its first attempt was created", () => {
+  expect(
+    order([
+      run({ id: 2, createdAt: at(5) }),
+      run({
+        id: 1,
+        createdAt: at(0),
+        runAttempt: 2,
+        runStartedAt: at(9),
+      }),
+    ])
+  ).toEqual([2, 1]);
+});
+
+it("uses updated_at for a re-run only while run_started_at is null", () => {
+  const later = run({ id: 2, createdAt: at(10) });
+  expect(
+    order([
+      run({
+        id: 1,
+        runAttempt: 2,
+        runStartedAt: at(2),
+        updatedAt: at(30),
+      }),
+      later,
+    ])
+  ).toEqual([1, 2]);
+  expect(
+    order([
+      run({ id: 3, runAttempt: 2, runStartedAt: null, updatedAt: at(30) }),
+      later,
+    ])
+  ).toEqual([2, 3]);
+});
+
+it("never sorts a re-run before its own creation time", () => {
+  expect(
+    order([
+      run({ id: 2, createdAt: at(5) }),
+      run({ id: 1, createdAt: at(10), runAttempt: 2, runStartedAt: at(1) }),
+    ])
+  ).toEqual([2, 1]);
+});
+
+it("puts a live re-run after a same-second cancelled run, even with a lower id", () => {
+  const cancelled = run({ id: 5, conclusion: "cancelled" });
+  const rerun = run({
+    id: 3,
+    status: "in_progress",
+    conclusion: null,
+    runAttempt: 2,
+    runStartedAt: at(0),
+  });
+  expect(order([rerun, cancelled])).toEqual([5, 3]);
+});
+
+it("keeps a cancelled re-run beside first attempts, by id", () => {
+  const cancelledRerun = run({
+    id: 3,
+    conclusion: "cancelled",
+    runAttempt: 2,
+    runStartedAt: at(0),
+  });
+  expect(order([run({ id: 5 }), cancelledRerun])).toEqual([3, 5]);
+});
+
+it("is antisymmetric across the cases above", () => {
+  const sample = [
+    run({ id: 1 }),
+    run({ id: 2, createdAt: at(5) }),
+    run({ id: 3, conclusion: "cancelled", runAttempt: 2, runStartedAt: at(0) }),
+    run({ id: 4, status: "queued", conclusion: null, runAttempt: 2 }),
+    run({ id: 5, runAttempt: 3, runStartedAt: at(7), updatedAt: at(40) }),
+  ];
+  for (const left of sample)
+    for (const right of sample)
+      expect(Math.sign(compareRuns(left, right))).toBe(
+        -Math.sign(compareRuns(right, left)) || 0
+      );
+});

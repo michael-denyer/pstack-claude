@@ -1037,11 +1037,13 @@ describe("a cancelled check from a run a later run replaced", () => {
   });
 });
 
-// grafana/grafana PR 139992 at 2f751f4b, read on 2026-12-09 (#681). PR Checks
-// sets cancel-in-progress, so a re-trigger created run 48202094639 at
-// 01:07:32Z and GitHub then cancelled run 48202091121, whose job main
-// completed cancelled at 01:07:35Z. Until the new run finished at 01:07:44Z,
-// gh pr checks listed only the cancelled main job.
+// grafana/grafana PR 139992 at 2f751f4b on 2026-12-09 (#681). PR Checks sets
+// cancel-in-progress, so a re-trigger created run 48202094639 at 01:07:32Z,
+// three seconds before job main (147956700246) of run 48202091121 completed
+// cancelled at 01:07:35Z. The later run created its own main job
+// (147956738491) in that same second. The runs and jobs come from the Actions
+// API; the gh pr checks row, the cancelled main job alone, is reconstructed
+// for a poll in that window, not recorded.
 describe("a cancelled check a later, unfinished run follows", () => {
   const head = "2f751f4b358335fe3f1388f6763103635a3eedd0";
   const cancelled = parseFastCheck({

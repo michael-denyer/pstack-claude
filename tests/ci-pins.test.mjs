@@ -11,6 +11,19 @@ const workflowFiles = readdirSync(workflowsDir)
   .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"))
   .sort();
 
+function insecureCurlDownloads(text) {
+  const joined = text.replace(/\\\r?\n/g, " ");
+  const missing = [];
+  for (const match of joined.matchAll(/\bcurl\b[^\n]*/g)) {
+    const cmd = match[0];
+    if (!cmd.includes("--location")) continue;
+    if (!cmd.includes("--proto '=https'") || !cmd.includes("--tlsv1.2")) {
+      missing.push(cmd.replace(/\s+/g, " ").trim());
+    }
+  }
+  return missing;
+}
+
 test("gitleaks.yml and .pre-commit-config.yaml pin the same gitleaks version", () => {
   const workflow = readFileSync(join(workflowsDir, "gitleaks.yml"), "utf8");
   const preCommit = readFileSync(join(repoRoot, ".pre-commit-config.yaml"), "utf8");
@@ -24,15 +37,16 @@ test("every curl --location download in workflows pins HTTPS and TLS 1.2+", () =
   const missing = [];
   for (const name of workflowFiles) {
     const text = readFileSync(join(workflowsDir, name), "utf8");
-    for (const match of text.matchAll(/curl[^\n]*(?:\\\n[^\n]*)*/g)) {
-      const cmd = match[0];
-      if (!cmd.includes("--location")) continue;
-      if (!cmd.includes("--proto '=https'") || !cmd.includes("--tlsv1.2")) {
-        missing.push(`${name}: ${cmd.replace(/\s+/g, " ").trim()}`);
-      }
+    for (const cmd of insecureCurlDownloads(text)) {
+      missing.push(`${name}: ${cmd}`);
     }
   }
   expect(missing).toEqual([]);
+});
+
+test("insecureCurlDownloads catches multiline curl with --location on a continuation line", () => {
+  const sample = "curl --fail \\\n  --location https://example.com/archive.tgz\n";
+  expect(insecureCurlDownloads(sample)).toEqual(["curl --fail --location https://example.com/archive.tgz"]);
 });
 
 test("every Docker workspace mount in workflows is read-only", () => {

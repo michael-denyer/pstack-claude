@@ -260,6 +260,10 @@ jobs:
       - name: Install the copy of Pi the tests load
         run: bun install --frozen-lockfile
         working-directory: plugins
+      - name: Typecheck the extension against the pinned latest Pi
+        run: bun tools/typecheck-pi.mjs
+        env:
+          PI_PACKAGE_DIR: ${{ github.workspace }}/plugins/node_modules/@earendil-works/pi-coding-agent
       # These checks make no model calls. Missing Pi fails instead of skipping.
       - name: Check the model catalog, child startup, and slash expansion against Pi
         run: bun test tests/pi/catalog.test.mjs tests/pi/runtime.test.mjs tests/pi/slash.test.mjs
@@ -293,6 +297,44 @@ jobs:
       # .prettierignore lists; later releases rewrap types.ts too.
       - name: Check formatting
         run: bunx prettier@3.6.2 --check .
+
+  statechart-types:
+    name: Statechart & JS static checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - name: Install locked dependencies for typecheck
+        run: |
+          bun install --frozen-lockfile --cwd plugins
+          bun install --frozen-lockfile --cwd plugins/pstack/skills/poteto-mode/scripts
+          bun install --frozen-lockfile --cwd plugins/pstack/skills/statechart/scripts
+      # Node runs statechart's TypeScript sources via type stripping, which
+      # skips typechecking. Run strict tsc (with erasableSyntaxOnly and
+      # verbatimModuleSyntax from statechart/scripts/tsconfig.json) using the
+      # locked compiler in poteto-mode/scripts and @types/node in plugins/.
+      - name: Typecheck statechart scripts
+        run: |
+          plugins/pstack/skills/poteto-mode/scripts/node_modules/.bin/tsc \
+            --project plugins/pstack/skills/statechart/scripts/tsconfig.json --noEmit
+      - name: Check Node ESM syntax on tools, installer, and runtime entry points
+        run: |
+          git ls-files -z -- \
+            ':(glob)installer/**/*.mjs' \
+            ':(glob)tools/**/*.mjs' \
+            'plugins/pstack/opencode/*.js' \
+            'plugins/pstack/omp/*.mjs' \
+            'plugins/pstack/skills/poteto-mode/scripts/*.mjs' |
+            xargs -0 -n1 node --check
 
   statechart:
     name: Statechart scripts (${{ matrix.group }})
@@ -453,11 +495,59 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Covers tracked *.sh files and extensionless POSIX/bash scripts
+      # discovered by shebang (such as statechart/scripts/statechart).
       - name: Run shellcheck
         run: |
+          set -eo pipefail
           shellcheck --version
-          find . -path ./.git -prune -o -path '*/node_modules' -prune -o -name '*.sh' -print |
-            sed 's#^\./##' | sort | tee /dev/stderr | xargs shellcheck --severity=warning
+          python3 -c '
+          import os, re, subprocess, sys
+          pat = re.compile(rb"^#!\s*(?:/usr/bin/env\s+(?:-S\s+)?)?(?:/[^\s]*/)?(?:ba|da|k|a)?sh(?:\s|$)")
+          files = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+          matched = []
+          for raw in files:
+              if not raw:
+                  continue
+              p = raw.decode("utf-8")
+              if not os.path.isfile(p) or os.path.islink(p):
+                  continue
+              if p.endswith(".sh"):
+                  matched.append(p)
+              else:
+                  with open(p, "rb") as fh:
+                      if pat.match(fh.readline(256)):
+                          matched.append(p)
+          for p in sorted(matched):
+              sys.stderr.write(p + "\n")
+              sys.stdout.buffer.write(p.encode("utf-8") + b"\0")
+          ' | xargs -0 shellcheck --severity=warning
+
+  python-lint:
+    name: Python scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install ruff 0.15.0
+        run: |
+          set -eo pipefail
+          archive="$RUNNER_TEMP/ruff.tar.gz"
+          curl --proto '=https' --tlsv1.2 --fail --no-progress-meter --show-error --location \
+            https://github.com/astral-sh/ruff/releases/download/0.15.0/ruff-x86_64-unknown-linux-gnu.tar.gz \
+            --output "$archive"
+          sha256=b38e69fb31501ebee3aba8e1778547bb2557adaf6b8f9dfae6f05980ee68b8ed
+          printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/ruff"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/ruff" --strip-components=1
+          echo "$RUNNER_TEMP/ruff" >> "$GITHUB_PATH"
+      - name: Check Python syntax and lint
+        run: |
+          set -eo pipefail
+          git ls-files -z -- '*.py' | xargs -0 python3 -m py_compile
+          git ls-files -z -- '*.py' | xargs -0 ruff check
 
   actionlint:
     name: Workflow lint

@@ -30,6 +30,7 @@
   },
   "pi": {
     "fallback": "anthropic",
+    "minimaxFlagship": "MiniMax-M4",
     "models": {
       "anthropic": {
         "opus": "anthropic/claude-opus-5-5",
@@ -42,6 +43,18 @@
         "fable": "openai/gpt-6-astra",
         "sonnet": "openai/gpt-6.1-sol",
         "haiku": "openai/gpt-6-luna"
+      },
+      "minimax": {
+        "opus": "minimax/MiniMax-M3",
+        "fable": "minimax/MiniMax-M3",
+        "sonnet": "minimax/MiniMax-M3.1-Flash",
+        "haiku": "minimax/MiniMax-M3.1-Flash"
+      },
+      "minimax-cn": {
+        "opus": "minimax-cn/MiniMax-M3",
+        "fable": "minimax-cn/MiniMax-M3",
+        "sonnet": "minimax-cn/MiniMax-M3.1-Flash",
+        "haiku": "minimax-cn/MiniMax-M3.1-Flash"
       },
       "openai-codex": {
         "opus": "openai-codex/gpt-6.1-sol",

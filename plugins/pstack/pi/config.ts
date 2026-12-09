@@ -151,7 +151,7 @@ const modelsConfig = Type.Object({
   codex: Type.Optional(singleModelTiers),
   available: Type.Array(Type.String()),
   efforts: Type.Array(Type.String()),
-  pi: Type.Object({ fallback: Type.String(), models: Type.Record(Type.String(), Type.Record(Type.String(), Type.String())) }),
+  pi: Type.Object({ fallback: Type.String(), minimaxFlagship: Type.Optional(Type.String()), models: Type.Record(Type.String(), Type.Record(Type.String(), Type.String())) }),
 });
 
 function readModels(modelsFile: string): Static<typeof modelsConfig> {
@@ -194,6 +194,10 @@ export function resolveModel(
     const tier = (["default", "strongest", "worker"] as const).find((name) => models.tiers?.[name] === requested);
     const preferred = tier && models.codex?.[tier];
     if (preferred && registry.find(provider, preferred)) return `${provider}/${preferred}`;
+  }
+  if ((provider === "minimax" || provider === "minimax-cn") && requested === models.tiers?.strongest) {
+    const flagship = models.pi.minimaxFlagship;
+    if (flagship && registry.find(provider, flagship)) return `${provider}/${flagship}`;
   }
   const table = models.pi.models[Object.hasOwn(models.pi.models, provider) ? provider : models.pi.fallback];
   const id = table[requested];

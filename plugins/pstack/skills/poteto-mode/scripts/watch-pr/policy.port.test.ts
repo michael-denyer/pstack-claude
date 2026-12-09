@@ -2167,6 +2167,60 @@ describe("cancel-in-progress edge cases (#718)", () => {
         ci: { kind: "ci-github-rejected" },
       },
     });
+    // Keeps the rollup grace window open even if the cancelled check row
+    // disappears on poll 2 (at t=10s) before the commit rollup updates on poll 3.
+    let disappearFactReads = 0;
+    let disappearCheckPoll = 0;
+    let disappearRollupPoll = 0;
+    const disappearBase = fakeReader({
+      facts: { headRefOid: head, mergeStateStatus: "BLOCKED" },
+      workflowRuns: [followerPassed, cancelledRun],
+    });
+    const disappearingReader: GitHubReader = {
+      ...disappearBase,
+      async pullRequest(requested) {
+        disappearFactReads += 1;
+        const facts = await disappearBase.pullRequest(requested);
+        return disappearFactReads > 4
+          ? { ...facts, mergeStateStatus: "CLEAN" }
+          : facts;
+      },
+      async checksFastPath() {
+        disappearCheckPoll += 1;
+        return disappearCheckPoll === 1
+          ? {
+              kind: "checks",
+              checks: [cancelled, passingCheck("unrelated")],
+            }
+          : { kind: "checks", checks: [passingCheck("unrelated")] };
+      },
+      async commitRollups() {
+        disappearRollupPoll += 1;
+        return [
+          {
+            oid: head,
+            state: disappearRollupPoll <= 2 ? "FAILURE" : "SUCCESS",
+          },
+        ];
+      },
+    };
+    const disappearEmitted: ProgressVerdict[] = [];
+    const disappearVerdict = await runSimple({
+      dependencies: dependencies(
+        disappearingReader,
+        ticking(),
+        disappearEmitted
+      ),
+      contexts: [context(718)],
+      mode: "single",
+      statusOnly: false,
+      options: { ...options, interval: 10 },
+    });
+    expect(kinds(disappearEmitted)).toEqual([
+      "WAITING:pending-checks",
+      "WAITING:pending-checks",
+    ]);
+    expect(disappearVerdict).toMatchObject({ kind: "READY", exitCode: 0 });
   });
 
   // Case 2: GraphQL rollup fallback preserves CANCELLED only for GitHub Actions CheckRuns.
@@ -2465,6 +2519,40 @@ describe("cancel-in-progress edge cases (#718)", () => {
         allowDraft: false,
       })
     ).toMatchObject({ ci: { kind: "ci-pending" } });
+    // Two attempt-1 runs in the same second stay ordered by id: an older
+    // success (id 100) must NOT replace a newer cancelled run (id 101).
+    const sameSecondAttempt1Pass = workflowRun({
+      id: 100,
+      created_at: "2026-12-09T02:20:00Z",
+      run_attempt: 1,
+      status: "completed",
+      conclusion: "success",
+    });
+    const sameSecondAttempt1Cancel = workflowRun({
+      id: 101,
+      created_at: "2026-12-09T02:20:00Z",
+      run_attempt: 1,
+      status: "completed",
+      conclusion: "cancelled",
+    });
+    expect(
+      await readSnapshot({
+        reader: fakeReader({
+          facts: { headRefOid: head },
+          fastPath: {
+            kind: "checks",
+            checks: [cancelledCheck(101), passingCheck("other")],
+          },
+          commitRollups: [{ oid: head, state: "SUCCESS" }],
+          workflowRuns: [sameSecondAttempt1Cancel, sameSecondAttempt1Pass],
+        }),
+        context: context(718),
+        pendingHistory: "include",
+        allowDraft: false,
+      })
+    ).toMatchObject({
+      ci: { kind: "ci-failing", failed: [cancelledCheck(101)] },
+    });
   });
 
   it("keeps attempt-1 ordering by created_at even when an earlier run started after a later run was queued", async () => {

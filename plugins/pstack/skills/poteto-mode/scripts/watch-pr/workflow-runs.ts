@@ -137,10 +137,14 @@ const isCancelledRun = (run: WorkflowRun): number =>
 function compareRuns(left: WorkflowRun, right: WorkflowRun): number {
   const timeDiff = runOrderTime(left) - runOrderTime(right);
   if (timeDiff !== 0) return timeDiff;
-  // On a same-second tie under cancel-in-progress, the cancelled run is the
-  // one that was superseded rather than the survivor or follower.
-  const cancelledDiff = isCancelledRun(left) - isCancelledRun(right);
-  return cancelledDiff !== 0 ? cancelledDiff : left.id - right.id;
+  // Two attempt-1 runs in the same second stay ordered by monotonic run id.
+  // Only when a re-run (older id, attempt > 1) ties on the same second does
+  // the cancelled conclusion break the tie ahead of the survivor or follower.
+  if (left.runAttempt > 1 || right.runAttempt > 1) {
+    const cancelledDiff = isCancelledRun(left) - isCancelledRun(right);
+    if (cancelledDiff !== 0) return cancelledDiff;
+  }
+  return left.id - right.id;
 }
 
 function runIdentity(run: WorkflowRun): string {

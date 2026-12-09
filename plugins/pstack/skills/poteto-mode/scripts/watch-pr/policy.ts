@@ -105,6 +105,12 @@ export function cancelConfirmer(
     { readonly headRefOid: string; readonly entries: Map<string, number> }
   >();
   return {
+    isActive(head, cancelId) {
+      const prior = firstSeen.get(head.context.number);
+      return (
+        prior?.headRefOid === head.headRefOid && prior.entries.has(cancelId)
+      );
+    },
     isConfirmed(head, cancelId) {
       const prior = firstSeen.get(head.context.number);
       if (prior?.headRefOid !== head.headRefOid) return false;
@@ -319,19 +325,18 @@ export async function readSnapshot(args: {
       pending === null &&
       merge.github.kind === "refused" &&
       merge.github.headRollupState === "FAILURE" &&
-      checks.replacedCancelIds.size > 0
+      (checks.replacedCancels.length > 0 ||
+        args.confirmCancel?.isActive(facts, "replaced-rollup") === true)
     ) {
       // A replaced cancel dropped beside an unrelated passing check can still
-      // lag in GitHub's commit rollup. Confirm across polls before failing as
+      // lag in GitHub's commit rollup even after the cancelled row disappears
+      // from gh pr checks. Confirm across polls before failing as
       // ci-github-rejected (suites were already read by resolveHeadChecks).
-      for (const cancelId of checks.replacedCancelIds)
-        observedCancelIds.add(cancelId);
+      observedCancelIds.add("replaced-rollup");
       const waiting =
         args.confirmCancel !== undefined &&
-        [...checks.replacedCancelIds].some(
-          (cancelId) => !args.confirmCancel!.isConfirmed(facts, cancelId)
-        )
-          ? nonEmpty(
+        !args.confirmCancel.isConfirmed(facts, "replaced-rollup")
+          ? (nonEmpty(
               checks.replacedCancels.map(
                 (check): T.PendingCheck => ({
                   ...check,
@@ -340,7 +345,17 @@ export async function readSnapshot(args: {
                     "cancelled check replaced; waiting for commit rollup to update",
                 })
               )
-            )
+            ) ?? [
+              {
+                kind: "pending" as const,
+                name: "commit rollup",
+                reportedState: "CANCELLED",
+                description:
+                  "waiting for commit rollup to update after replaced cancel",
+                link: "",
+                workflow: "",
+              },
+            ])
           : null;
       ci =
         waiting !== null

@@ -227,12 +227,17 @@ function evidenceOf(
       };
       const isCancelled = (run: Json): number =>
         run.status === "completed" && run.conclusion === "cancelled" ? 0 : 1;
-      const ordered = history.toSorted(
-        (left, right) =>
-          orderTime(left) - orderTime(right) ||
-          isCancelled(left) - isCancelled(right) ||
-          Number(left.id) - Number(right.id)
-      );
+      const attemptOf = (run: Json): number =>
+        typeof run.run_attempt === "number" ? run.run_attempt : 1;
+      const ordered = history.toSorted((left, right) => {
+        const timeDiff = orderTime(left) - orderTime(right);
+        if (timeDiff !== 0) return timeDiff;
+        if (attemptOf(left) > 1 || attemptOf(right) > 1) {
+          const cancelledDiff = isCancelled(left) - isCancelled(right);
+          if (cancelledDiff !== 0) return cancelledDiff;
+        }
+        return Number(left.id) - Number(right.id);
+      });
       return `${ordered[0].name} (${ordered[0].event}): ${ordered.map((run) => run.conclusion ?? run.status).join(", then ")}`;
     });
   return {

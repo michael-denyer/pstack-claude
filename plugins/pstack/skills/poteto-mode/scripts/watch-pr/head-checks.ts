@@ -10,6 +10,11 @@ import {
 import { headRunStates } from "./workflow-runs.ts";
 
 export interface CancelConfirmer {
+  /** Pure check: true while `cancelId` has already been observed on `head` in an accepted snapshot. */
+  isActive(
+    head: Pick<LandingRevision, "context" | "headRefOid">,
+    cancelId: string
+  ): boolean;
   /** Pure check: true once `cancelId` has persisted on `head` for the confirmation window across accepted snapshots. */
   isConfirmed(
     head: Pick<LandingRevision, "context" | "headRefOid">,
@@ -23,6 +28,7 @@ export interface CancelConfirmer {
 }
 
 const alwaysConfirmsCancel: CancelConfirmer = {
+  isActive: () => false,
   isConfirmed: () => true,
   observe: () => {},
 };
@@ -40,21 +46,15 @@ export async function resolveHeadChecks(
     readonly queuedWithoutRuns: readonly SuiteApp[];
     readonly unfollowedCancelIds: ReadonlySet<string>;
     readonly replacedCancels: readonly Check[];
-    readonly replacedCancelIds: ReadonlySet<string>;
   }
 > {
-  const {
-    read,
-    unfollowedCancelIds,
-    replacedCancels,
-    replacedCancelIds,
-    allReplaced,
-  } = await withoutReplacedCancels(
-    reader,
-    facts,
-    await resolveChecks(reader, facts.context),
-    confirmCancel
-  );
+  const { read, unfollowedCancelIds, replacedCancels, allReplaced } =
+    await withoutReplacedCancels(
+      reader,
+      facts,
+      await resolveChecks(reader, facts.context),
+      confirmCancel
+    );
   if (
     !allReplaced &&
     read.checks.some(
@@ -66,7 +66,6 @@ export async function resolveHeadChecks(
       queuedWithoutRuns: [],
       unfollowedCancelIds,
       replacedCancels,
-      replacedCancelIds,
     };
   const suites = await reader.unsettledSuites(
     facts.context,
@@ -88,7 +87,6 @@ export async function resolveHeadChecks(
         queuedWithoutRuns,
         unfollowedCancelIds,
         replacedCancels,
-        replacedCancelIds,
       };
     const waiting = nonEmpty(
       replacedCancels.map(
@@ -106,7 +104,6 @@ export async function resolveHeadChecks(
       queuedWithoutRuns,
       unfollowedCancelIds,
       replacedCancels,
-      replacedCancelIds,
     };
   }
   if (suiteChecks === null)
@@ -115,7 +112,6 @@ export async function resolveHeadChecks(
       queuedWithoutRuns,
       unfollowedCancelIds,
       replacedCancels,
-      replacedCancelIds,
     };
   return read.kind === "reported"
     ? {
@@ -124,7 +120,6 @@ export async function resolveHeadChecks(
         queuedWithoutRuns,
         unfollowedCancelIds,
         replacedCancels,
-        replacedCancelIds,
       }
     : {
         kind: "reported",
@@ -133,7 +128,6 @@ export async function resolveHeadChecks(
         queuedWithoutRuns,
         unfollowedCancelIds,
         replacedCancels,
-        replacedCancelIds,
       };
 }
 
@@ -168,12 +162,10 @@ async function withoutReplacedCancels(
   readonly read: CheckRead;
   readonly unfollowedCancelIds: ReadonlySet<string>;
   readonly replacedCancels: readonly Check[];
-  readonly replacedCancelIds: ReadonlySet<string>;
   readonly allReplaced: boolean;
 }> {
   const unfollowedCancelIds = new Set<string>();
   const replacedCancels: Check[] = [];
-  const replacedCancelIds = new Set<string>();
   if (
     read.kind !== "reported" ||
     read.checks.every((check) => cancelledRunId(check) === null) ||
@@ -185,7 +177,6 @@ async function withoutReplacedCancels(
       read,
       unfollowedCancelIds,
       replacedCancels,
-      replacedCancelIds,
       allReplaced: false,
     };
   const { replaced, unfinished, attempts } = headRunStates(
@@ -199,7 +190,6 @@ async function withoutReplacedCancels(
       const attempt = attempts.get(runId) ?? 0;
       if (replaced.has(runId)) {
         replacedCancels.push(check);
-        replacedCancelIds.add(`replaced:${runId}:${attempt}`);
         return [];
       }
       if (unfinished.has(runId))
@@ -229,14 +219,12 @@ async function withoutReplacedCancels(
       read: { ...read, checks },
       unfollowedCancelIds,
       replacedCancels,
-      replacedCancelIds,
       allReplaced: false,
     };
   return {
     read,
     unfollowedCancelIds,
     replacedCancels,
-    replacedCancelIds,
     allReplaced: replacedCancels.length > 0,
   };
 }

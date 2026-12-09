@@ -83,15 +83,14 @@ async function withoutReplacedCancels(
       const runId = cancelledRunId(check);
       if (runId === null) return [check];
       if (replaced.has(runId)) return [];
-      if (unfinished.has(runId))
-        return [
-          {
-            ...check,
-            kind: "pending",
-            description: "cancelled while its workflow is still running",
-          },
-        ];
-      return [check];
+      if (!unfinished.has(runId)) return [check];
+      return [
+        {
+          ...check,
+          kind: "pending",
+          description: "cancelled while its workflow is still running",
+        },
+      ];
     })
   );
   return checks === null ? read : { ...read, checks };

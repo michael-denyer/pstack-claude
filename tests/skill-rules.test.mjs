@@ -65,15 +65,16 @@ const rules = [
       "the docs don't say that one can return to a Codex CLI or IDE extension session, so count that session as unable to wake itself after the turn ends.",
   },
   {
-    source: "#658 a Codex /loop prompt for unattended work gets Autonomous run's wake-up check",
+    source: "#658 a Codex prompt for unattended work gets Autonomous run's wake-up check, with or without /loop",
     file: "poteto-mode/references/codex-tools.md",
     phrase:
-      "When that prompt asks for unattended work, as the overnight recipe does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it.",
+      "When a prompt asks for unattended work, as the overnight recipe does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`.",
   },
   {
-    source: "#658 a Codex agent handing out a /loop prompt says where it can wake",
+    source: "#658 a Codex agent handing out a prompt for unattended work says where it can wake, or that none can",
     file: "poteto-mode/references/codex-tools.md",
-    phrase: "When you hand such a prompt to the user, say which of the Codex clients above can wake it after the turn ends.",
+    phrase:
+      "When you hand such a prompt to the user, say which of the Codex clients above can wake it after the turn ends, or that none can.",
   },
   {
     source: "#71 callable driver policy",

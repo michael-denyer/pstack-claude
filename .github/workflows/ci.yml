@@ -651,7 +651,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "20"
+          node-version: "20.20.2"
           package-manager-cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -692,7 +692,7 @@ jobs:
           echo "$sum  $archive" | sha256sum --check
           dest="$RUNNER_TEMP/lean-dist"
           mkdir -p "$dest"
-          unzip -q "$archive" -d "$dest"
+          unzip "$archive" -d "$dest"
           lean_bin=$(find "$dest" -maxdepth 3 -path '*/bin/lean' -print -quit)
           sysroot=$(dirname "$(dirname "$lean_bin")")
           test -x "$sysroot/bin/lean"

@@ -7,7 +7,7 @@ import {
   type GitHubReader,
   type SuiteApp,
 } from "./types.ts";
-import { replacedRunIds } from "./workflow-runs.ts";
+import { headRunStates } from "./workflow-runs.ts";
 
 // No check read shows a suite with no runs, such as a fork workflow waiting for
 // maintainer approval, so the head's suites are read before its CI counts as
@@ -51,11 +51,16 @@ const cancelledRunId = (check: Check): number | null => {
 };
 
 // gh lists a job of a cancelled workflow run when no job of a later run has
-// its name, as when the run was cancelled before its matrix expanded. A later
-// run of the same workflow and event on the head that finished, by succeeding
-// or failing to start, replaces it, and its own checks then decide. A
-// cancelled check that is not shown to be replaced stays failed. When another
-// check failed, the verdict is already decided and the runs go unread.
+// its name, as when the run was cancelled before its matrix expanded, or when
+// cancel-in-progress cancelled it and the later run has not started that job
+// yet. A later run of the same workflow and event on the head that finished,
+// by succeeding or failing to start, replaces it, and its own checks then
+// decide. While the cancelled run or a later run is still going, the check is
+// pending: cancel-in-progress cancels jobs before the runs list shows the
+// later run, and gh lists only the jobs a run has started. A cancelled check
+// whose run finished with nothing following it, as when someone cancelled the
+// run, stays failed. When another check failed, the verdict is already
+// decided and the runs go unread.
 async function withoutReplacedCancels(
   reader: GitHubReader,
   facts: Pick<LandingRevision, "context" | "headRefOid">,
@@ -69,14 +74,23 @@ async function withoutReplacedCancels(
     )
   )
     return read;
-  const replaced = replacedRunIds(
+  const { replaced, unfinished } = headRunStates(
     await reader.workflowRunPages(facts.context, facts.headRefOid),
     facts.headRefOid
   );
   const checks = nonEmpty(
-    read.checks.filter((check) => {
+    read.checks.flatMap((check): Check[] => {
       const runId = cancelledRunId(check);
-      return runId === null || !replaced.has(runId);
+      if (runId === null) return [check];
+      if (replaced.has(runId)) return [];
+      if (!unfinished.has(runId)) return [check];
+      return [
+        {
+          ...check,
+          kind: "pending",
+          description: "cancelled while its workflow is still running",
+        },
+      ];
     })
   );
   return checks === null ? read : { ...read, checks };

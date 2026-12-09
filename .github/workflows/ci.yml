@@ -60,7 +60,30 @@ jobs:
           esac
       - name: Tool and invariant fixture tests
         if: ${{ !cancelled() && steps.install-pi.outcome == 'success' }}
-        run: bun test tests/
+        run: bun test tests/*.test.mjs
+
+  pi-tests:
+    name: Pi extension tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Install the copy of Pi the tests load
+        run: bun install --frozen-lockfile
+        working-directory: plugins
+      - name: Run Pi extension test suite
+        run: bun test tests/pi/
 
   windows-hooks:
     name: Windows session hooks
@@ -85,7 +108,7 @@ jobs:
         shell: powershell
         run: "'{}' | ConvertFrom-Json | Out-Null"
       - name: Test Windows session hooks
-        run: bun test --timeout 10000 tests/session-hook-windows.test.mjs
+        run: bun test --concurrent --max-concurrency=4 --timeout 10000 tests/session-hook-windows.test.mjs
         env:
           PSTACK_REQUIRE_WINDOWS_HOOK: "1"
       # Pin PSScriptAnalyzer by SHA-256 from its GitHub release archive rather
@@ -427,6 +450,15 @@ jobs:
           curl --proto '=https' --tlsv1.2 --fail --location --output "$TLA2TOOLS" \
             "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar"
           echo "$sum  $TLA2TOOLS" | sha256sum --check
+      # Cache Pele/Mermaid/jsdom installed by render.test.ts and lean-render.test.ts
+      # in the rest leg so npm doesn't reinstall them on every run. The key binds
+      # Node version, npm_config_before cutoff, and both test files' hashes.
+      - name: Cache statechart render packages
+        if: matrix.group == 'rest'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/xdg/statechart
+          key: statechart-render-${{ runner.os }}-node24.22.3-before2026-10-23-${{ hashFiles('plugins/pstack/skills/statechart/scripts/test/render.test.ts', 'plugins/pstack/skills/statechart/scripts/test/lean-render.test.ts') }}
       # The render tests install Pele and Mermaid with npm under XDG_CACHE_HOME.
       # npm_config_ignore_scripts and npm_config_before keep transitive installs
       # from running lifecycle scripts or drifting past the pinned release dates
@@ -696,12 +728,21 @@ jobs:
           bun test tests/installer.test.mjs
 
   # lean-live.test.ts skips when LEAN_SYSROOT is unset. Download the exact
-  # Lean archive toolchain.ts pins (checksum-verified) so Extract.lean and the
-  # live corpus parity checks run in CI.
+  # Lean archive toolchain.ts pins (checksum-verified, cached by SHA-256) and
+  # split the suite into two parallel legs so Extract.lean and live corpus
+  # parity finish well inside the critical path.
   statechart-lean:
-    name: Statechart live Lean corpus
+    name: Statechart live Lean (${{ matrix.group }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: corpus
+            select: --test-name-pattern=^live Lean v
+          - group: unit
+            select: --test-skip-pattern=^live Lean v
     defaults:
       run:
         working-directory: plugins/pstack/skills/statechart/scripts
@@ -713,17 +754,38 @@ jobs:
         with:
           node-version: "24.22.3"
           package-manager-cache: false
-      - name: Download and verify Lean toolchain
-        id: lean
+      - name: Read Lean pin from toolchain.ts
+        id: pin
         run: |
           set -eo pipefail
           pin=$(node --disable-warning=ExperimentalWarning --input-type=module -e 'import { SUPPORTED_LEAN } from "./lean/ir.ts"; import { SUPPORTED_RELEASES } from "./lean/toolchain.ts"; const a = SUPPORTED_RELEASES[SUPPORTED_LEAN].assets.linux_x86_64; console.log(SUPPORTED_LEAN, a.filename, a.sha256);')
           read -r version filename sum <<< "$pin"
-          archive="$RUNNER_TEMP/$filename"
-          curl --proto '=https' --tlsv1.2 --fail --no-progress-meter --show-error --location \
-            --output "$archive" \
-            "https://github.com/leanprover/lean4/releases/download/$version/$filename"
-          echo "$sum  $archive" | sha256sum --check
+          {
+            echo "version=$version"
+            echo "filename=$filename"
+            echo "sha256=$sum"
+          } >> "$GITHUB_OUTPUT"
+      - name: Cache Lean archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lean-archive
+          key: lean-${{ steps.pin.outputs.version }}-${{ steps.pin.outputs.sha256 }}
+      - name: Download and verify Lean toolchain
+        id: lean
+        env:
+          LEAN_VERSION: ${{ steps.pin.outputs.version }}
+          LEAN_FILENAME: ${{ steps.pin.outputs.filename }}
+          LEAN_SHA256: ${{ steps.pin.outputs.sha256 }}
+        run: |
+          set -eo pipefail
+          mkdir -p "$RUNNER_TEMP/lean-archive"
+          archive="$RUNNER_TEMP/lean-archive/$LEAN_FILENAME"
+          if [ ! -f "$archive" ]; then
+            curl --proto '=https' --tlsv1.2 --fail --no-progress-meter --show-error --location \
+              --output "$archive" \
+              "https://github.com/leanprover/lean4/releases/download/$LEAN_VERSION/$LEAN_FILENAME"
+          fi
+          echo "$LEAN_SHA256  $archive" | sha256sum --check
           dest="$RUNNER_TEMP/lean-dist"
           mkdir -p "$dest"
           # One line per entry (about 18,000) would bury the log: count those,
@@ -737,8 +799,9 @@ jobs:
       - name: Run live Lean corpus parity tests
         env:
           LEAN_SYSROOT: ${{ steps.lean.outputs.sysroot }}
+          SELECT: ${{ matrix.select }}
         run: |
-          node --disable-warning=ExperimentalWarning --test test/lean-live.test.ts
+          node --disable-warning=ExperimentalWarning --test "$SELECT" test/lean-live.test.ts
 
   # Runs TLC over tla/PiScheduler.matrix (safety invariants, liveness, expected
   # host findings, and reachability witnesses) using the same pinned TLC jar.

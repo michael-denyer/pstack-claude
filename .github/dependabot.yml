@@ -13,3 +13,14 @@ updates:
       default-days: 7
     commit-message:
       prefix: ci
+
+  # Renovate disables pre-commit, so Dependabot keeps .pre-commit-config.yaml
+  # hooks (such as gitleaks) current with the same 7-day cooldown.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci

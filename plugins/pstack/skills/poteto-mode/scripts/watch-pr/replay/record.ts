@@ -66,6 +66,9 @@ const RUN_FIELDS = [
   "status",
   "conclusion",
   "created_at",
+  "run_attempt",
+  "run_started_at",
+  "updated_at",
   "name",
 ];
 const pruneSuites = (pages: unknown): unknown => [
@@ -211,8 +214,21 @@ function evidenceOf(
       )
     )
     .map((history) => {
-      const ordered = history.toSorted((left, right) =>
-        String(left.created_at).localeCompare(String(right.created_at))
+      const orderTime = (run: Json): number => {
+        const created = Date.parse(String(run.created_at ?? ""));
+        const attempt =
+          typeof run.run_attempt === "number" ? run.run_attempt : 1;
+        if (attempt <= 1) return created;
+        if (typeof run.run_started_at === "string")
+          return Math.max(created, Date.parse(run.run_started_at));
+        if (run.status !== "completed" && typeof run.updated_at === "string")
+          return Math.max(created, Date.parse(run.updated_at));
+        return created;
+      };
+      const ordered = history.toSorted(
+        (left, right) =>
+          orderTime(left) - orderTime(right) ||
+          Number(left.id) - Number(right.id)
       );
       return `${ordered[0].name} (${ordered[0].event}): ${ordered.map((run) => run.conclusion ?? run.status).join(", then ")}`;
     });

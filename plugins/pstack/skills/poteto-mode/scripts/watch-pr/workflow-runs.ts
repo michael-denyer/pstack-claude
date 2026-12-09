@@ -11,6 +11,9 @@ interface WorkflowRun {
   readonly status: string;
   readonly conclusion: string | null;
   readonly createdAt: string;
+  readonly runAttempt: number;
+  readonly runStartedAt: string | null;
+  readonly updatedAt: string | null;
   readonly name: string;
   readonly path: string;
   readonly link: string;
@@ -49,6 +52,21 @@ function optionalString(value: unknown, path: string): string | null {
   return value === null ? null : string(value, path);
 }
 
+function optionalPositiveInteger(
+  value: unknown,
+  path: string,
+  fallback: number
+): number {
+  return value === undefined ? fallback : positiveInteger(value, path);
+}
+
+function optionalIsoDate(value: unknown, path: string): string | null {
+  if (value === undefined || value === null) return null;
+  const text = string(value, path);
+  if (!Number.isFinite(Date.parse(text))) missing(path, text);
+  return text;
+}
+
 function workflowDisplayName(run: Record<string, unknown>): string {
   for (const candidate of [run.name, run.display_title, run.path])
     if (typeof candidate === "string" && candidate.trim() !== "")
@@ -76,6 +94,16 @@ function parseWorkflowRun(run: Record<string, unknown>): WorkflowRun {
     status,
     conclusion,
     createdAt,
+    runAttempt: optionalPositiveInteger(
+      run.run_attempt,
+      "workflow run.run_attempt",
+      1
+    ),
+    runStartedAt: optionalIsoDate(
+      run.run_started_at,
+      "workflow run.run_started_at"
+    ),
+    updatedAt: optionalIsoDate(run.updated_at, "workflow run.updated_at"),
     name: workflowDisplayName(run),
     path: typeof run.path === "string" ? run.path : "",
     link:
@@ -87,8 +115,23 @@ function parseWorkflowRun(run: Record<string, unknown>): WorkflowRun {
   };
 }
 
+// A re-run attempt keeps attempt 1's created_at while advancing run_started_at
+// (or updated_at only while queued with run_started_at still null). Attempt 1
+// keeps created_at so runner scheduling delay does not reorder two initial
+// runs, and updated_at is never used once run_started_at is set so late cancel
+// updates cannot move an older re-run ahead of the run that cancelled it.
+function runOrderTime(run: WorkflowRun): number {
+  const created = Date.parse(run.createdAt);
+  if (run.runAttempt <= 1) return created;
+  if (run.runStartedAt !== null)
+    return Math.max(created, Date.parse(run.runStartedAt));
+  if (run.status !== "completed" && run.updatedAt !== null)
+    return Math.max(created, Date.parse(run.updatedAt));
+  return created;
+}
+
 function compareRuns(left: WorkflowRun, right: WorkflowRun): number {
-  const timeDiff = Date.parse(left.createdAt) - Date.parse(right.createdAt);
+  const timeDiff = runOrderTime(left) - runOrderTime(right);
   return timeDiff !== 0 ? timeDiff : left.id - right.id;
 }
 

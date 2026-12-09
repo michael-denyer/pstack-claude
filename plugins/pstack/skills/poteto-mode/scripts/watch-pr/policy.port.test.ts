@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { WatchDeadline } from "./deadline.ts";
 import {
+  CANCEL_CONFIRM_SECONDS,
+  cancelConfirmer,
   classifyPr,
   noChecksConfirmer,
   readSnapshot,
@@ -8,8 +10,17 @@ import {
   runSimple,
   selectTierMajorStackDecision,
 } from "./policy.ts";
-import { fakeReader, failedCheck, pendingCheck } from "./fakes.test-helper.ts";
-import { parseFastCheck, unsettledSuiteChecks } from "./github.ts";
+import {
+  fakeReader,
+  failedCheck,
+  passingCheck,
+  pendingCheck,
+} from "./fakes.test-helper.ts";
+import {
+  mapRollupNode,
+  parseFastCheck,
+  unsettledSuiteChecks,
+} from "./github.ts";
 import type {
   Check,
   GitHubReader,
@@ -1692,5 +1703,570 @@ describe("the head pushed just before the watch", () => {
         detail: `GitHub reports head ${previous}, not the expected head ${pushed}`,
       },
     });
+  });
+});
+
+// Issue #718: remaining cancel-in-progress edge cases beyond #717.
+describe("cancel-in-progress edge cases (#718)", () => {
+  const head = "2f751f4b358335fe3f1388f6763103635a3eedd0";
+  const jobLink = (runId: number, jobId = 147956700246) =>
+    `https://github.com/grafana/grafana/actions/runs/${runId}/job/${jobId}`;
+  const cancelledCheck = (runId: number, name = "main") =>
+    parseFastCheck({
+      name,
+      state: "CANCELLED",
+      bucket: "cancel",
+      description: "",
+      link: jobLink(runId),
+      workflow: "PR Checks",
+    });
+  const workflowRun = (
+    overrides: Partial<Record<string, unknown>> & {
+      id: number;
+      created_at: string;
+    }
+  ) => ({
+    workflow_id: 16241122,
+    check_suite_id: overrides.id + 1000,
+    event: "pull_request",
+    head_sha: head,
+    status: "completed",
+    conclusion: "cancelled",
+    name: "PR Checks",
+    ...overrides,
+  });
+
+  // Case 1: actions/runs listing lags behind the newly created replacement run.
+  it("holds an unfollowed cancelled run pending across polls until CANCEL_CONFIRM_SECONDS elapses", async () => {
+    const cancelled = cancelledCheck(48202091121);
+    const alone = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const reader = fakeReader({
+      facts: { headRefOid: head, mergeStateStatus: "BLOCKED" },
+      fastPath: { kind: "checks", checks: [cancelled] },
+      commitRollups: [{ oid: head, state: "FAILURE" }],
+      workflowRuns: [alone],
+    });
+    const clock = ticking();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runSimple({
+      dependencies: dependencies(reader, clock, emitted),
+      contexts: [context(718)],
+      mode: "single",
+      statusOnly: false,
+      options: { ...options, interval: 10 },
+    });
+    expect(kinds(emitted)).toEqual([
+      "WAITING:pending-checks",
+      "WAITING:pending-checks",
+    ]);
+    expect(clock.now()).toBe(20);
+    expect(verdict).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 4,
+      blocker: {
+        kind: "failing-checks",
+        ci: { kind: "ci-failing", failed: [cancelled] },
+      },
+    });
+  });
+
+  it("recovers when the replacement run appears on the next poll during confirmation", async () => {
+    const cancelled = cancelledCheck(48202091121);
+    const alone = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const followerDone = workflowRun({
+      id: 48202094639,
+      created_at: "2026-12-09T01:07:32Z",
+      status: "completed",
+      conclusion: "success",
+    });
+    let poll = 0;
+    const base = fakeReader({
+      facts: { headRefOid: head },
+      commitRollups: [{ oid: head, state: "SUCCESS" }],
+    });
+    const reader: GitHubReader = {
+      ...base,
+      async checksFastPath() {
+        poll += 1;
+        return poll === 1
+          ? { kind: "checks", checks: [cancelled] }
+          : { kind: "checks", checks: [cancelled, passingCheck("main")] };
+      },
+      async workflowRunPages() {
+        return poll === 1
+          ? [{ workflow_runs: [alone] }]
+          : [{ workflow_runs: [followerDone, alone] }];
+      },
+    };
+    const clock = ticking();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runSimple({
+      dependencies: dependencies(reader, clock, emitted),
+      contexts: [context(718)],
+      mode: "single",
+      statusOnly: false,
+      options: { ...options, interval: 10 },
+    });
+    expect(kinds(emitted)).toEqual(["WAITING:pending-checks"]);
+    expect(verdict).toMatchObject({ kind: "READY", exitCode: 0 });
+  });
+
+  it("reports an unfollowed cancel immediately in --status-only mode", async () => {
+    const cancelled = cancelledCheck(48202091121);
+    const alone = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const reader = fakeReader({
+      facts: { headRefOid: head },
+      fastPath: { kind: "checks", checks: [cancelled] },
+      commitRollups: [{ oid: head, state: "FAILURE" }],
+      workflowRuns: [alone],
+    });
+    const verdict = await runSimple({
+      dependencies: dependencies(reader, ticking(), []),
+      contexts: [context(718)],
+      mode: "single",
+      statusOnly: true,
+      options,
+    });
+    expect(verdict).toMatchObject({
+      kind: "STATUS",
+      rows: [{ kind: "open", ci: { kind: "ci-failing", failed: [cancelled] } }],
+    });
+  });
+
+  it("holds an unfollowed cancel across polls in queued-stack mode too", async () => {
+    const cancelled = cancelledCheck(48202091121);
+    const alone = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const reader = fakeReader({
+      facts: { headRefOid: head },
+      fastPath: { kind: "checks", checks: [cancelled] },
+      commitRollups: [{ oid: head, state: "FAILURE" }],
+      workflowRuns: [alone],
+    });
+    const clock = ticking();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runQueued({
+      dependencies: dependencies(reader, clock, emitted),
+      contexts: [context(718)],
+      options: { ...options, interval: CANCEL_CONFIRM_SECONDS },
+    });
+    expect(kinds(emitted)).toContain("WAITING:pending-checks");
+    expect(verdict).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 4,
+      blocker: { kind: "failing-checks" },
+    });
+  });
+
+  it("tracks cancel confirmation per run, clears runs when followed, and resets when the head changes", () => {
+    let now = 0;
+    const confirm = cancelConfirmer({ now: () => now });
+    const pr = context(718);
+    const headA = { context: pr, headRefOid: "head-a" };
+    const headB = { context: pr, headRefOid: "head-b" };
+    expect(confirm.isConfirmed(headA, 100)).toBe(false);
+    confirm.observe(headA, new Set([100]));
+    now = CANCEL_CONFIRM_SECONDS;
+    expect(confirm.isConfirmed(headA, 100)).toBe(true);
+    // A second cancelled run on the same head starts its own window.
+    expect(confirm.isConfirmed(headA, 200)).toBe(false);
+    confirm.observe(headA, new Set([100, 200]));
+    // Once run 100 is followed (absent from unfollowedRunIds), its timer resets.
+    confirm.observe(headA, new Set([200]));
+    expect(confirm.isConfirmed(headA, 100)).toBe(false);
+    // Moving to a new head with no unfollowed cancels resets prior runs too.
+    confirm.observe(headB, new Set());
+    now = CANCEL_CONFIRM_SECONDS * 2;
+    expect(confirm.isConfirmed(headA, 200)).toBe(false);
+  });
+
+  it("does not spend the cancel confirmation window on a snapshot-changed retry", async () => {
+    const cancelled = cancelledCheck(48202091121);
+    const alone = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    let reads = 0;
+    const base = fakeReader({
+      facts: { headRefOid: head, mergeStateStatus: "BLOCKED" },
+      fastPath: { kind: "checks", checks: [cancelled] },
+      commitRollups: [{ oid: head, state: "FAILURE" }],
+      workflowRuns: [alone],
+    });
+    // Poll 1 throws snapshot-changed (facts mutate between reads 1 and 2).
+    // Poll 2 at t=60 is the first accepted snapshot and must still wait.
+    const reader: GitHubReader = {
+      ...base,
+      async pullRequest(requested) {
+        reads += 1;
+        const facts = await base.pullRequest(requested);
+        return reads === 2 ? { ...facts, isDraft: true } : facts;
+      },
+    };
+    const clock = ticking();
+    const emitted: ProgressVerdict[] = [];
+    const verdict = await runSimple({
+      dependencies: dependencies(reader, clock, emitted),
+      contexts: [context(718)],
+      mode: "single",
+      statusOnly: false,
+      options: { ...options, interval: 60 },
+    });
+    expect(kinds(emitted)).toEqual(["RETRY", "WAITING:pending-checks"]);
+    expect(verdict).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 4,
+      blocker: {
+        kind: "failing-checks",
+        ci: { kind: "ci-failing", failed: [cancelled] },
+      },
+    });
+  });
+
+  it("holds replaced checks pending when every listed check was replaced before new jobs appear", async () => {
+    const cancelled = cancelledCheck(48202091121);
+    const cancelledRun = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const followerPassed = workflowRun({
+      id: 48202094639,
+      created_at: "2026-12-09T01:07:32Z",
+      status: "completed",
+      conclusion: "success",
+    });
+    const snap = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head },
+        fastPath: { kind: "checks", checks: [cancelled] },
+        commitRollups: [{ oid: head, state: "SUCCESS" }],
+        workflowRuns: [followerPassed, cancelledRun],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(snap).toMatchObject({
+      ci: {
+        kind: "ci-pending",
+        pending: [
+          {
+            kind: "pending",
+            name: "main",
+            description:
+              "cancelled check replaced by a newer run not yet listed",
+          },
+        ],
+      },
+    });
+  });
+
+  // Case 2: GraphQL rollup fallback preserves CANCELLED only for GitHub Actions CheckRuns.
+  it("applies cancelled-run replacement and pending rules on the GraphQL rollup fallback for Actions, not third-party checks", async () => {
+    const rollupCancelled = mapRollupNode({
+      __typename: "CheckRun",
+      name: "main",
+      status: "COMPLETED",
+      conclusion: "CANCELLED",
+      detailsUrl: jobLink(48202091121),
+      checkSuite: { app: { slug: "github-actions" } },
+    });
+    const thirdPartyCancelled = mapRollupNode({
+      __typename: "CheckRun",
+      name: "external",
+      status: "COMPLETED",
+      conclusion: "CANCELLED",
+      detailsUrl: jobLink(48202091121),
+      checkSuite: { app: { slug: "third-party-ci" } },
+    });
+    if (rollupCancelled === null || thirdPartyCancelled === null)
+      throw new Error("expected CheckRun nodes");
+    const cancelledRun = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const followerRunning = workflowRun({
+      id: 48202094639,
+      created_at: "2026-12-09T01:07:32Z",
+      status: "in_progress",
+      conclusion: null,
+    });
+    const followerPassed = workflowRun({
+      id: 48202094639,
+      created_at: "2026-12-09T01:07:32Z",
+      status: "completed",
+      conclusion: "success",
+    });
+    const pendingSnap = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head, mergeStateStatus: "BLOCKED" },
+        fastPath: { kind: "unusable", exitCode: 1, stderr: "gh failed" },
+        rollupPages: [
+          { kind: "contexts", checks: [rollupCancelled], endCursor: null },
+        ],
+        commitRollups: [{ oid: head, state: "FAILURE" }],
+        workflowRuns: [followerRunning, cancelledRun],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(pendingSnap).toMatchObject({
+      ci: {
+        kind: "ci-pending",
+        source: "graphql-rollup",
+        pending: [{ kind: "pending", reportedState: "CANCELLED" }],
+      },
+    });
+    const cleanSnap = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head },
+        fastPath: { kind: "unusable", exitCode: 1, stderr: "gh failed" },
+        rollupPages: [
+          {
+            kind: "contexts",
+            checks: [rollupCancelled, passingCheck("other")],
+            endCursor: null,
+          },
+        ],
+        commitRollups: [{ oid: head, state: "SUCCESS" }],
+        workflowRuns: [followerPassed, cancelledRun],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(cleanSnap).toMatchObject({
+      ci: { kind: "ci-clean", source: "graphql-rollup" },
+    });
+    const thirdPartySnap = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head },
+        fastPath: { kind: "unusable", exitCode: 1, stderr: "gh failed" },
+        rollupPages: [
+          {
+            kind: "contexts",
+            checks: [thirdPartyCancelled, passingCheck("other")],
+            endCursor: null,
+          },
+        ],
+        commitRollups: [{ oid: head, state: "SUCCESS" }],
+        workflowRuns: [followerPassed, cancelledRun],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(thirdPartySnap).toMatchObject({
+      ci: { kind: "ci-failing", failed: [thirdPartyCancelled] },
+    });
+  });
+
+  // Case 3: BLOCKED + FAILURE rollup beside a held-pending cancelled check.
+  it("defers BLOCKED + FAILURE rollup refusal while a cancelled check is held pending, unless an independent suite failed or the rollup is ERROR", async () => {
+    const cancelled = cancelledCheck(48202091121);
+    const cancelledRun = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const followerRunning = workflowRun({
+      id: 48202094639,
+      created_at: "2026-12-09T01:07:32Z",
+      status: "in_progress",
+      conclusion: null,
+    });
+    const approvalNeeded = {
+      kind: "failed",
+      source: "check-suites",
+      name: "GitHub Actions",
+      reportedState: "ACTION_REQUIRED",
+      description: "requires approval to run",
+      link: "",
+      workflow: "",
+    } as const;
+    const readWithRollup = (
+      state: "FAILURE" | "ERROR",
+      unsettledSuites: readonly (typeof approvalNeeded)[] = []
+    ) =>
+      readSnapshot({
+        reader: fakeReader({
+          facts: { headRefOid: head, mergeStateStatus: "BLOCKED" },
+          fastPath: { kind: "checks", checks: [cancelled] },
+          commitRollups: [{ oid: head, state }],
+          workflowRuns: [followerRunning, cancelledRun],
+          unsettledSuites,
+        }),
+        context: context(718),
+        pendingHistory: "include",
+        allowDraft: false,
+      });
+    expect(await readWithRollup("FAILURE")).toMatchObject({
+      ci: { kind: "ci-pending" },
+    });
+    expect(await readWithRollup("FAILURE", [approvalNeeded])).toMatchObject({
+      ci: { kind: "ci-failing", failed: [approvalNeeded] },
+    });
+    expect(await readWithRollup("ERROR")).toMatchObject({
+      ci: { kind: "ci-github-rejected" },
+    });
+    // A normal pending check (not a held-pending cancel) still fails fast on BLOCKED + FAILURE.
+    const normalPending = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head, mergeStateStatus: "BLOCKED" },
+        fastPath: { kind: "checks", checks: [pendingCheck()] },
+        commitRollups: [{ oid: head, state: "FAILURE" }],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(normalPending).toMatchObject({
+      ci: { kind: "ci-github-rejected" },
+    });
+  });
+
+  // Case 4: re-running an older run (attempt 2 keeps attempt 1's created_at,
+  // e.g. grafana run 48211189115: created 02:12:36Z, started 02:27:07Z).
+  it("orders re-run attempts by run_started_at (and updated_at only when queued with null run_started_at)", async () => {
+    const newerCancelled = cancelledCheck(48211999999);
+    const newerRun = workflowRun({
+      id: 48211999999,
+      created_at: "2026-12-09T02:20:00Z",
+      run_attempt: 1,
+      run_started_at: "2026-12-09T02:20:02Z",
+      status: "completed",
+      conclusion: "cancelled",
+    });
+    const rerunInProgress = workflowRun({
+      id: 48211189115,
+      created_at: "2026-12-09T02:12:36Z",
+      run_attempt: 2,
+      run_started_at: "2026-12-09T02:27:07Z",
+      status: "in_progress",
+      conclusion: null,
+    });
+    const rerunQueuedNullStart = workflowRun({
+      id: 48211189115,
+      created_at: "2026-12-09T02:12:36Z",
+      run_attempt: 2,
+      run_started_at: null,
+      updated_at: "2026-12-09T02:27:07Z",
+      status: "queued",
+      conclusion: null,
+    });
+    const rerunSucceeded = workflowRun({
+      id: 48211189115,
+      created_at: "2026-12-09T02:12:36Z",
+      run_attempt: 2,
+      run_started_at: "2026-12-09T02:27:07Z",
+      updated_at: "2026-12-09T02:31:38Z",
+      status: "completed",
+      conclusion: "success",
+    });
+    for (const active of [rerunInProgress, rerunQueuedNullStart]) {
+      const pendingSnap = await readSnapshot({
+        reader: fakeReader({
+          facts: { headRefOid: head },
+          fastPath: { kind: "checks", checks: [newerCancelled] },
+          commitRollups: [{ oid: head, state: "PENDING" }],
+          workflowRuns: [newerRun, active],
+        }),
+        context: context(718),
+        pendingHistory: "include",
+        allowDraft: false,
+      });
+      expect(pendingSnap).toMatchObject({ ci: { kind: "ci-pending" } });
+    }
+    const cleanSnap = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head },
+        fastPath: {
+          kind: "checks",
+          checks: [newerCancelled, passingCheck("other")],
+        },
+        commitRollups: [{ oid: head, state: "SUCCESS" }],
+        workflowRuns: [newerRun, rerunSucceeded],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(cleanSnap).toMatchObject({ ci: { kind: "ci-clean" } });
+    // An older re-run that started at :10 and is still cancelling at :30 must
+    // NOT outrank a newer run created at :20 that already succeeded.
+    const olderRerunStillCancelling = workflowRun({
+      id: 48211189115,
+      created_at: "2026-12-09T02:00:00Z",
+      run_attempt: 2,
+      run_started_at: "2026-12-09T02:10:00Z",
+      updated_at: "2026-12-09T02:30:00Z",
+      status: "in_progress",
+      conclusion: null,
+    });
+    const newerSucceeded = workflowRun({
+      id: 48211999999,
+      created_at: "2026-12-09T02:20:00Z",
+      run_attempt: 1,
+      run_started_at: "2026-12-09T02:20:01Z",
+      status: "completed",
+      conclusion: "success",
+    });
+    const replacedRerunSnap = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head },
+        fastPath: {
+          kind: "checks",
+          checks: [cancelledCheck(48211189115), passingCheck("other")],
+        },
+        commitRollups: [{ oid: head, state: "SUCCESS" }],
+        workflowRuns: [olderRerunStillCancelling, newerSucceeded],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(replacedRerunSnap).toMatchObject({ ci: { kind: "ci-clean" } });
+  });
+
+  it("keeps attempt-1 ordering by created_at even when an earlier run started after a later run was queued", async () => {
+    const earlierRun = workflowRun({
+      id: 100,
+      created_at: "2026-12-09T01:07:30Z",
+      run_attempt: 1,
+      run_started_at: "2026-12-09T01:07:35Z",
+      status: "completed",
+      conclusion: "cancelled",
+    });
+    const laterQueued = workflowRun({
+      id: 101,
+      created_at: "2026-12-09T01:07:32Z",
+      run_attempt: 1,
+      run_started_at: null,
+      status: "queued",
+      conclusion: null,
+    });
+    const snap = await readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head },
+        fastPath: { kind: "checks", checks: [cancelledCheck(100)] },
+        commitRollups: [{ oid: head, state: "PENDING" }],
+        workflowRuns: [laterQueued, earlierRun],
+      }),
+      context: context(718),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+    expect(snap).toMatchObject({ ci: { kind: "ci-pending" } });
   });
 });

@@ -13,6 +13,7 @@ import {
   ChecksUnavailable,
   WatcherQueryError,
   discoverStack,
+  mapRollupNode,
   orderStack,
   parseFastCheck,
   parsePullRequest,
@@ -1239,6 +1240,46 @@ describe("fast-path check mapping", () => {
       expect(
         parseFastCheck({ name: "ci", state, bucket: "pending" })
       ).toMatchObject({ kind: "pending", reportedState: state });
+    }
+  });
+
+  it("preserves CANCELLED only on GitHub Actions GraphQL CheckRun rollup nodes (#718)", () => {
+    const detailsUrl =
+      "https://github.com/grafana/grafana/actions/runs/48202091121/job/147956700246";
+    expect(
+      mapRollupNode({
+        __typename: "CheckRun",
+        name: "main",
+        status: "COMPLETED",
+        conclusion: "CANCELLED",
+        detailsUrl,
+        checkSuite: { app: { slug: "github-actions" } },
+      })
+    ).toMatchObject({
+      kind: "failed",
+      reportedState: "CANCELLED",
+      link: detailsUrl,
+    });
+    for (const checkSuite of [
+      undefined,
+      null,
+      { app: null },
+      { app: { slug: "third-party-ci" } },
+    ]) {
+      expect(
+        mapRollupNode({
+          __typename: "CheckRun",
+          name: "main",
+          status: "COMPLETED",
+          conclusion: "CANCELLED",
+          detailsUrl,
+          checkSuite,
+        })
+      ).toMatchObject({
+        kind: "failed",
+        reportedState: "FAILURE",
+        link: detailsUrl,
+      });
     }
   });
 });

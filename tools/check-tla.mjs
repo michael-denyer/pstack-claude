@@ -98,6 +98,12 @@ export function verifyFindingOutput(run, res) {
   return false;
 }
 
+// A spawn error (ENOBUFS) fails the run: on Linux the child can still exit 0.
+export function runPassed(run, res) {
+  if (res.error) return false;
+  return run.expectFail ? verifyFindingOutput(run, res) : res.status === 0;
+}
+
 // TLC's Error lines, then the tail of each stream. A long trace pushes the
 // Error line out of the tail, so it is kept on its own.
 export function failureDetail(res) {
@@ -180,7 +186,7 @@ if (isMain(import.meta.url)) {
         cfgBody: `${lines.join("\n")}\n`,
         scratch,
       });
-      const ok = run.expectFail ? verifyFindingOutput(run, res) : res.status === 0;
+      const ok = runPassed(run, res);
       console.log(`${ok ? "PASS" : "FAIL"} [${run.expectFail ? "expected-fail" : "pass"}] ${run.label} (exit ${res.status})`);
       if (!ok) {
         failures++;
@@ -210,7 +216,7 @@ if (isMain(import.meta.url)) {
         reach: true,
       });
       // A violation of Not_<pred> proves the reach predicate was reached.
-      const ok = invariantViolated(res.status, `${res.stdout}\n${res.stderr}`, `Not_${reach.pred}`);
+      const ok = !res.error && invariantViolated(res.status, `${res.stdout}\n${res.stderr}`, `Not_${reach.pred}`);
       console.log(`${ok ? "PASS" : "FAIL"} [reach] ${reach.pred} (${reach.target}, exit ${res.status})`);
       if (!ok) {
         failures++;

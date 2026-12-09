@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { failureDetail, invariantViolated, parseMatrix, resolveReachBase, verifyFindingOutput } from "../tools/check-tla.mjs";
+import { failureDetail, invariantViolated, parseMatrix, resolveReachBase, runPassed, verifyFindingOutput } from "../tools/check-tla.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -21,6 +21,17 @@ test("parseMatrix rejects a constant without a name or a value", () => {
   expect(() => parseMatrix("spec S.tla\nrun r | N\n")).toThrow("Malformed constant");
   expect(() => parseMatrix("spec S.tla\nrun r | =2\n")).toThrow("Malformed constant");
   expect(() => parseMatrix("spec S.tla\nrun r | N=\n")).toThrow("Malformed constant");
+});
+
+test("runPassed fails a run whose output overflowed, even when its exit status came back 0", () => {
+  // On Linux a child can exit 0 before Bun kills it for passing maxBuffer.
+  const error = { code: "ENOBUFS", message: "spawnSync java ENOBUFS" };
+  expect(runPassed({ expectFail: false }, { status: 0, stdout: "", stderr: "", error })).toBe(false);
+  expect(runPassed({ expectFail: false }, { status: 0, stdout: "", stderr: "" })).toBe(true);
+  const finding = { expectFail: true, invariants: ["Inv"], properties: [] };
+  const violated = { status: 12, stdout: "Error: Invariant Inv is violated.\n", stderr: "" };
+  expect(runPassed(finding, { ...violated, error })).toBe(false);
+  expect(runPassed(finding, violated)).toBe(true);
 });
 
 test("failureDetail keeps TLC's Error line when a long trace follows it", () => {

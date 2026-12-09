@@ -82,7 +82,7 @@ export function verifyFindingOutput(run, res) {
   return false;
 }
 
-function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch }) {
+function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
   const metaDir = join(scratch, "states");
   rmSync(metaDir, { recursive: true, force: true });
   writeFileSync(join(scratch, cfgFile), cfgBody, "utf8");
@@ -95,6 +95,8 @@ function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch }) {
       "tlc2.TLC",
       "-workers",
       "auto",
+      // A reach run looks for one state; a deadlock found first is not a missing witness.
+      ...(reach ? ["-deadlock"] : []),
       "-cleanup",
       "-metadir",
       metaDir,
@@ -176,6 +178,7 @@ if (isMain(import.meta.url)) {
         cfgFile: "reach.cfg",
         cfgBody: `${lines.join("\n")}\n`,
         scratch,
+        reach: true,
       });
       // TLC exit 12 + named invariant violation proves the reach predicate was reached.
       const ok = res.status === 12 && `${res.stdout}\n${res.stderr}`.includes(`Invariant Not_${reach.pred} is violated.`);

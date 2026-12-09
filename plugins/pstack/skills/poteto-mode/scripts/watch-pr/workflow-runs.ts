@@ -139,29 +139,38 @@ function runsOnHead(pages: unknown, head: string): WorkflowRun[] {
   return runs;
 }
 
-// The IDs of the runs on `head` that a later, finished run of the same
-// workflow and event supersedes. resolveWorkflowRunChecks also counts a run
-// still in progress, and hides a cancelled suite beside an earlier success;
-// this does neither.
-export function replacedRunIds(
-  pages: unknown,
-  head: string
-): ReadonlySet<number> {
+export interface HeadRunStates {
+  /** Runs a later, finished run of the same workflow and event supersedes. */
+  readonly replaced: ReadonlySet<number>;
+  /** Runs, not replaced, that have not finished, or that a later, unfinished run of the same workflow and event follows. */
+  readonly unfinished: ReadonlySet<number>;
+}
+
+// The runs on `head` whose outcome a later run of the same workflow and event
+// decides, or may still decide. resolveWorkflowRunChecks also counts a run
+// still in progress as superseding, and hides a cancelled suite beside an
+// earlier success; this does neither.
+export function headRunStates(pages: unknown, head: string): HeadRunStates {
   const runs = runsOnHead(pages, head).sort(compareRuns);
-  return new Set(
-    runs
-      .filter((run, index) =>
-        runs
-          .slice(index + 1)
-          .some(
-            (later) =>
-              later.status === "completed" &&
-              runIdentity(later) === runIdentity(run) &&
-              canSupersede(later)
-          )
+  const replaced = new Set<number>();
+  const unfinished = new Set<number>();
+  runs.forEach((run, index) => {
+    const later = runs
+      .slice(index + 1)
+      .filter((candidate) => runIdentity(candidate) === runIdentity(run));
+    if (
+      later.some(
+        (candidate) =>
+          candidate.status === "completed" && canSupersede(candidate)
       )
-      .map((run) => run.id)
-  );
+    )
+      replaced.add(run.id);
+    else if (
+      [run, ...later].some((candidate) => candidate.status !== "completed")
+    )
+      unfinished.add(run.id);
+  });
+  return { replaced, unfinished };
 }
 
 // The suites on `head` of an agent's workflow, such as Copilot's code review,

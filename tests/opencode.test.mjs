@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
-import { loadModels } from "../tools/generate.mjs";
+import { loadModels, noteSkills } from "../tools/generate.mjs";
 import { openCodeModelNamesSection, roleSkills, RUNTIMES, validateOpenCodePackage } from "../tools/runtimes.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
@@ -61,13 +61,24 @@ test("Git package exposes its OpenCode server", async () => {
   expect((await import("pstack/server")).default).toBe(plugin);
 });
 
-test("direct Recall carries its OpenCode history instructions independently of the routing hook", async () => {
+test("registers every skill directory's whole SKILL.md body, and each noted skill's generated pointer leads to its OpenCode row", async () => {
   const { skills } = await setup();
-  const recall = skills.get("pstack-recall");
-  expect(recall.content).toStartWith("For this skill's transcript search, follow [OpenCode history]");
-  expect(recall.content).toContain("# Recall");
-  const mapping = readFileSync(join(dirname(recall.path), "../poteto-mode/references/opencode-tools.md"), "utf8");
-  expect(mapping).toContain("## OpenCode history");
+  const skillsDir = fileURLToPath(new URL("../plugins/pstack/skills/", import.meta.url));
+  const skillDirs = readdirSync(skillsDir).filter((name) => existsSync(join(skillsDir, name, "SKILL.md")));
+  expect([...skills.keys()].sort()).toEqual(skillDirs.map((name) => `pstack-${name}`).sort());
+  const pointed = [...skills.values()].filter((skill) => skill.content.includes(runtime.preamble)).map((skill) => skill.id);
+  expect(pointed.sort()).toEqual(noteSkills(runtime, mapping).map((name) => `pstack-${name}`).sort());
+  const close = "\n---\n";
+  for (const skill of skills.values()) {
+    expect(skill.path).toBe(join(skillsDir, skill.id.slice("pstack-".length), "SKILL.md"));
+    const text = readFileSync(skill.path, "utf8");
+    expect(skill.content).toBe(text.slice(text.indexOf(close) + close.length));
+  }
+  const link = runtime.preamble.match(/\]\(([^)]+)\)/)[1];
+  for (const name of noteSkills(runtime, mapping)) {
+    const skill = skills.get(`pstack-${name}`);
+    expect(noteSkills(runtime, readFileSync(join(dirname(skill.path), link), "utf8"))).toContain(name);
+  }
 });
 
 test("routes only while every registered pstack skill belongs to the plugin", async () => {
@@ -105,7 +116,7 @@ test("routes only while every registered pstack skill belongs to the plugin", as
     const disabled = { sessionID: "root", system: [] };
     await context(disabled);
     expect(disabled.system).toEqual([]);
-    expect(skills.get("pstack-reflect").content).toContain("../poteto-mode/references/opencode-tools.md");
+    for (const id of ["pstack-reflect", "pstack-recall"]) expect(skills.get(id).content).toContain(runtime.preamble);
     expect(skill.content).not.toContain("before following this skill");
   } finally {
     if (oldConfig === undefined) delete process.env.XDG_CONFIG_HOME;
@@ -175,6 +186,7 @@ describe("opencode-tools.md", () => {
   test("reflect exports only the active OpenCode session and uses native skill directories", () => {
     const row = mapping.split("\n").find((line) => line.startsWith("| `reflect` |")) ?? "";
     const missing = [
+      "in place of the skill's Claude Code transcript and skill destination instructions",
       "`OPENCODE_SESSION_ID`",
       "Never select by title or recency",
       "`opencode session export <id> > <file>`",
@@ -185,6 +197,12 @@ describe("opencode-tools.md", () => {
       "`pstack-<skill>`",
     ].filter((phrase) => !row.includes(phrase));
     expect(missing).toEqual([]);
+  });
+
+  test("recall's row sends its transcript search to the OpenCode history section", () => {
+    const row = mapping.split("\n").find((line) => line.startsWith("| `recall` |")) ?? "";
+    expect(row).toContain("[OpenCode history](#opencode-history) instead of the skill's Claude Code transcript instructions");
+    expect(mapping).toContain("\n## OpenCode history\n");
   });
 
   test("delegation distinguishes fresh children, verified worktree resumes, and idle notifications", () => {

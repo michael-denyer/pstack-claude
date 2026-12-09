@@ -2,7 +2,25 @@
 
 OpenCode 2 loads the native pstack plugin, which registers each skill as `pstack-<name>`. Invoke `pstack:how` as `pstack-how` with the `skill` tool, and resolve relative references from the skill's base directory. Map `Read` to `read`, `Bash` to `shell`, and the `Skill` tool to `skill`.
 
-## Claude action mapping
+## Tool actions
+
+| pstack / Claude action | OpenCode 2 equivalent |
+| --- | --- |
+| Read a file (`Read`) | `read` with `path`, optional `offset` and `limit` |
+| Write (`Write`) / edit (`Edit`) | `write` (`path`, `content`) / `edit` (`path`, `oldString`, `newString`, `replaceAll`) |
+| Search (`Grep` / `Glob`) | `grep` (`pattern`, `path`, `include`, `caseSensitive`, `literal`, `limit`) / `glob` (`pattern`, `path`, `hidden`, `limit`) |
+| Run a shell command (`Bash`) | `shell` with `command`, optional `workdir`, `timeout`, and `background` |
+| Fetch a URL / search the web (`WebFetch` / `WebSearch`) | `webfetch` (`url`, `format` set to `"markdown"`, `"text"`, or `"html"`, `timeout`) / `websearch` (`query`) |
+| Invoke a skill (the `Skill` tool) | `skill` with `id` (bundled skills use `pstack-<name>`) |
+| Dispatch or continue a subagent (`Agent` / `Task`) | `subagent` with `agent`, `description`, `prompt`, optional `model` and `sessionID` (omit `sessionID` for a fresh child; always runs in the background) |
+| Run Code Mode (`execute`) | `execute` with `code` |
+| Ask the human (`AskUserQuestion`) | `question` with `questions` (`question`, `header`, `options` with `label` and `description`, `multiple`) |
+| Track tasks (`TaskCreate` / `TaskUpdate` / `TodoWrite`) | Use `todowrite` with the complete todo list when exposed, or a local checklist if the tool is unavailable |
+| Stop a subagent (`TaskStop`) | Use `cancel` only if the session exposes it (requires experimental full Code Mode); follow the stop rules below either way |
+| Wake-up (`ScheduleWakeup`, the `loop` skill) | See the wake-up note below; OpenCode 2.4.6 exposes no wake-up tool by default |
+| Claude transcript search (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`) | Use [OpenCode history](#opencode-history); do not read Claude's projects directory |
+
+## Subagent and session rules
 
 - For Claude's `Agent` tool, use `subagent` with `agent`, `description`, and `prompt`. Omit Claude's `run_in_background`: OpenCode always runs subagents in the background. Omit `sessionID` for a fresh child and pass the returned ID only to continue that child. A fresh child does not have the parent's conversation: include the relevant brief and absolute paths to `poteto-mode/SKILL.md` and any needed skill files, so it can read them even without the `skill` tool. Map Claude's `subagent_type` to a registered ID, such as `pstack:poteto-agent` or `pstack:comment-sicko` for bundled roles. For another role, choose an available agent with the needed capabilities; do not assume `general-purpose` exists.
 - For `isolation: "worktree"`, create a separate worktree at the required base. `subagent` starts at the parent's location and has no directory argument. Launch the child with a bootstrap brief to acknowledge readiness without writes or subagents, then let it go idle. Move that child by ID with `tools.opencode.session.move` in Code Mode or `opencode_session_move` when exposed directly. Resume the same ID for a read-only check of its actual working directory and Git HEAD. Send the write brief only after both match the assignment. If the move or verification is unavailable, leave that writer lane blocked.
@@ -31,7 +49,8 @@ Use this section for Recall and for the local transcript fallback in the Session
 | --- | --- |
 | `setup-pstack` | Use the configured models listed by OpenCode and the model names guidance below. |
 | `why` | Use connected sources where available and report missing evidence instead of assuming it. |
-| `reflect` | Skip the Claude Code transcript finder and indexer. The OpenCode `shell` tool provides the active ID in `OPENCODE_SESSION_ID`. Use that exact ID for `opencode session export <id> > <file>` against the server that owns this session. If connected to a non-default server, use the same `--server` URL and authentication. Never select by title or recency, list other sessions, or export without an ID. Read the export for this session only, including turns before compaction. Use a temporary file instead of a pipe, remove it when done, and add `--sanitize` when redaction is needed. If the active ID is unavailable or the export fails, work from the conversation in context and say the transcript was not found. Put an edited copy in `.opencode/skills/<skill>/` for the project or `${XDG_CONFIG_HOME:-~/.config}/opencode/skills/<skill>/` for personal use. Resolve the destination outside the installed plugin before editing. Copy a bundled skill under its bare ID `<skill>`; OpenCode loads it beside `pstack-<skill>`. Invoke the edited copy by its own ID. |
+| `reflect` | Apply this row in place of the skill's Claude Code transcript and skill destination instructions. Skip the Claude Code transcript finder and indexer. The OpenCode `shell` tool provides the active ID in `OPENCODE_SESSION_ID`. Use that exact ID for `opencode session export <id> > <file>` against the server that owns this session. If connected to a non-default server, use the same `--server` URL and authentication. Never select by title or recency, list other sessions, or export without an ID. Read the export for this session only, including turns before compaction. Use a temporary file instead of a pipe, remove it when done, and add `--sanitize` when redaction is needed. If the active ID is unavailable or the export fails, work from the conversation in context and say the transcript was not found. Put an edited copy in `.opencode/skills/<skill>/` for the project or `${XDG_CONFIG_HOME:-~/.config}/opencode/skills/<skill>/` for personal use. Resolve the destination outside the installed plugin before editing. Copy a bundled skill under its bare ID `<skill>`; OpenCode loads it beside `pstack-<skill>`. Invoke the edited copy by its own ID. |
+| `recall` | For the transcript search, follow [OpenCode history](#opencode-history) instead of the skill's Claude Code transcript instructions. |
 
 ## Model names
 

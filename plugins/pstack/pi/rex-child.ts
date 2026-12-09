@@ -1,17 +1,24 @@
 import { execFile } from "node:child_process";
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { alive, type ChildExit, signalGroup, terminateGroup } from "./child.ts";
-import { envScript, jsonLines, replyOf, sizeOf } from "./hc-child.ts";
-import { SETTLE_POLL_MS, settledRun, userMessage } from "./orca-child.ts";
+import { sizeOf } from "./hc-child.ts";
+import {
+  driveTabRun,
+  E2BIG_STEER_ERROR,
+  type LaunchFiles,
+  prepareLaunchFiles,
+  removeLaunchFiles,
+  type SteerResult,
+  validateTabSteer,
+  waitProcessExit,
+  writeLaunchScript,
+} from "./tab-child.ts";
 
 const execFileAsync = promisify(execFile);
-const CLOSE_POLL_MS = 200;
 const CALL_TIMEOUT_MS = 10_000;
 const SCREEN_LINES = 30;
 const AGENT_TAB = / \(a[0-9a-f]{16}\)$/;
@@ -73,7 +80,7 @@ export class RexChild {
   private readonly begun = new Promise<void>((resolve) => {
     this.begin = resolve;
   });
-  private readonly files: Record<string, string>;
+  private readonly files: LaunchFiles;
   private block?: string;
   private terminalPid?: number;
   private steers = 0;
@@ -83,20 +90,29 @@ export class RexChild {
 
   constructor(command: string, args: string[], opts: RexOptions, prompt: string) {
     this.cli = opts.session.cli;
-    const files = { env: `${opts.files}.env`, prompt: `${opts.files}.prompt`, script: `${opts.files}.sh`, err: `${opts.files}.err` };
-    this.files = files;
-    writeFileSync(files.env, envScript({ ...process.env, ...opts.env }, "REX_"), { mode: 0o600 });
-    // Pi reads an argument that starts with @ as a file, even after --, and one that starts with / as a command.
-    writeFileSync(files.prompt, /^[@/]/.test(prompt) ? ` ${prompt}` : prompt, { mode: 0o600 });
+    this.files = prepareLaunchFiles(opts.files, opts.env, "REX_", prompt);
     const from = sizeOf(opts.transcript());
-    this.exited = this.drive(this.open([command, ...args], opts), from, opts);
+    this.exited = driveTabRun({
+      host: "Rex",
+      created: this.open([command, ...args], opts),
+      from,
+      files: this.files,
+      transcript: () => opts.transcript(),
+      onBegin: () => this.begin(),
+      getSteers: () => this.steers,
+      isEnding: () => this.ending,
+      onSettled: (settled) => {
+        this.settled = settled;
+      },
+      screen: () => this.screen(),
+      close: () => this.close(opts.graceMs),
+      formatError: rexError,
+    });
   }
 
-  async steer(message: string): Promise<{ response: { success: boolean; error?: string } | undefined; taken: boolean }> {
-    if (/^\s*[!/]/.test(message)) {
-      return { response: { success: false, error: "the message starts with ! or /, which pi's editor in the Rex tab would run as a shell or slash command; reword it" }, taken: false };
-    }
-    if (!message.trim()) return { response: { success: false, error: "the message is empty once pi's editor trims it, so pi would drop it" }, taken: false };
+  async steer(message: string): Promise<SteerResult> {
+    const invalid = validateTabSteer(message, "Rex");
+    if (invalid) return invalid;
     if (!this.settled && !this.ending) {
       // Counted before the send, so the run cannot settle while the message is on its way.
       this.steers++;
@@ -108,7 +124,7 @@ export class RexChild {
     return { response: undefined, taken: false };
   }
 
-  private async send(message: string): Promise<{ response: { success: boolean; error?: string } | undefined; taken: boolean }> {
+  private async send(message: string): Promise<SteerResult> {
     // Pi keeps text typed into the tab before it has started in its editor, unsubmitted.
     const begun = await Promise.race([this.begun.then(() => true), this.exited.then(() => false)]);
     const block = begun && !this.settled && !this.ending ? this.block : undefined;
@@ -127,7 +143,7 @@ export class RexChild {
     }
     this.steers--;
     if (refusal) return { response: { success: false, error: refusal }, taken: false };
-    if (tooLong) return { response: { success: false, error: "the message is longer than one command-line argument can be; put it in a file and name the file" }, taken: false };
+    if (tooLong) return { response: { success: false, error: E2BIG_STEER_ERROR }, taken: false };
     return { response: undefined, taken: false };
   }
 
@@ -138,7 +154,7 @@ export class RexChild {
 
   signal(signal: NodeJS.Signals): void {
     if (this.terminalPid !== undefined) signalGroup(this.terminalPid, signal);
-    else this.removeFiles();
+    else removeLaunchFiles(this.files);
   }
 
   // Pi reports OSC 7501 status to its terminal; typing while it shows a dialog would answer the dialog.
@@ -149,11 +165,9 @@ export class RexChild {
   }
 
   private async open(argv: string[], opts: RexOptions): Promise<number> {
-    const { env, prompt, script, err } = this.files;
-    const launch = `. ${quote(env)} && rm -- ${quote(env)} && p=$(cat ${quote(prompt)}; printf x) && p=\${p%x} && rm -- ${quote(prompt)} && cd ${quote(opts.cwd)} && exec ${argv.map(quote).join(" ")} -- "$p" 2>>${quote(err)}\n`;
-    writeFileSync(script, launch, { mode: 0o600 });
+    writeLaunchScript(this.files, opts.cwd, argv);
     const parent = opts.session.block;
-    const created = await this.rex(createResult, ["window", "new", "-s", parent, "--focus=false", "--shell=none", "--cwd", opts.cwd, "--json", "--", "sh", script]);
+    const created = await this.rex(createResult, ["window", "new", "-s", parent, "--focus=false", "--shell=none", "--cwd", opts.cwd, "--json", "--", "sh", this.files.script]);
     // Kept as soon as each is known, so a failure from here on still closes the tab and a stop still reaches pi.
     this.block = created.block_ids[0];
     const { child } = await this.rex(processResult, ["block", "call", "-b", this.block, "process"]);
@@ -167,46 +181,6 @@ export class RexChild {
     return child.pid;
   }
 
-  private async drive(created: Promise<number>, from: number, opts: RexOptions): Promise<ChildExit> {
-    const written = () => {
-      const file = opts.transcript();
-      return file ? jsonLines(readFileSync(file).subarray(from).toString("utf8")) : [];
-    };
-    try {
-      const pid = await created;
-      let run: Pick<ChildExit, "interruption"> | undefined;
-      // Pi writes a failed reply before the context edit that drops it for a retry.
-      let seen = -1;
-      while (!run && alive(pid)) {
-        await sleep(SETTLE_POLL_MS);
-        if (!alive(pid)) break;
-        const entries = written();
-        if (entries.some(userMessage)) this.begin();
-        const ready = settledRun(entries, this.steers, "Rex");
-        run = ready && entries.length === seen ? ready : undefined;
-        seen = ready ? entries.length : -1;
-      }
-      this.settled = run !== undefined;
-      const entries = written();
-      const stderr = this.settled || this.ending ? "" : readText(this.files.err) || (await this.screen());
-      await this.close(opts.graceMs);
-      return { exitCode: null, settled: this.settled, ...replyOf(entries), interruption: run?.interruption, stderr };
-    } catch (e) {
-      await this.close(opts.graceMs);
-      return { exitCode: null, settled: false, finalText: replyOf(written()).finalText, errorMessage: rexError(e), stderr: "" };
-    } finally {
-      this.removeFiles();
-    }
-  }
-
-  private removeFiles(): void {
-    for (const file of Object.values(this.files)) {
-      try {
-        unlinkSync(file);
-      } catch {}
-    }
-  }
-
   private stop(graceMs: number): void {
     const pid = this.terminalPid;
     if (pid !== undefined) void terminateGroup(pid, () => alive(pid), graceMs, this.exited);
@@ -215,7 +189,7 @@ export class RexChild {
   // Rex closes a block whose program exits cleanly, and keeps one a signal ended.
   private async close(graceMs: number): Promise<void> {
     this.stop(graceMs);
-    while (this.terminalPid !== undefined && alive(this.terminalPid)) await sleep(CLOSE_POLL_MS);
+    await waitProcessExit(() => this.terminalPid);
     if (this.block !== undefined) await this.exec(["block", "close", this.block]).catch(() => undefined);
   }
 
@@ -243,18 +217,6 @@ export class RexChild {
     if (!Value.Check(schema, answer)) throw new Error(`rex ${args[0]} ${args[1]} answered: ${stdout.trim().slice(0, 300)}`);
     return answer;
   }
-}
-
-function readText(file: string): string {
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-function quote(text: string): string {
-  return `'${text.replaceAll("'", "'\\''")}'`;
 }
 
 function rexError(e: unknown): string {

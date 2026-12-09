@@ -32,6 +32,7 @@ export default {
   envOptOut: "sheet-only",
   mapping: "opencode-tools.md",
   modelNames: openCodeModelNamesSection,
+  skillPreambles: true,
   windowsHook: { form: "module", file: "opencode/index.js" },
   sheetReaders: [{ file: `${PLUGIN}/opencode/index.js`, through: [MODEL_SHEET_JS], cases: "tests/opencode.test.mjs" }],
   reflect: {

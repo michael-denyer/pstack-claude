@@ -2553,6 +2553,43 @@ describe("cancel-in-progress edge cases (#718)", () => {
     ).toMatchObject({
       ci: { kind: "ci-failing", failed: [cancelledCheck(101)] },
     });
+    // Three runs in the same second (rerun 99 passed, attempt-1 100 passed,
+    // attempt-1 101 cancelled) must produce the exact same verdict under all 6
+    // input permutations (strict total order, no comparator cycle).
+    const sameSecondRerunPass = workflowRun({
+      id: 99,
+      created_at: "2026-12-09T02:00:00Z",
+      run_attempt: 2,
+      run_started_at: "2026-12-09T02:20:00Z",
+      status: "completed",
+      conclusion: "success",
+    });
+    const perms = [
+      [sameSecondRerunPass, sameSecondAttempt1Pass, sameSecondAttempt1Cancel],
+      [sameSecondRerunPass, sameSecondAttempt1Cancel, sameSecondAttempt1Pass],
+      [sameSecondAttempt1Pass, sameSecondRerunPass, sameSecondAttempt1Cancel],
+      [sameSecondAttempt1Pass, sameSecondAttempt1Cancel, sameSecondRerunPass],
+      [sameSecondAttempt1Cancel, sameSecondRerunPass, sameSecondAttempt1Pass],
+      [sameSecondAttempt1Cancel, sameSecondAttempt1Pass, sameSecondRerunPass],
+    ];
+    for (const runs of perms) {
+      expect(
+        await readSnapshot({
+          reader: fakeReader({
+            facts: { headRefOid: head },
+            fastPath: {
+              kind: "checks",
+              checks: [cancelledCheck(101), passingCheck("other")],
+            },
+            commitRollups: [{ oid: head, state: "SUCCESS" }],
+            workflowRuns: runs,
+          }),
+          context: context(718),
+          pendingHistory: "include",
+          allowDraft: false,
+        })
+      ).toMatchObject({ ci: { kind: "ci-clean" } });
+    }
   });
 
   it("keeps attempt-1 ordering by created_at even when an earlier run started after a later run was queued", async () => {

@@ -131,20 +131,22 @@ function runOrderTime(run: WorkflowRun): number {
   return created;
 }
 
-const isCancelledRun = (run: WorkflowRun): number =>
-  run.status === "completed" && run.conclusion === "cancelled" ? 0 : 1;
+// Strict total-order tie-break key within the same second: attempt-1 runs
+// (and cancelled re-runs) sort by monotonic id in bucket 0; a non-cancelled
+// re-run (older id, attempt > 1) sorts in bucket 1 so it follows a same-second
+// cancelled attempt-1 run without breaking transitivity or reordering two
+// attempt-1 runs.
+const sameSecondBucket = (run: WorkflowRun): number =>
+  run.runAttempt > 1 &&
+  !(run.status === "completed" && run.conclusion === "cancelled")
+    ? 1
+    : 0;
 
 function compareRuns(left: WorkflowRun, right: WorkflowRun): number {
   const timeDiff = runOrderTime(left) - runOrderTime(right);
   if (timeDiff !== 0) return timeDiff;
-  // Two attempt-1 runs in the same second stay ordered by monotonic run id.
-  // Only when a re-run (older id, attempt > 1) ties on the same second does
-  // the cancelled conclusion break the tie ahead of the survivor or follower.
-  if (left.runAttempt > 1 || right.runAttempt > 1) {
-    const cancelledDiff = isCancelledRun(left) - isCancelledRun(right);
-    if (cancelledDiff !== 0) return cancelledDiff;
-  }
-  return left.id - right.id;
+  const bucketDiff = sameSecondBucket(left) - sameSecondBucket(right);
+  return bucketDiff !== 0 ? bucketDiff : left.id - right.id;
 }
 
 function runIdentity(run: WorkflowRun): string {

@@ -151,6 +151,12 @@ const rules = [
     phrase: "stop every one that holds it, including grandchildren you never launched",
   },
   {
+    source: "#494 Opening a PR opens it over REST when gh pr create hits a GraphQL refusal",
+    file: "poteto-mode/playbooks/opening-a-pr.md",
+    phrase:
+      "When `gh pr create` fails with a GraphQL refusal, as in a Claude Code cloud session, push the branch and open the PR with the REST command in [Reading a PR from a Claude Code cloud session](../references/cloud-session-pr-reads.md).",
+  },
+  {
     source: "#59 item 2 verify the process",
     file: "principle-prove-it-works/SKILL.md",
     phrase: "Verify the process as well as the outcome.",

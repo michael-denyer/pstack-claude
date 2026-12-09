@@ -167,7 +167,7 @@ const rules = [
     source: "#736 a REST PR from another repository of the base's organization names head_repo",
     file: "poteto-mode/references/cloud-session-pr-reads.md",
     phrase:
-      "For a head branch in another repository owned by the same organization as the base, GitHub's REST docs also require `head_repo`, the name of the repository the branch is in, so add `-f head_repo='<head repository>'`.",
+      "For a head branch in another repository owned by the same organization as the base, GitHub's REST docs also require `head_repo`, the head repository's owner and name, so add `-f head_repo='<head owner>/<head repository>'`.",
   },
   {
     source: "#59 item 2 verify the process",
@@ -532,7 +532,7 @@ describe("port-local skill rules", () => {
     expect(lookup).toBeGreaterThan(gate);
   });
 
-  test("#735 the Codex unattended-work wake-up rule and its hand-off sentence come before the first section", () => {
+  test("#735 the Codex unattended-work wake-up rule and its hand-off sentence come before the first section, and the loop row points at them", () => {
     const text = readFileSync(join(skillsDir, "poteto-mode/references/codex-tools.md"), "utf8");
     const rule = text.indexOf("When a prompt asks for unattended work");
     const handOff = text.indexOf("When you hand such a prompt to the user");
@@ -541,5 +541,7 @@ describe("port-local skill rules", () => {
     expect(handOff).toBeGreaterThan(-1);
     expect(firstSection).toBeGreaterThan(rule);
     expect(firstSection).toBeGreaterThan(handOff);
+    const loopRow = text.split("\n").find((line) => line.startsWith("| `loop`"));
+    expect(loopRow).toContain("gets the wake-up check at the [top of this file](#codex-tool-mapping-for-pstack).");
   });
 });

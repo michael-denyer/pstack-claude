@@ -107,7 +107,7 @@ export function failureDetail(res) {
   const errors = `${stdout}\n${stderr}`
     .split(/\r?\n/)
     .filter((line) => line.startsWith("Error:") && !tails.some((tail) => tail.includes(line)));
-  return [...errors, ...tails].join("\n");
+  return [...errors, ...tails, ...(res.error ? [res.error.message] : [])].join("\n");
 }
 
 function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
@@ -134,7 +134,8 @@ function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = fals
     ],
     { cwd: scratch, encoding: "utf8" },
   );
-  if (res.error) throw new Error(`Could not run ${java}: ${res.error.message}`);
+  // pid 0 means java never started; a run that did start (ENOBUFS) fails like any other.
+  if (res.error && !res.pid) throw new Error(`Could not run ${java}: ${res.error.message}`);
   return res;
 }
 

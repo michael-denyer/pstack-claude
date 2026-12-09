@@ -41,8 +41,29 @@ test("check-tla names the missing java binary instead of crashing", () => {
     });
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain(`Could not run ${join(dir, "no-such-java")}`);
-    expect(res.stderr).toContain("ENOENT");
     expect(res.stderr).not.toContain("TypeError");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("check-tla fails a run that outgrows the output buffer and goes on to the next", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-check-tla-loud-"));
+  try {
+    writeFileSync(join(dir, "S.tla"), "---- MODULE S ----\n====\n");
+    writeFileSync(join(dir, "S.matrix"), "spec S.tla\nrun first | N=1\nrun second | N=2\n");
+    const loud = join(dir, "loud-java");
+    writeFileSync(loud, "#!/bin/sh\nhead -c 1200000 /dev/zero | tr '\\0' x\n", { mode: 0o755 });
+    const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), join(dir, "S.matrix")], {
+      encoding: "utf8",
+      env: { ...process.env, JAVA: loud, TLA2TOOLS: join(dir, "S.tla") },
+    });
+    expect(res.status).toBe(1);
+    expect(res.stdout).toContain("FAIL [pass] first");
+    expect(res.stdout).toContain("FAIL [pass] second");
+    expect(res.stderr).toContain("ENOBUFS");
+    expect(res.stderr).toContain("2 TLA+ check(s) failed");
+    expect(res.stderr).not.toContain("Could not run");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

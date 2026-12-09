@@ -692,7 +692,9 @@ jobs:
           echo "$sum  $archive" | sha256sum --check
           dest="$RUNNER_TEMP/lean-dist"
           mkdir -p "$dest"
-          unzip "$archive" -d "$dest"
+          # One line per entry (about 18,000) would bury the log: count those,
+          # print anything else unzip says.
+          unzip "$archive" -d "$dest" | awk '/^ *(inflating|extracting|creating|linking): / { n++; next } { print } END { print n + 0 " entries unpacked" }'
           lean_bin=$(find "$dest" -maxdepth 3 -path '*/bin/lean' -print -quit)
           sysroot=$(dirname "$(dirname "$lean_bin")")
           test -x "$sysroot/bin/lean"

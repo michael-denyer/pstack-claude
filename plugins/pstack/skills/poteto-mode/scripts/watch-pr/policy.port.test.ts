@@ -959,6 +959,15 @@ describe("a cancelled check from a run a later run replaced", () => {
     expect(calls).toContain(`unsettledSuites:${head}:reported`);
   });
 
+  it("drops it when a later run succeeded though its own run and another later run still go", async () => {
+    const third = run(47139999999, 127486799999, "2026-12-03T16:00:00Z", null);
+    const { snapshot } = await read(
+      [cancelled, rebuilt],
+      [third, second, { ...first, status: "in_progress", conclusion: null }]
+    );
+    expect(snapshot).toMatchObject({ ci: { kind: "ci-clean" } });
+  });
+
   // gh lists only the jobs a run has started, so a running replacement can
   // show nothing but passes between one job and the next. The cancelled job
   // waits for it instead of dropping out.
@@ -1117,9 +1126,9 @@ describe("a cancelled check a later, unfinished run follows", () => {
 // michael-denyer/pstack-claude PR 717 at 2a83935e, polled at 01:56:04.374Z
 // on 2026-12-09 (#681). Reopening the PR created CI run 48208922978 at
 // 01:56:01Z, and cancel-in-progress cancelled 9 jobs of run 48208841416 in
-// that second. The runs list first showed the new run at 01:56:07Z, run
-// 48208841416 stayed in progress until 01:56:18Z, and the new run created its
-// jobs in that second. The checks and runs are the poll's recorded answers;
+// that second. A runs read after 01:56:04.4Z did not list the new run and one
+// after 01:56:07.1Z did. Run 48208841416 stayed in progress until 01:56:18Z,
+// and the new run created its jobs in that second. The checks and runs are the poll's recorded answers;
 // each run's check_suite_id and head_sha were read from the Actions API after.
 describe("a cancelled check whose own run is still cancelling", () => {
   const head = "2a83935eb1394d8b6af224840bde23fdeab63cc9";

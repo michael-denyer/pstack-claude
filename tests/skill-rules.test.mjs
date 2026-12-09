@@ -164,6 +164,12 @@ const rules = [
       "When `gh pr create` fails with a GraphQL refusal, as in a Claude Code cloud session, push the branch and open the PR with the REST command in [Opening a PR](../references/cloud-session-pr-reads.md#opening-a-pr).",
   },
   {
+    source: "#736 a REST PR from another repository of the base's organization names head_repo",
+    file: "poteto-mode/references/cloud-session-pr-reads.md",
+    phrase:
+      "For a head branch in another repository owned by the same organization as the base, GitHub's REST docs also require `head_repo`, the name of the repository the branch is in, so add `-f head_repo='<head repository>'`.",
+  },
+  {
     source: "#59 item 2 verify the process",
     file: "principle-prove-it-works/SKILL.md",
     phrase: "Verify the process as well as the outcome.",

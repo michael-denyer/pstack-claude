@@ -39,9 +39,11 @@ test("check-tla names the missing java binary instead of crashing", () => {
       encoding: "utf8",
       env: { ...process.env, JAVA: join(dir, "no-such-java"), TLA2TOOLS: join(dir, "S.tla") },
     });
-    expect(res.status).not.toBe(0);
-    expect(res.stderr).toContain(`Could not run ${join(dir, "no-such-java")}`);
-    expect(res.stderr).not.toContain("TypeError");
+    expect(res.status).toBe(2);
+    expect(res.stdout).toBe("");
+    const lines = res.stderr.trim().split("\n");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith(`Could not run ${join(dir, "no-such-java")}: `);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

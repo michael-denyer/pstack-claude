@@ -114,7 +114,7 @@ function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = fals
   const metaDir = join(scratch, "states");
   rmSync(metaDir, { recursive: true, force: true });
   writeFileSync(join(scratch, cfgFile), cfgBody, "utf8");
-  const res = spawnSync(
+  return spawnSync(
     java,
     [
       "-XX:+UseParallelGC",
@@ -134,9 +134,6 @@ function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = fals
     ],
     { cwd: scratch, encoding: "utf8" },
   );
-  // pid 0 means java never started; a run that did start (ENOBUFS) fails like any other.
-  if (res.error && !res.pid) throw new Error(`Could not run ${java}: ${res.error.message}`);
-  return res;
 }
 
 if (isMain(import.meta.url)) {
@@ -147,6 +144,13 @@ if (isMain(import.meta.url)) {
 
   if (!jar || !existsSync(jar)) {
     console.error("Set TLA2TOOLS to a tla2tools.jar path before running tools/check-tla.mjs.");
+    process.exit(2);
+  }
+  // pid 0 means java never started. A java that starts and then fails, or
+  // overflows the output buffer, fails its run below like any other.
+  const probe = spawnSync(java, ["-version"], { encoding: "utf8" });
+  if (!probe.pid) {
+    console.error(`Could not run ${java}: ${probe.error?.message}`);
     process.exit(2);
   }
 

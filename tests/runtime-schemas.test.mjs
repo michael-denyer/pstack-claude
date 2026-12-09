@@ -44,6 +44,23 @@ test("grok.md's Subagent row reverted to its wording before #676 fails although 
   );
 });
 
+test("opencode-tools.md's todowrite and cancel exceptions reject unguarded wording", () => {
+  const unguardedTodo = (path) =>
+    path.endsWith("opencode-tools.md")
+      ? read(path).replace("Use `todowrite` with the complete todo list when exposed, or a local checklist if the tool is unavailable", "Always call `todowrite`")
+      : read(path);
+  expect(checkRuntimes(schemas, unguardedTodo).faults).toContainEqual(
+    expect.stringMatching(/references\/opencode-tools\.md:\d+: `todowrite` with no tool before it is not in OpenCode 2/),
+  );
+  const unguardedCancel = (path) =>
+    path.endsWith("opencode-tools.md")
+      ? read(path).replace("Use `cancel` only if the session exposes it (requires experimental full Code Mode); follow the stop rules below either way", "Always call `cancel`")
+      : read(path);
+  expect(checkRuntimes(schemas, unguardedCancel).faults).toContainEqual(
+    expect.stringMatching(/references\/opencode-tools\.md:\d+: `cancel` with no tool before it is not in OpenCode 2/),
+  );
+});
+
 describe("cellRefs", () => {
   const tools = grok.tools;
   test("checks a `name: value` value against the parameter's enum", () => {

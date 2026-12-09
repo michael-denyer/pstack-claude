@@ -1,4 +1,5 @@
-# Security- and release-sensitive paths always require maintainer review.
+# Requests maintainer review on security- and release-sensitive paths. The main
+# ruleset does not require code-owner review, so this does not block a merge.
 /.github/ @michael-denyer
 /SECURITY.md @michael-denyer
 /installer/ @michael-denyer

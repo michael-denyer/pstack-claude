@@ -7,8 +7,10 @@
 //
 // A fixture holds each answer once, cut down to the fields watch-pr parses,
 // with review comment text and reviewer names removed. Beside the answers it
-// holds `evidence`: the head's facts read straight from GitHub, which no
-// watch-pr code touches.
+// holds `evidence`: the head's facts. The pull request, rollup, thread and
+// check facts come from the answers watch-pr's own requests recorded, so
+// watch-pr's query shape decides what they show. The check suites and
+// workflow runs are separate reads, and compareRuns orders the run histories.
 // The `expected` verdict in heads.json is set by hand from that evidence.
 //
 // A fixture is written only when all of these hold, and the script exits 1
@@ -23,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { compareRuns, type RunOrderKey } from "../workflow-runs.ts";
 import type { Fixture, LoggedCall, RecordedCall } from "./gh.ts";
 import {
   dig,
@@ -66,6 +69,9 @@ const RUN_FIELDS = [
   "status",
   "conclusion",
   "created_at",
+  "run_attempt",
+  "run_started_at",
+  "updated_at",
   "name",
 ];
 const pruneSuites = (pages: unknown): unknown => [
@@ -148,7 +154,25 @@ const tally = (names: readonly string[]): Record<string, number> =>
       .map((name) => [name, names.filter((other) => other === name).length])
   );
 
-// The head's facts as GitHub states them: nothing here goes through watch-pr.
+// gh's run, read leniently: a field that is missing or not a date still sorts,
+// as the epoch, attempt 1, or id 0, rather than stopping the recording.
+const validDate = (value: unknown): string | null =>
+  typeof value === "string" && Number.isFinite(Date.parse(value))
+    ? value
+    : null;
+const runOrderKey = (run: Json): RunOrderKey => ({
+  id: Number.isFinite(Number(run.id)) ? Number(run.id) : 0,
+  status: typeof run.status === "string" ? run.status : "",
+  conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
+  createdAt: validDate(run.created_at) ?? new Date(0).toISOString(),
+  runAttempt: typeof run.run_attempt === "number" ? run.run_attempt : 1,
+  runStartedAt: validDate(run.run_started_at),
+  updatedAt: validDate(run.updated_at),
+});
+
+// The head's facts: the answers watch-pr's requests recorded, plus separate
+// reads of the check suites and workflow runs, whose histories compareRuns
+// orders.
 function evidenceOf(
   head: Head,
   gh: string,
@@ -212,7 +236,7 @@ function evidenceOf(
     )
     .map((history) => {
       const ordered = history.toSorted((left, right) =>
-        String(left.created_at).localeCompare(String(right.created_at))
+        compareRuns(runOrderKey(left), runOrderKey(right))
       );
       return `${ordered[0].name} (${ordered[0].event}): ${ordered.map((run) => run.conclusion ?? run.status).join(", then ")}`;
     });

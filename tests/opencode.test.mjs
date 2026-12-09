@@ -63,13 +63,14 @@ test("Git package exposes its OpenCode server", async () => {
 
 test("registers every skill directory's whole SKILL.md body, and each noted skill's generated pointer leads to its OpenCode row", async () => {
   const { skills } = await setup();
-  const skillsDir = new URL("../plugins/pstack/skills/", import.meta.url);
-  const skillDirs = readdirSync(skillsDir).filter((name) => existsSync(new URL(`${name}/SKILL.md`, skillsDir)));
+  const skillsDir = fileURLToPath(new URL("../plugins/pstack/skills/", import.meta.url));
+  const skillDirs = readdirSync(skillsDir).filter((name) => existsSync(join(skillsDir, name, "SKILL.md")));
   expect([...skills.keys()].sort()).toEqual(skillDirs.map((name) => `pstack-${name}`).sort());
   const pointed = [...skills.values()].filter((skill) => skill.content.includes(runtime.preamble)).map((skill) => skill.id);
   expect(pointed.sort()).toEqual(noteSkills(runtime, mapping).map((name) => `pstack-${name}`).sort());
   const close = "\n---\n";
   for (const skill of skills.values()) {
+    expect(skill.path).toBe(join(skillsDir, skill.id.slice("pstack-".length), "SKILL.md"));
     const text = readFileSync(skill.path, "utf8");
     expect(skill.content).toBe(text.slice(text.indexOf(close) + close.length));
   }

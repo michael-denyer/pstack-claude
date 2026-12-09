@@ -43,7 +43,13 @@ export default {
     const skills = readSkills();
     const mandate = readFileSync(join(root, "hooks", "session-start-opencode.md"), "utf8");
     await ctx.skill.transform((editor) => {
-      for (const skill of skills) if (!editor.get(skill.id)) editor.add(skill);
+      for (const skill of skills) {
+        if (editor.get(skill.id)) continue;
+        const content = skill.id === "pstack-recall"
+          ? `For this skill's transcript search, follow [OpenCode history](../poteto-mode/references/opencode-tools.md#opencode-history) instead of the Claude Code transcript instructions.\n${skill.content}`
+          : skill.content;
+        editor.add({ ...skill, content });
+      }
     });
     await ctx.session.hook("context", async (event) => {
       const session = await ctx.session.get({ sessionID: event.sessionID });

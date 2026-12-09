@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
 import { loadModels } from "../tools/generate.mjs";
@@ -59,6 +59,15 @@ test("keeps an agent another plugin registered under a bundled agent's ID", asyn
 
 test("Git package exposes its OpenCode server", async () => {
   expect((await import("pstack/server")).default).toBe(plugin);
+});
+
+test("direct Recall carries its OpenCode history instructions independently of the routing hook", async () => {
+  const { skills } = await setup();
+  const recall = skills.get("pstack-recall");
+  expect(recall.content).toStartWith("For this skill's transcript search, follow [OpenCode history]");
+  expect(recall.content).toContain("# Recall");
+  const mapping = readFileSync(join(dirname(recall.path), "../poteto-mode/references/opencode-tools.md"), "utf8");
+  expect(mapping).toContain("## OpenCode history");
 });
 
 test("routes only while every registered pstack skill belongs to the plugin", async () => {

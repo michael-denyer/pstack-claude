@@ -66,6 +66,9 @@ const RUN_FIELDS = [
   "status",
   "conclusion",
   "created_at",
+  "run_attempt",
+  "run_started_at",
+  "updated_at",
   "name",
 ];
 const pruneSuites = (pages: unknown): unknown => [
@@ -211,8 +214,36 @@ function evidenceOf(
       )
     )
     .map((history) => {
-      const ordered = history.toSorted((left, right) =>
-        String(left.created_at).localeCompare(String(right.created_at))
+      const parseTime = (value: unknown): number | null => {
+        if (typeof value !== "string") return null;
+        const ms = Date.parse(value);
+        return Number.isFinite(ms) ? ms : null;
+      };
+      const orderTime = (run: Json): number => {
+        const created = parseTime(run.created_at) ?? 0;
+        const attempt =
+          typeof run.run_attempt === "number" ? run.run_attempt : 1;
+        if (attempt <= 1) return created;
+        const started = parseTime(run.run_started_at);
+        if (started !== null) return Math.max(created, started);
+        const updated = parseTime(run.updated_at);
+        if (updated !== null) return Math.max(created, updated);
+        return created;
+      };
+      const sameSecondBucket = (run: Json): number =>
+        (typeof run.run_attempt === "number" ? run.run_attempt : 1) > 1 &&
+        !(run.status === "completed" && run.conclusion === "cancelled")
+          ? 1
+          : 0;
+      const runId = (run: Json): number => {
+        const id = Number(run.id);
+        return Number.isFinite(id) ? id : 0;
+      };
+      const ordered = history.toSorted(
+        (left, right) =>
+          orderTime(left) - orderTime(right) ||
+          sameSecondBucket(left) - sameSecondBucket(right) ||
+          runId(left) - runId(right)
       );
       return `${ordered[0].name} (${ordered[0].event}): ${ordered.map((run) => run.conclusion ?? run.status).join(", then ")}`;
     });

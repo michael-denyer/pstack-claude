@@ -8,7 +8,7 @@ import { alive, type ChildExit } from "./child.ts";
 import { envScript, jsonLines, replyOf } from "./hc-child.ts";
 
 export const SETTLE_POLL_MS = 500;
-export const CLOSE_POLL_MS = 200;
+const CLOSE_POLL_MS = 200;
 export const E2BIG_STEER_ERROR = "the message is longer than one command-line argument can be; put it in a file and name the file";
 
 const messageEntry = Type.Object({
@@ -95,7 +95,7 @@ export function removeLaunchFiles(files: LaunchFiles): void {
   }
 }
 
-export function readText(file: string): string {
+function readText(file: string): string {
   try {
     return readFileSync(file, "utf8");
   } catch {

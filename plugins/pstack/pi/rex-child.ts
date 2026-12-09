@@ -97,7 +97,7 @@ export class RexChild {
       created: this.open([command, ...args], opts),
       from,
       files: this.files,
-      transcript: opts.transcript,
+      transcript: () => opts.transcript(),
       onBegin: () => this.begin(),
       getSteers: () => this.steers,
       isEnding: () => this.ending,

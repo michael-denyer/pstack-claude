@@ -104,7 +104,7 @@
     },
     "plugins/pstack/skills/poteto-mode/playbooks/opening-a-pr.md": {
       "kind": "policy",
-      "why": "Requires stopping every live agent that holds a worktree before committing, merging, or deploying from it. Points a `gh pr create` that fails with a GraphQL refusal, as in a Claude Code cloud session, at the REST command in `cloud-session-pr-reads.md`.",
+      "why": "Requires stopping every live agent that holds a worktree before committing, merging, or deploying from it, and points a `gh pr create` that fails with a GraphQL refusal, as in a Claude Code cloud session, at the REST command in `cloud-session-pr-reads.md`.",
       "since": "0.9.10",
       "upstream": "not-proposed"
     },

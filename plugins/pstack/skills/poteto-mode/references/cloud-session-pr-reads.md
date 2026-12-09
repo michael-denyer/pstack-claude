@@ -1,6 +1,6 @@
 # Reading a PR from a Claude Code cloud session
 
-A Claude Code cloud session's GitHub proxy refuses GraphQL with HTTP 403. `ship-pr inspect` then reports `unavailable`, and `gh pr view`, `gh pr list`, `gh pr checks`, `gh pr create`, `gh pr ready`, and `gh pr merge` fail with the same refusal. `watch-pr` switches to the REST reads below at the first refusal and stays the source of PR status. The proxy serves REST for the repositories attached to the session. Use the reads below there for what the watcher does not report, and nowhere else.
+A Claude Code cloud session's GitHub proxy refuses GraphQL with HTTP 403. `ship-pr inspect` then reports `unavailable`, and `gh pr view`, `gh pr list`, `gh pr checks`, `gh pr create`, `gh pr ready`, and `gh pr merge` fail with the same refusal. `watch-pr` switches to the REST reads below at the first refusal and stays the source of PR status. The proxy serves REST for the repositories attached to the session. Use the reads below there for what the watcher does not report, and nowhere else. [Opening a PR](#opening-a-pr) covers opening one where `gh pr create` fails.
 
 ## REST reads
 

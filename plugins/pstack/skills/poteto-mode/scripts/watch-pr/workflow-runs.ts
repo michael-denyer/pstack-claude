@@ -116,23 +116,31 @@ function parseWorkflowRun(run: Record<string, unknown>): WorkflowRun {
 }
 
 // A re-run attempt keeps attempt 1's created_at while advancing run_started_at
-// (or updated_at only while queued with run_started_at still null). Attempt 1
-// keeps created_at so runner scheduling delay does not reorder two initial
-// runs, and updated_at is never used once run_started_at is set so late cancel
-// updates cannot move an older re-run ahead of the run that cancelled it.
+// (falling back to updated_at only when run_started_at is null, such as a
+// queued re-run or a zero-job startup_failure). Attempt 1 keeps created_at so
+// runner scheduling delay does not reorder two initial runs, and updated_at is
+// never used once run_started_at is set so late cancel updates cannot move an
+// older re-run ahead of the run that cancelled it.
 function runOrderTime(run: WorkflowRun): number {
   const created = Date.parse(run.createdAt);
   if (run.runAttempt <= 1) return created;
   if (run.runStartedAt !== null)
     return Math.max(created, Date.parse(run.runStartedAt));
-  if (run.status !== "completed" && run.updatedAt !== null)
+  if (run.updatedAt !== null)
     return Math.max(created, Date.parse(run.updatedAt));
   return created;
 }
 
+const isCancelledRun = (run: WorkflowRun): number =>
+  run.status === "completed" && run.conclusion === "cancelled" ? 0 : 1;
+
 function compareRuns(left: WorkflowRun, right: WorkflowRun): number {
   const timeDiff = runOrderTime(left) - runOrderTime(right);
-  return timeDiff !== 0 ? timeDiff : left.id - right.id;
+  if (timeDiff !== 0) return timeDiff;
+  // On a same-second tie under cancel-in-progress, the cancelled run is the
+  // one that was superseded rather than the survivor or follower.
+  const cancelledDiff = isCancelledRun(left) - isCancelledRun(right);
+  return cancelledDiff !== 0 ? cancelledDiff : left.id - right.id;
 }
 
 function runIdentity(run: WorkflowRun): string {
@@ -187,6 +195,8 @@ export interface HeadRunStates {
   readonly replaced: ReadonlySet<number>;
   /** Runs, not replaced, that have not finished, or that a later, unfinished run of the same workflow and event follows. */
   readonly unfinished: ReadonlySet<number>;
+  /** Latest known attempt number for each run ID on the head. */
+  readonly attempts: ReadonlyMap<number, number>;
 }
 
 // The runs on `head` whose outcome a later run of the same workflow and event
@@ -197,7 +207,9 @@ export function headRunStates(pages: unknown, head: string): HeadRunStates {
   const runs = runsOnHead(pages, head).sort(compareRuns);
   const replaced = new Set<number>();
   const unfinished = new Set<number>();
+  const attempts = new Map<number, number>();
   runs.forEach((run, index) => {
+    attempts.set(run.id, run.runAttempt);
     const later = runs
       .slice(index + 1)
       .filter((candidate) => runIdentity(candidate) === runIdentity(run));
@@ -213,7 +225,7 @@ export function headRunStates(pages: unknown, head: string): HeadRunStates {
     )
       unfinished.add(run.id);
   });
-  return { replaced, unfinished };
+  return { replaced, unfinished, attempts };
 }
 
 // The suites on `head` of an agent's workflow, such as Copilot's code review,

@@ -1034,6 +1034,41 @@ describe("workflow runs identify current startup failures", () => {
     }
   });
 
+  it("keeps a completed null-start rerun startup_failure after an intervening success (#718)", () => {
+    const rerunFailure = run({
+      id: 10,
+      check_suite_id: 30,
+      created_at: "2026-11-19T10:00:00Z",
+      run_attempt: 2,
+      run_started_at: null,
+      updated_at: "2026-11-19T10:05:00Z",
+      status: "completed",
+      conclusion: "startup_failure",
+    });
+    const interveningSuccess = run({
+      id: 11,
+      check_suite_id: 31,
+      created_at: "2026-11-19T10:02:00Z",
+      run_attempt: 1,
+      run_started_at: "2026-11-19T10:02:01Z",
+      status: "completed",
+      conclusion: "success",
+    });
+    const suites = suitePages(0, [
+      {
+        id: 31,
+        head_sha: head,
+        status: "completed",
+        conclusion: "success",
+        app: { slug: "github-actions" },
+        latest_check_runs_count: 1,
+      },
+    ]);
+    expect(
+      resolve(pages(interveningSuccess, rerunFailure), suites)
+    ).toMatchObject([{ kind: "failed", reportedState: "STARTUP_FAILURE" }]);
+  });
+
   it("reports a newer pending run and clears a newer success even when the successor suite count is nonzero", () => {
     const older = run();
     const newerPending = run({

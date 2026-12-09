@@ -10,15 +10,15 @@ import {
 import { headRunStates } from "./workflow-runs.ts";
 
 export interface CancelConfirmer {
-  /** Pure check: true once `runId` has stayed unfollowed on `head` for the confirmation window across accepted snapshots. */
+  /** Pure check: true once `cancelId` has persisted on `head` for the confirmation window across accepted snapshots. */
   isConfirmed(
     head: Pick<LandingRevision, "context" | "headRefOid">,
-    runId: number
+    cancelId: string
   ): boolean;
-  /** Commit the unfollowed cancelled run IDs of an accepted snapshot, clearing runs that are no longer unfollowed. */
+  /** Commit the active confirmation IDs of an accepted snapshot, clearing any that are no longer active. */
   observe(
     head: Pick<LandingRevision, "context" | "headRefOid">,
-    unfollowedRunIds: ReadonlySet<number>
+    activeCancelIds: ReadonlySet<string>
   ): void;
 }
 
@@ -38,21 +38,36 @@ export async function resolveHeadChecks(
 ): Promise<
   CheckRead & {
     readonly queuedWithoutRuns: readonly SuiteApp[];
-    readonly unfollowedCancelRunIds: ReadonlySet<number>;
+    readonly unfollowedCancelIds: ReadonlySet<string>;
+    readonly replacedCancels: readonly Check[];
+    readonly replacedCancelIds: ReadonlySet<string>;
   }
 > {
-  const { read, unfollowedCancelRunIds } = await withoutReplacedCancels(
+  const {
+    read,
+    unfollowedCancelIds,
+    replacedCancels,
+    replacedCancelIds,
+    allReplaced,
+  } = await withoutReplacedCancels(
     reader,
     facts,
     await resolveChecks(reader, facts.context),
     confirmCancel
   );
   if (
+    !allReplaced &&
     read.checks.some(
       (check) => check.kind === "failed" || check.kind === "pending"
     )
   )
-    return { ...read, queuedWithoutRuns: [], unfollowedCancelRunIds };
+    return {
+      ...read,
+      queuedWithoutRuns: [],
+      unfollowedCancelIds,
+      replacedCancels,
+      replacedCancelIds,
+    };
   const suites = await reader.unsettledSuites(
     facts.context,
     facts.headRefOid,
@@ -60,22 +75,65 @@ export async function resolveHeadChecks(
     expectedApps
   );
   const { queuedWithoutRuns } = suites;
-  const checks = nonEmpty(suites.checks);
-  if (checks === null)
-    return { ...read, queuedWithoutRuns, unfollowedCancelRunIds };
+  const suiteChecks = nonEmpty(suites.checks);
+  if (allReplaced) {
+    // If every listed check was replaced by a newer run, prefer any suite
+    // check (such as a zero-job startup_failure) before falling back to
+    // synthetic pending while a successful replacement's jobs appear.
+    if (suiteChecks !== null)
+      return {
+        kind: "reported",
+        source: "check-suites",
+        checks: suiteChecks,
+        queuedWithoutRuns,
+        unfollowedCancelIds,
+        replacedCancels,
+        replacedCancelIds,
+      };
+    const waiting = nonEmpty(
+      replacedCancels.map(
+        (check): Check => ({
+          ...check,
+          kind: "pending",
+          description: "cancelled check replaced by a newer run not yet listed",
+        })
+      )
+    );
+    return {
+      ...(waiting === null || read.kind !== "reported"
+        ? read
+        : { ...read, checks: waiting }),
+      queuedWithoutRuns,
+      unfollowedCancelIds,
+      replacedCancels,
+      replacedCancelIds,
+    };
+  }
+  if (suiteChecks === null)
+    return {
+      ...read,
+      queuedWithoutRuns,
+      unfollowedCancelIds,
+      replacedCancels,
+      replacedCancelIds,
+    };
   return read.kind === "reported"
     ? {
         ...read,
-        checks: [...read.checks, ...checks],
+        checks: [...read.checks, ...suiteChecks],
         queuedWithoutRuns,
-        unfollowedCancelRunIds,
+        unfollowedCancelIds,
+        replacedCancels,
+        replacedCancelIds,
       }
     : {
         kind: "reported",
         source: "check-suites",
-        checks,
+        checks: suiteChecks,
         queuedWithoutRuns,
-        unfollowedCancelRunIds,
+        unfollowedCancelIds,
+        replacedCancels,
+        replacedCancelIds,
       };
 }
 
@@ -97,9 +155,10 @@ const cancelledRunId = (check: Check): number | null => {
 // later run, and gh lists only the jobs a run has started. A cancelled check
 // whose run finished with nothing following it, as when someone cancelled the
 // run, stays failed once confirmed across polls. When every listed check was
-// replaced and the replacement's jobs are not listed yet, hold them pending
-// rather than restoring the stale failures. When another check failed, the
-// verdict is already decided and the runs go unread.
+// replaced, the caller checks suites first (so a zero-job startup_failure
+// still fails) and otherwise holds them pending rather than restoring stale
+// failures. When another check failed, the verdict is already decided and the
+// runs go unread.
 async function withoutReplacedCancels(
   reader: GitHubReader,
   facts: Pick<LandingRevision, "context" | "headRefOid">,
@@ -107,9 +166,14 @@ async function withoutReplacedCancels(
   confirmCancel: CancelConfirmer
 ): Promise<{
   readonly read: CheckRead;
-  readonly unfollowedCancelRunIds: ReadonlySet<number>;
+  readonly unfollowedCancelIds: ReadonlySet<string>;
+  readonly replacedCancels: readonly Check[];
+  readonly replacedCancelIds: ReadonlySet<string>;
+  readonly allReplaced: boolean;
 }> {
-  const unfollowedCancelRunIds = new Set<number>();
+  const unfollowedCancelIds = new Set<string>();
+  const replacedCancels: Check[] = [];
+  const replacedCancelIds = new Set<string>();
   if (
     read.kind !== "reported" ||
     read.checks.every((check) => cancelledRunId(check) === null) ||
@@ -117,8 +181,14 @@ async function withoutReplacedCancels(
       (check) => check.kind === "failed" && cancelledRunId(check) === null
     )
   )
-    return { read, unfollowedCancelRunIds };
-  const { replaced, unfinished } = headRunStates(
+    return {
+      read,
+      unfollowedCancelIds,
+      replacedCancels,
+      replacedCancelIds,
+      allReplaced: false,
+    };
+  const { replaced, unfinished, attempts } = headRunStates(
     await reader.workflowRunPages(facts.context, facts.headRefOid),
     facts.headRefOid
   );
@@ -126,7 +196,12 @@ async function withoutReplacedCancels(
     read.checks.flatMap((check): Check[] => {
       const runId = cancelledRunId(check);
       if (runId === null) return [check];
-      if (replaced.has(runId)) return [];
+      const attempt = attempts.get(runId) ?? 0;
+      if (replaced.has(runId)) {
+        replacedCancels.push(check);
+        replacedCancelIds.add(`replaced:${runId}:${attempt}`);
+        return [];
+      }
       if (unfinished.has(runId))
         return [
           {
@@ -135,8 +210,9 @@ async function withoutReplacedCancels(
             description: "cancelled while its workflow is still running",
           },
         ];
-      unfollowedCancelRunIds.add(runId);
-      if (!confirmCancel.isConfirmed(facts, runId))
+      const cancelId = `unfollowed:${runId}:${attempt}`;
+      unfollowedCancelIds.add(cancelId);
+      if (!confirmCancel.isConfirmed(facts, cancelId))
         return [
           {
             ...check,
@@ -149,20 +225,18 @@ async function withoutReplacedCancels(
     })
   );
   if (checks !== null)
-    return { read: { ...read, checks }, unfollowedCancelRunIds };
-  // Every listed check was replaced by a newer finished run whose jobs have
-  // not appeared in the check read yet: wait instead of restoring stale fails.
-  const waiting = nonEmpty(
-    read.checks.map(
-      (check): Check => ({
-        ...check,
-        kind: "pending",
-        description: "cancelled check replaced by a newer run not yet listed",
-      })
-    )
-  );
+    return {
+      read: { ...read, checks },
+      unfollowedCancelIds,
+      replacedCancels,
+      replacedCancelIds,
+      allReplaced: false,
+    };
   return {
-    read: waiting === null ? read : { ...read, checks: waiting },
-    unfollowedCancelRunIds,
+    read,
+    unfollowedCancelIds,
+    replacedCancels,
+    replacedCancelIds,
+    allReplaced: replacedCancels.length > 0,
   };
 }

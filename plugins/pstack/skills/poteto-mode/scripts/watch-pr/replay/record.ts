@@ -221,13 +221,16 @@ function evidenceOf(
         if (attempt <= 1) return created;
         if (typeof run.run_started_at === "string")
           return Math.max(created, Date.parse(run.run_started_at));
-        if (run.status !== "completed" && typeof run.updated_at === "string")
+        if (typeof run.updated_at === "string")
           return Math.max(created, Date.parse(run.updated_at));
         return created;
       };
+      const isCancelled = (run: Json): number =>
+        run.status === "completed" && run.conclusion === "cancelled" ? 0 : 1;
       const ordered = history.toSorted(
         (left, right) =>
           orderTime(left) - orderTime(right) ||
+          isCancelled(left) - isCancelled(right) ||
           Number(left.id) - Number(right.id)
       );
       return `${ordered[0].name} (${ordered[0].event}): ${ordered.map((run) => run.conclusion ?? run.status).join(", then ")}`;

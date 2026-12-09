@@ -102,33 +102,36 @@ export function cancelConfirmer(
 ): CancelConfirmer {
   const firstSeen = new Map<
     T.PrNumber,
-    { readonly headRefOid: string; readonly runs: Map<number, number> }
+    { readonly headRefOid: string; readonly entries: Map<string, number> }
   >();
   return {
-    isConfirmed(head, runId) {
+    isConfirmed(head, cancelId) {
       const prior = firstSeen.get(head.context.number);
       if (prior?.headRefOid !== head.headRefOid) return false;
-      const seenAt = prior.runs.get(runId);
+      const seenAt = prior.entries.get(cancelId);
       return (
         seenAt !== undefined && clock.now() - seenAt >= CANCEL_CONFIRM_SECONDS
       );
     },
-    observe(head, unfollowedRunIds) {
-      if (unfollowedRunIds.size === 0) {
+    observe(head, activeCancelIds) {
+      if (activeCancelIds.size === 0) {
         firstSeen.delete(head.context.number);
         return;
       }
       const now = clock.now();
       const prior = firstSeen.get(head.context.number);
-      const runs = new Map<number, number>();
-      for (const runId of unfollowedRunIds) {
+      const entries = new Map<string, number>();
+      for (const cancelId of activeCancelIds) {
         const seenAt =
           prior?.headRefOid === head.headRefOid
-            ? prior.runs.get(runId)
+            ? prior.entries.get(cancelId)
             : undefined;
-        runs.set(runId, seenAt ?? now);
+        entries.set(cancelId, seenAt ?? now);
       }
-      firstSeen.set(head.context.number, { headRefOid: head.headRefOid, runs });
+      firstSeen.set(head.context.number, {
+        headRefOid: head.headRefOid,
+        entries,
+      });
     },
   };
 }
@@ -243,6 +246,7 @@ export async function readSnapshot(args: {
       (check): check is T.PendingCheck => check.kind === "pending"
     )
   );
+  const observedCancelIds = new Set(checks.unfollowedCancelIds);
   let ci: T.CiState;
   if (checks.kind === "no-checks")
     ci = await noChecksCi(
@@ -311,6 +315,43 @@ export async function readSnapshot(args: {
               github: merge.github,
             }
           : { ...base, kind: "ci-pending", failed: [], pending };
+    } else if (
+      pending === null &&
+      merge.github.kind === "refused" &&
+      merge.github.headRollupState === "FAILURE" &&
+      checks.replacedCancelIds.size > 0
+    ) {
+      // A replaced cancel dropped beside an unrelated passing check can still
+      // lag in GitHub's commit rollup. Confirm across polls before failing as
+      // ci-github-rejected (suites were already read by resolveHeadChecks).
+      for (const cancelId of checks.replacedCancelIds)
+        observedCancelIds.add(cancelId);
+      const waiting =
+        args.confirmCancel !== undefined &&
+        [...checks.replacedCancelIds].some(
+          (cancelId) => !args.confirmCancel!.isConfirmed(facts, cancelId)
+        )
+          ? nonEmpty(
+              checks.replacedCancels.map(
+                (check): T.PendingCheck => ({
+                  ...check,
+                  kind: "pending",
+                  description:
+                    "cancelled check replaced; waiting for commit rollup to update",
+                })
+              )
+            )
+          : null;
+      ci =
+        waiting !== null
+          ? { ...base, kind: "ci-pending", failed: [], pending: waiting }
+          : {
+              ...base,
+              kind: "ci-github-rejected",
+              failed: [],
+              pending: [],
+              github: merge.github,
+            };
     } else if (merge.github.kind === "refused")
       ci = {
         ...base,
@@ -339,7 +380,7 @@ export async function readSnapshot(args: {
       retryable: true,
       detail: `PR changed while collecting ${facts.headRefOid} against ${facts.baseRefName}: ${changed.join(", ")}`,
     });
-  args.confirmCancel?.observe(facts, checks.unfollowedCancelRunIds);
+  args.confirmCancel?.observe(facts, observedCancelIds);
   return {
     kind: "open",
     context: args.context,

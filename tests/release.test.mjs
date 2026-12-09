@@ -300,3 +300,18 @@ describe("CI's release check step", () => {
     }
   });
 });
+
+describe("CI concurrency on main", () => {
+  const workflow = Bun.YAML.parse(readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8"));
+
+  // Downstream checks (such as homebrew-tap) require a passing push-to-main CI
+  // run for the release commit SHA. Sharing one group or enabling
+  // cancel-in-progress on push lets a subsequent merge cancel or evict the
+  // release commit's run.
+  test("cancels superseded pull requests without cancelling or evicting pushes to main", () => {
+    expect(workflow.concurrency).toEqual({
+      group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}",
+      "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    });
+  });
+});

@@ -16,12 +16,14 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify release tag and installer
+    name: Verify release tag and pack tarball
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.VERSION }}
       exists: ${{ steps.published.outputs.exists }}
+      tarball: ${{ steps.pack.outputs.filename }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +87,29 @@ jobs:
       - name: Test the installer CLI and tarball
         if: steps.published.outputs.exists == 'false'
         run: bun test tests/installer.test.mjs
+      - name: Pack installer tarball
+        id: pack
+        if: steps.published.outputs.exists == 'false'
+        working-directory: installer
+        run: |
+          set -eo pipefail
+          mkdir -p "$RUNNER_TEMP/dist"
+          filename="$(npm pack --silent --pack-destination "$RUNNER_TEMP/dist")"
+          tarball="$RUNNER_TEMP/dist/$filename"
+          test -f "$tarball"
+          sum="$(sha256sum "$tarball" | awk '{print $1}')"
+          {
+            echo "filename=$filename"
+            echo "sha256=$sum"
+          } >> "$GITHUB_OUTPUT"
+      - name: Upload verified tarball
+        if: steps.published.outputs.exists == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: open-pstack-tarball
+          path: ${{ runner.temp }}/dist/*.tgz
+          retention-days: 1
+          if-no-files-found: error
 
   publish:
     name: Publish open-pstack
@@ -96,19 +121,23 @@ jobs:
       contents: read
       id-token: write # npm trusted publishing and provenance sign with the job's OIDC token
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # Trusted publishing needs npm 11.5.1 or later; Node 24.22.3 bundles npm 11.19.1.
           node-version: "24.22.3"
           package-manager-cache: false
-      - name: Pack and publish tarball with provenance
-        working-directory: installer
+      - name: Download verified tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: open-pstack-tarball
+          path: ${{ runner.temp }}/dist
+      - name: Verify checksum and publish with provenance
+        env:
+          TARBALL_NAME: ${{ needs.verify.outputs.tarball }}
+          TARBALL_SHA256: ${{ needs.verify.outputs.sha256 }}
         run: |
           set -eo pipefail
-          filename="$(npm pack --silent --pack-destination "$RUNNER_TEMP")"
-          tarball="$RUNNER_TEMP/$filename"
+          tarball="$RUNNER_TEMP/dist/$TARBALL_NAME"
           test -f "$tarball"
-          npm publish "$tarball" --provenance --access public
+          printf '%s  %s\n' "$TARBALL_SHA256" "$tarball" | sha256sum --check
+          npm publish "$tarball" --ignore-scripts --provenance --access public

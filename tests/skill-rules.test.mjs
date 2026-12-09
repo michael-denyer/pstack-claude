@@ -68,13 +68,19 @@ const rules = [
     source: "#658 a Codex prompt for unattended work gets Autonomous run's wake-up check, with or without /loop",
     file: "poteto-mode/references/codex-tools.md",
     phrase:
-      "When a prompt asks for unattended work, as the overnight recipe does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`.",
+      "When a prompt asks for unattended work, as the [overnight recipe](../../poteto-help/references/recipes.md#away-and-back) does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`.",
+  },
+  {
+    source: "#735 the Codex loop row points at the unattended-work rule at the top of the file",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase:
+      "A prompt that asks for unattended work, with or without `/loop`, gets the wake-up check at the [top of this file](#codex-tool-mapping-for-pstack).",
   },
   {
     source: "#658 a Codex agent handing out a prompt for unattended work says where it can wake, or that none can",
     file: "poteto-mode/references/codex-tools.md",
     phrase:
-      "When you hand such a prompt to the user, say which of the Codex clients above can wake it after the turn ends, or that none can.",
+      "When you hand such a prompt to the user, say which of the Codex clients in [Wake-up verdicts](#wake-up-verdicts) can wake it after the turn ends, or that none can.",
   },
   {
     source: "#71 callable driver policy",
@@ -156,6 +162,12 @@ const rules = [
     file: "poteto-mode/playbooks/opening-a-pr.md",
     phrase:
       "When `gh pr create` fails with a GraphQL refusal, as in a Claude Code cloud session, push the branch and open the PR with the REST command in [Opening a PR](../references/cloud-session-pr-reads.md#opening-a-pr).",
+  },
+  {
+    source: "#736 a REST PR from another repository of the base's organization names head_repo",
+    file: "poteto-mode/references/cloud-session-pr-reads.md",
+    phrase:
+      "For a head branch in another repository owned by the same organization as the base, GitHub's REST docs also require `head_repo`, the head repository's owner and name, so add `-f head_repo='<head owner>/<head repository>'`.",
   },
   {
     source: "#59 item 2 verify the process",
@@ -518,5 +530,18 @@ describe("port-local skill rules", () => {
     const lookup = text.indexOf("- For `session`, run `node <poteto-mode-dir>/scripts/codex-session-effort.mjs`");
     expect(gate).toBeGreaterThan(-1);
     expect(lookup).toBeGreaterThan(gate);
+  });
+
+  test("#735 the Codex unattended-work wake-up rule and its hand-off sentence come before the first section, and the loop row points at them", () => {
+    const text = readFileSync(join(skillsDir, "poteto-mode/references/codex-tools.md"), "utf8");
+    const rule = text.indexOf("When a prompt asks for unattended work");
+    const handOff = text.indexOf("When you hand such a prompt to the user");
+    const firstSection = text.indexOf("\n## ");
+    expect(rule).toBeGreaterThan(-1);
+    expect(handOff).toBeGreaterThan(-1);
+    expect(firstSection).toBeGreaterThan(rule);
+    expect(firstSection).toBeGreaterThan(handOff);
+    const loopRow = text.split("\n").find((line) => line.startsWith("| `loop`"));
+    expect(loopRow).toContain("gets the wake-up check at the [top of this file](#codex-tool-mapping-for-pstack).");
   });
 });

@@ -39,7 +39,7 @@ const kill = (pid) => {
 };
 const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
 
-function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", create, repo = false } = {}) {
+function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", create, repo = false, extraOpts = () => ({}) } = {}) {
   const root = scratchDir();
   const cwd = join(root, cwdName);
   const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
@@ -62,6 +62,7 @@ function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, c
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
       create,
+      ...extraOpts(identity),
     },
     prompt,
   );
@@ -87,6 +88,18 @@ describe("OrcaChild", () => {
     expect(run.calls("close")).toEqual([["terminal", "close", "--terminal=term_child", "--json"]]);
     expect(run.calls("read")).toEqual([]);
     expect(run.leftovers()).toEqual([]);
+  });
+
+  test("a method-style transcript callback keeps its options receiver across polling", async () => {
+    const run = launch("method check", {
+      extraOpts: (identity) => ({
+        identity,
+        transcript() {
+          return sessionFile(this.identity);
+        },
+      }),
+    });
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "reply to method check", errorMessage: "" });
   });
 
   test("the launch script passes the prompt and every argument through sh verbatim", async () => {

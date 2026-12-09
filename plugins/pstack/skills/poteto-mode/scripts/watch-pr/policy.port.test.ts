@@ -1079,15 +1079,13 @@ describe("a cancelled check a later, unfinished run follows", () => {
   const follower = run(48202094639, 130306512615, "2026-12-09T01:07:32Z", null);
   const read = (
     workflowRuns: readonly unknown[],
-    checks: NonEmpty<Check> = [cancelled],
-    facts: NonNullable<Parameters<typeof fakeReader>[0]>["facts"] = {},
-    rollup: "PENDING" | "FAILURE" = "PENDING"
+    checks: NonEmpty<Check> = [cancelled]
   ) =>
     readSnapshot({
       reader: fakeReader({
-        facts: { headRefOid: head, ...facts },
+        facts: { headRefOid: head },
         fastPath: { kind: "checks", checks },
-        commitRollups: [{ oid: head, state: rollup }],
+        commitRollups: [{ oid: head, state: "PENDING" }],
         workflowRuns,
       }),
       context: context(139992),
@@ -1106,23 +1104,415 @@ describe("a cancelled check a later, unfinished run follows", () => {
     });
   });
 
-  it("waits when GitHub reports the PR blocked by a failing rollup", async () => {
-    const snapshot = await read(
-      [follower, cancelledRun],
-      [cancelled],
-      { mergeStateStatus: "BLOCKED" },
-      "FAILURE"
-    );
-    expect(snapshot).toMatchObject({ ci: { kind: "ci-pending" } });
-  });
-
-  // A job that runs past timeout-minutes also concludes cancelled, and no
-  // later run follows it.
+  // As when someone cancelled the run by hand.
   it("fails a cancelled check nothing follows while another check runs", async () => {
     const other = pendingCheck();
     const snapshot = await read([cancelledRun], [cancelled, other]);
     expect(snapshot).toMatchObject({
       ci: { kind: "ci-failing", failed: [cancelled], pending: [other] },
+    });
+  });
+});
+
+// michael-denyer/pstack-claude PR 717 at 2a83935e, polled at 01:56:04.374Z
+// on 2026-12-09 (#681). Reopening the PR created CI run 48208922978 at
+// 01:56:01Z, and cancel-in-progress cancelled 9 jobs of run 48208841416 in
+// that second. The runs list first showed the new run at 01:56:07Z, run
+// 48208841416 stayed in progress until 01:56:18Z, and the new run created its
+// jobs in that second. The checks and runs are the poll's recorded answers;
+// each run's check_suite_id and head_sha were read from the Actions API after.
+describe("a cancelled check whose own run is still cancelling", () => {
+  const head = "2a83935eb1394d8b6af224840bde23fdeab63cc9";
+  const checks = (
+    [
+      [
+        "Gitleaks",
+        "QUEUED",
+        "pending",
+        "Secret scan",
+        48208923075,
+        147979837351,
+      ],
+      [
+        "OSV vulnerability scan",
+        "QUEUED",
+        "pending",
+        "Security",
+        48208923213,
+        147979837958,
+      ],
+      [
+        "Workflow static analysis",
+        "QUEUED",
+        "pending",
+        "Security",
+        48208923213,
+        147979838284,
+      ],
+      [
+        "Dependency review",
+        "QUEUED",
+        "pending",
+        "Dependency review",
+        48208923030,
+        147979837312,
+      ],
+      [
+        "Analyze (actions)",
+        "IN_PROGRESS",
+        "pending",
+        "CodeQL",
+        48208840139,
+        147979565466,
+      ],
+      [
+        "Vendored bun tooling",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979565108,
+      ],
+      [
+        "macOS worktree audit",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979565132,
+      ],
+      [
+        "Pi extension types",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979565079,
+      ],
+      [
+        "Statechart scripts (corpus, other names)",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979565170,
+      ],
+      ["Markdown links", "SUCCESS", "pass", "CI", 48208841416, 147979565050],
+      ["Fork registry", "SUCCESS", "pass", "CI", 48208841416, 147979565002],
+      [
+        "Windows session hooks",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979565009,
+      ],
+      [
+        "Windows worktree audit",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979564999,
+      ],
+      [
+        "Windows open-pstack installer",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979564689,
+      ],
+      [
+        "Skills-only install",
+        "SUCCESS",
+        "pass",
+        "CI",
+        48208841416,
+        147979565062,
+      ],
+      ["Python scripts", "SUCCESS", "pass", "CI", 48208841416, 147979565041],
+      [
+        "HOL Plugin Scanner",
+        "IN_PROGRESS",
+        "pending",
+        "HOL Plugin Scanner",
+        48208841524,
+        147979564211,
+      ],
+      ["Markdown lint", "SUCCESS", "pass", "CI", 48208841416, 147979565115],
+      [
+        "Statechart scripts (corpus, A to L)",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979564915,
+      ],
+      [
+        "Generated files current",
+        "IN_PROGRESS",
+        "pending",
+        "CI",
+        48208841416,
+        147979564944,
+      ],
+      ["Workflow lint", "SUCCESS", "pass", "CI", 48208841416, 147979565088],
+      [
+        "Analyze (java-kotlin)",
+        "QUEUED",
+        "pending",
+        "CodeQL",
+        48208840139,
+        147979566009,
+      ],
+      [
+        "Statechart scripts (rest)",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565144,
+      ],
+      [
+        "Statechart on Windows",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565139,
+      ],
+      ["Shell scripts", "CANCELLED", "cancel", "CI", 48208841416, 147979565353],
+      [
+        "Statechart scripts (tlc-out)",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565328,
+      ],
+      [
+        "Statechart scripts (differential)",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565247,
+      ],
+      [
+        "Statechart & JS static checks",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565431,
+      ],
+      [
+        "Analyze (python)",
+        "QUEUED",
+        "pending",
+        "CodeQL",
+        48208840139,
+        147979565988,
+      ],
+      [
+        "Analyze (javascript-typescript)",
+        "QUEUED",
+        "pending",
+        "CodeQL",
+        48208840139,
+        147979565840,
+      ],
+      [
+        "Installer on Node 20 floor",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565312,
+      ],
+      [
+        "Statechart live Lean corpus",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565405,
+      ],
+      [
+        "TLA+ PiScheduler model",
+        "CANCELLED",
+        "cancel",
+        "CI",
+        48208841416,
+        147979565239,
+      ],
+    ] as const
+  ).map(([name, state, bucket, workflow, runId, jobId]) =>
+    parseFastCheck({
+      name,
+      state,
+      bucket,
+      description: "",
+      link: `https://github.com/michael-denyer/pstack-claude/actions/runs/${runId}/job/${jobId}`,
+      workflow,
+    })
+  ) as [Check, ...Check[]];
+  const run = (
+    id: number,
+    workflowId: number,
+    suite: number,
+    event: string,
+    status: string,
+    conclusion: string | null,
+    createdAt: string,
+    name: string
+  ) => ({
+    id,
+    workflow_id: workflowId,
+    check_suite_id: suite,
+    event,
+    head_sha: head,
+    status,
+    conclusion,
+    created_at: createdAt,
+    name,
+  });
+  const runs = [
+    run(
+      48208923030,
+      428873106,
+      130324065547,
+      "pull_request",
+      "queued",
+      null,
+      "2026-12-09T01:56:01Z",
+      "Dependency review"
+    ),
+    run(
+      48208923075,
+      431528060,
+      130324065660,
+      "pull_request",
+      "queued",
+      null,
+      "2026-12-09T01:56:01Z",
+      "Secret scan"
+    ),
+    run(
+      48208923004,
+      410681577,
+      130324065472,
+      "pull_request",
+      "queued",
+      null,
+      "2026-12-09T01:56:01Z",
+      "HOL Plugin Scanner"
+    ),
+    run(
+      48208841524,
+      410681577,
+      130323850833,
+      "pull_request",
+      "completed",
+      "cancelled",
+      "2026-12-09T01:55:24Z",
+      "HOL Plugin Scanner"
+    ),
+    run(
+      48208841416,
+      343318762,
+      130323850572,
+      "pull_request",
+      "in_progress",
+      null,
+      "2026-12-09T01:55:24Z",
+      "CI"
+    ),
+    run(
+      48208840139,
+      428998115,
+      130323846840,
+      "dynamic",
+      "queued",
+      null,
+      "2026-12-09T01:55:23Z",
+      "PR #717"
+    ),
+    run(
+      48208841297,
+      428873106,
+      130323850256,
+      "pull_request",
+      "completed",
+      "success",
+      "2026-12-09T01:55:23Z",
+      "Dependency review"
+    ),
+    run(
+      48208841215,
+      431528060,
+      130323850058,
+      "pull_request",
+      "completed",
+      "success",
+      "2026-12-09T01:55:23Z",
+      "Secret scan"
+    ),
+    run(
+      48208841299,
+      343318763,
+      130323850254,
+      "pull_request",
+      "completed",
+      "success",
+      "2026-12-09T01:55:23Z",
+      "Security"
+    ),
+  ];
+  const cancelling = 48208841416;
+  const read = (workflowRuns: readonly unknown[]) =>
+    readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head, mergeStateStatus: "BLOCKED" },
+        fastPath: { kind: "checks", checks },
+        commitRollups: [{ oid: head, state: "PENDING" }],
+        workflowRuns,
+      }),
+      context: context(717),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+  const cancelled = checks.filter(
+    (check) => check.reportedState === "CANCELLED"
+  );
+
+  it("waits while the cancelled run has not finished", async () => {
+    const snapshot = await read(runs);
+    expect(snapshot).toMatchObject({ ci: { kind: "ci-pending" } });
+    expect(snapshot.kind === "open" && snapshot.ci.pending).toEqual(
+      expect.arrayContaining(
+        cancelled.map((check) =>
+          expect.objectContaining({ kind: "pending", link: check.link })
+        )
+      )
+    );
+    expect(classifyPr(snapshot)).toMatchObject({
+      kind: "waiting",
+      reason: { kind: "pending-checks" },
+    });
+  });
+
+  it("fails the cancelled checks once their run finishes with no later run listed", async () => {
+    const snapshot = await read(
+      runs.map((entry) =>
+        entry.id === cancelling
+          ? { ...entry, status: "completed", conclusion: "cancelled" }
+          : entry
+      )
+    );
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-failing", failed: cancelled },
     });
   });
 });

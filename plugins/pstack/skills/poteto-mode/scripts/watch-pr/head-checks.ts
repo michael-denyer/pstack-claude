@@ -7,7 +7,7 @@ import {
   type GitHubReader,
   type SuiteApp,
 } from "./types.ts";
-import { followedRuns } from "./workflow-runs.ts";
+import { headRunStates } from "./workflow-runs.ts";
 
 // No check read shows a suite with no runs, such as a fork workflow waiting for
 // maintainer approval, so the head's suites are read before its CI counts as
@@ -55,10 +55,12 @@ const cancelledRunId = (check: Check): number | null => {
 // cancel-in-progress cancelled it and the later run has not started that job
 // yet. A later run of the same workflow and event on the head that finished,
 // by succeeding or failing to start, replaces it, and its own checks then
-// decide. While a later run is still going, the cancelled check is pending:
-// gh lists only the jobs a run has started. A cancelled check nothing follows,
-// such as a job that ran past its timeout, stays failed. When another check
-// failed, the verdict is already decided and the runs go unread.
+// decide. While the cancelled run or a later run is still going, the check is
+// pending: cancel-in-progress cancels jobs before the runs list shows the
+// later run, and gh lists only the jobs a run has started. A cancelled check
+// whose run finished with nothing following it, as when someone cancelled the
+// run, stays failed. When another check failed, the verdict is already
+// decided and the runs go unread.
 async function withoutReplacedCancels(
   reader: GitHubReader,
   facts: Pick<LandingRevision, "context" | "headRefOid">,
@@ -72,7 +74,7 @@ async function withoutReplacedCancels(
     )
   )
     return read;
-  const { replaced, awaited } = followedRuns(
+  const { replaced, unfinished } = headRunStates(
     await reader.workflowRunPages(facts.context, facts.headRefOid),
     facts.headRefOid
   );
@@ -81,12 +83,12 @@ async function withoutReplacedCancels(
       const runId = cancelledRunId(check);
       if (runId === null) return [check];
       if (replaced.has(runId)) return [];
-      if (awaited.has(runId))
+      if (unfinished.has(runId))
         return [
           {
             ...check,
             kind: "pending",
-            description: "a later run of its workflow has not reported it",
+            description: "cancelled while its workflow is still running",
           },
         ];
       return [check];

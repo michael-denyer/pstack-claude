@@ -139,20 +139,21 @@ function runsOnHead(pages: unknown, head: string): WorkflowRun[] {
   return runs;
 }
 
-export interface FollowedRuns {
+export interface HeadRunStates {
   /** Runs a later, finished run of the same workflow and event supersedes. */
   readonly replaced: ReadonlySet<number>;
-  /** Runs, not replaced, that a later, unfinished run of the same workflow and event follows. */
-  readonly awaited: ReadonlySet<number>;
+  /** Runs, not replaced, that have not finished, or that a later, unfinished run of the same workflow and event follows. */
+  readonly unfinished: ReadonlySet<number>;
 }
 
-// The runs on `head` that a later run of the same workflow and event follows.
-// resolveWorkflowRunChecks also counts a run still in progress as superseding,
-// and hides a cancelled suite beside an earlier success; this does neither.
-export function followedRuns(pages: unknown, head: string): FollowedRuns {
+// The runs on `head` whose outcome a later run of the same workflow and event
+// decides, or may still decide. resolveWorkflowRunChecks also counts a run
+// still in progress as superseding, and hides a cancelled suite beside an
+// earlier success; this does neither.
+export function headRunStates(pages: unknown, head: string): HeadRunStates {
   const runs = runsOnHead(pages, head).sort(compareRuns);
   const replaced = new Set<number>();
-  const awaited = new Set<number>();
+  const unfinished = new Set<number>();
   runs.forEach((run, index) => {
     const later = runs
       .slice(index + 1)
@@ -164,10 +165,12 @@ export function followedRuns(pages: unknown, head: string): FollowedRuns {
       )
     )
       replaced.add(run.id);
-    else if (later.some((candidate) => candidate.status !== "completed"))
-      awaited.add(run.id);
+    else if (
+      [run, ...later].some((candidate) => candidate.status !== "completed")
+    )
+      unfinished.add(run.id);
   });
-  return { replaced, awaited };
+  return { replaced, unfinished };
 }
 
 // The suites on `head` of an agent's workflow, such as Copilot's code review,

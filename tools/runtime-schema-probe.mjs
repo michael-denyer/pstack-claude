@@ -5,10 +5,7 @@
 // and enum values, both across the probe and per variant when they differ. tools/runtime-schemas.mjs
 // checks the mapping files against these snapshots.
 //
-//   node tools/runtime-schema-probe.mjs <grok|codex|agy|freehand|opencode> <binary>
-//
-// Redirect to tools/runtime-schemas/<id>.json for runtimes whose mapping has a
-// `## Tool actions` table (see CONTRIBUTING.md).
+//   node tools/runtime-schema-probe.mjs <grok|codex|agy|freehand|opencode> <binary> > tools/runtime-schemas/<id>.json
 //
 // The stub answers each request with "DONE", so no model call is made and no
 // account is needed. It imports only node: built-ins, so it runs as-is inside

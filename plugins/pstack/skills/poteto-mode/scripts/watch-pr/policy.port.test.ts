@@ -9,7 +9,7 @@ import {
   selectTierMajorStackDecision,
 } from "./policy.ts";
 import { fakeReader, failedCheck, pendingCheck } from "./fakes.test-helper.ts";
-import { unsettledSuiteChecks } from "./github.ts";
+import { parseFastCheck, unsettledSuiteChecks } from "./github.ts";
 import type {
   Check,
   GitHubReader,
@@ -960,8 +960,9 @@ describe("a cancelled check from a run a later run replaced", () => {
   });
 
   // gh lists only the jobs a run has started, so a running replacement can
-  // show nothing but passes between one job and the next.
-  it("keeps it failed while the later run is still running", async () => {
+  // show nothing but passes between one job and the next. The cancelled job
+  // waits for it instead of dropping out.
+  it("reads it as pending while the later run is still running", async () => {
     const running = {
       ...rebuilt,
       kind: "pending",
@@ -970,15 +971,16 @@ describe("a cancelled check from a run a later run replaced", () => {
     for (const checks of [
       [cancelled, running],
       [cancelled, rebuilt],
-    ])
-      expect(
-        (
-          await read(checks, [
-            { ...second, status: "in_progress", conclusion: null },
-            first,
-          ])
-        ).snapshot
-      ).toMatchObject({ ci: { kind: "ci-failing", failed: [cancelled] } });
+    ]) {
+      const { snapshot } = await read(checks, [
+        { ...second, status: "in_progress", conclusion: null },
+        first,
+      ]);
+      expect(snapshot).toMatchObject({ ci: { kind: "ci-pending" } });
+      expect(snapshot.kind === "open" && snapshot.ci.pending).toContainEqual(
+        expect.objectContaining({ kind: "pending", link: cancelled.link })
+      );
+    }
   });
 
   it("keeps it failed, and reads no runs, when another check failed", async () => {
@@ -1032,6 +1034,94 @@ describe("a cancelled check from a run a later run replaced", () => {
     expect(calls.filter((call) => call.startsWith("workflowRunPages"))).toEqual(
       []
     );
+  });
+});
+
+// grafana/grafana PR 139992 at 2f751f4b, read on 2026-12-09 (#681). PR Checks
+// sets cancel-in-progress, so a re-trigger created run 48202094639 at
+// 01:07:32Z and GitHub then cancelled run 48202091121, whose job main
+// completed cancelled at 01:07:35Z. Until the new run finished at 01:07:44Z,
+// gh pr checks listed only the cancelled main job.
+describe("a cancelled check a later, unfinished run follows", () => {
+  const head = "2f751f4b358335fe3f1388f6763103635a3eedd0";
+  const cancelled = parseFastCheck({
+    name: "main",
+    state: "CANCELLED",
+    bucket: "cancel",
+    description: "",
+    link: "https://github.com/grafana/grafana/actions/runs/48202091121/job/147956700246",
+    workflow: "PR Checks",
+  });
+  const run = (
+    id: number,
+    suite: number,
+    createdAt: string,
+    conclusion: string | null
+  ) => ({
+    id,
+    workflow_id: 16241122,
+    check_suite_id: suite,
+    event: "pull_request",
+    head_sha: head,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    created_at: createdAt,
+    name: "PR Checks",
+  });
+  const cancelledRun = run(
+    48202091121,
+    130306502704,
+    "2026-12-09T01:07:30Z",
+    "cancelled"
+  );
+  const follower = run(48202094639, 130306512615, "2026-12-09T01:07:32Z", null);
+  const read = (
+    workflowRuns: readonly unknown[],
+    checks: NonEmpty<Check> = [cancelled],
+    facts: NonNullable<Parameters<typeof fakeReader>[0]>["facts"] = {},
+    rollup: "PENDING" | "FAILURE" = "PENDING"
+  ) =>
+    readSnapshot({
+      reader: fakeReader({
+        facts: { headRefOid: head, ...facts },
+        fastPath: { kind: "checks", checks },
+        commitRollups: [{ oid: head, state: rollup }],
+        workflowRuns,
+      }),
+      context: context(139992),
+      pendingHistory: "include",
+      allowDraft: false,
+    });
+
+  it("waits while the later run has not reported the job", async () => {
+    const snapshot = await read([follower, cancelledRun]);
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-pending", pending: [{ kind: "pending", name: "main" }] },
+    });
+    expect(classifyPr(snapshot)).toMatchObject({
+      kind: "waiting",
+      reason: { kind: "pending-checks" },
+    });
+  });
+
+  it("waits when GitHub reports the PR blocked by a failing rollup", async () => {
+    const snapshot = await read(
+      [follower, cancelledRun],
+      [cancelled],
+      { mergeStateStatus: "BLOCKED" },
+      "FAILURE"
+    );
+    expect(snapshot).toMatchObject({ ci: { kind: "ci-pending" } });
+  });
+
+  // A job that runs past timeout-minutes also concludes cancelled, and no
+  // later run follows it.
+  it("fails a cancelled check nothing follows while another check runs", async () => {
+    const other = pendingCheck();
+    const snapshot = await read([cancelledRun], [cancelled, other]);
+    expect(snapshot).toMatchObject({
+      ci: { kind: "ci-failing", failed: [cancelled], pending: [other] },
+    });
   });
 });
 

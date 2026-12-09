@@ -15,7 +15,7 @@ concurrency:
 jobs:
   generated:
     name: Generated files current
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,12 +25,17 @@ jobs:
           # commit a pull request's merge commit was made from, or the commit
           # before a push to main.
           fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.4"
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Install the copy of Pi the tests load
+        id: install-pi
         run: bun install --frozen-lockfile
         working-directory: plugins
       - name: Check generated files and plugin invariants
@@ -54,12 +59,12 @@ jobs:
               bun tools/release.mjs check 'HEAD^1' --no-release ;;
           esac
       - name: Tool and invariant fixture tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install-pi.outcome == 'success' }}
         run: bun test tests/
 
   windows-hooks:
     name: Windows session hooks
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,7 +91,7 @@ jobs:
 
   windows-worktree-audit:
     name: Windows worktree audit
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,7 +112,7 @@ jobs:
 
   windows-installer:
     name: Windows open-pstack installer
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,7 +128,7 @@ jobs:
 
   forks:
     name: Fork registry
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Every tools/sync.mjs call below reads this one clone. A clone per call
     # is anonymous, and GitHub answers those with HTTP 429 when rate-limited.
@@ -133,12 +138,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # HEAD^1 is the base commit the PR merge commit was made from, so the
+          # warning step below needs no unauthenticated git fetch.
+          fetch-depth: 2
       # Fetched with the job's token, after the checkout above, which would
       # clean it away. Full history holds every pinned SHA that an upstream
       # branch or tag reaches, and tools/sync.mjs fetches any other pin by its
       # SHA. No blob filter, since a lazy blob fetch has no credentials once this
       # step ends.
       - name: Fetch upstream
+        id: fetch-upstream
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cursor/plugins
@@ -149,6 +158,7 @@ jobs:
         with:
           bun-version: "1.4.4"
       - name: Install dependencies
+        id: install-deps
         run: bun install --frozen-lockfile
       # A dry-run sync to the SHA already pinned compares the port with
       # upstream as it stands, and fails on a fork tools/forks.json lacks or
@@ -170,34 +180,41 @@ jobs:
           exit "$failed"
       # Rules are shared by every component, so one run checks them all.
       - name: Check every substitution rule matches upstream at the pins
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install-deps.outcome == 'success' }}
         run: bun tools/sync.mjs --check-rules
       # Annotates rather than fails: generated edits and declared forks are
       # legitimate, but a reviewer should see every upstream skill file a PR
       # touches. A port-only file, from the dry runs above, has no upstream.
       - name: Warn on upstream skill files the pull request changes
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.fetch-upstream.outcome == 'success' }}
         run: |
-          git fetch --depth=1 origin "$BASE_SHA"
+          set -eo pipefail
+          shopt -s nullglob
           declare -A forks port_only
-          while IFS= read -r path; do forks[$path]=1; done < <(jq -r '.[] | keys[]' tools/forks.json)
-          while IFS= read -r path; do port_only[$path]=1; done < <(
-            awk '/^port-only: / { listed = 1; next } listed && /^  / { print $1; next } { listed = 0 }' "$RUNNER_TEMP"/sync-*.txt
-          )
-          git diff --name-only "$BASE_SHA" HEAD -- plugins/pstack/skills |
+          fork_paths=$(jq -r '.[] | keys[]' tools/forks.json)
+          while IFS= read -r path; do
+            [ -n "$path" ] && forks[$path]=1
+          done <<< "$fork_paths"
+          sync_files=("$RUNNER_TEMP"/sync-*.txt)
+          if (( ${#sync_files[@]} > 0 )); then
+            port_paths=$(awk '/^port-only: / { listed = 1; next } listed && /^  / { print $1; next } { listed = 0 }' "${sync_files[@]}")
             while IFS= read -r path; do
-              if [[ -v forks[$path] ]]; then
-                echo "::warning file=$path::Declared fork changed. Update its why in tools/forks.json if the edit changes what the fork does."
-              elif [[ ! -v port_only[$path] ]]; then
-                echo "::warning file=$path::Upstream skill file changed. An edit that departs from upstream needs an entry in tools/forks.json."
-              fi
-            done
+              [ -n "$path" ] && port_only[$path]=1
+            done <<< "$port_paths"
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD -- plugins/pstack/skills)
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            if [[ -v forks[$path] ]]; then
+              echo "::warning file=$path::Declared fork changed. Update its why in tools/forks.json if the edit changes what the fork does."
+            elif [[ ! -v port_only[$path] ]]; then
+              echo "::warning file=$path::Upstream skill file changed. An edit that departs from upstream needs an entry in tools/forks.json."
+            fi
+          done <<< "$changed"
 
   skills-only:
     name: Skills-only install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -209,14 +226,14 @@ jobs:
       # generated job already validated the source tree's links and prose.
       - name: Install the skills tree with the skills CLI
         run: |
-          npx --yes skills@1.5.23 add ./plugins/pstack/skills \
+          npx --yes --ignore-scripts --before=2026-08-19 skills@1.5.23 add ./plugins/pstack/skills \
             --skill '*' --agent codex --yes --copy
       - name: Compare the installed skills tree with the source
         run: diff -qr plugins/pstack/skills .agents/skills
 
   pi-types:
     name: Pi extension types
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,7 +269,7 @@ jobs:
 
   scripts:
     name: Vendored bun tooling
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -279,7 +296,7 @@ jobs:
 
   statechart:
     name: Statechart scripts (${{ matrix.group }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Node runs the tests in one file one at a time and the files in one job
     # side by side, which slows each file: tlc-out.test.ts took 120 s on its
@@ -315,7 +332,7 @@ jobs:
       # directly, which needs Node 22.18, or 23.6 and later.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
           package-manager-cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -331,9 +348,13 @@ jobs:
           set -eo pipefail
           pin=$(node -e 'const [, sum, version] = require("fs").readFileSync("run.ts", "utf8").match(/const TLC_TOOL =\s*"[^"]*sha256:([0-9a-f]{64})\]@([^"]+)"/); console.log(version, sum);')
           read -r version sum <<< "$pin"
-          curl --fail --location --output "$TLA2TOOLS" "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar"
+          curl --proto '=https' --tlsv1.2 --fail --location --output "$TLA2TOOLS" \
+            "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar"
           echo "$sum  $TLA2TOOLS" | sha256sum --check
       # The render tests install Pele and Mermaid with npm under XDG_CACHE_HOME.
+      # npm_config_ignore_scripts and npm_config_before keep transitive installs
+      # from running lifecycle scripts or drifting past the pinned release dates
+      # without forking upstream's test files.
       # The watchdog dumps every Node process's stack when a group runs past
       # 12 minutes, four times the 121 to 180 s each group took in two runs,
       # and well inside the job limit above.
@@ -342,6 +363,8 @@ jobs:
           TLA2TOOLS: ${{ runner.temp }}/tla2tools.jar
           XDG_CACHE_HOME: ${{ runner.temp }}/xdg
           WATCHDOG_REPORTS: ${{ runner.temp }}/reports
+          npm_config_ignore_scripts: "true"
+          npm_config_before: "2026-10-23"
           FILES: ${{ matrix.files }}
           SELECT: ${{ matrix.select }}
         run: |
@@ -352,7 +375,7 @@ jobs:
 
   statechart-windows:
     name: Statechart on Windows
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 20
     defaults:
       run:
@@ -364,7 +387,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
           package-manager-cache: false
       - name: Download TLC
         env:
@@ -372,7 +395,8 @@ jobs:
         run: |
           pin=$(node -e 'const [, sum, version] = require("fs").readFileSync("run.ts", "utf8").match(/const TLC_TOOL =\s*"[^"]*sha256:([0-9a-f]{64})\]@([^"]+)"/); console.log(version, sum);')
           read -r version sum <<< "$pin"
-          curl --fail --location --output "$TLA2TOOLS" "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar"
+          curl --proto '=https' --tlsv1.2 --fail --location --output "$TLA2TOOLS" \
+            "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar"
           echo "$sum  $TLA2TOOLS" | sha256sum --check
       # The command spawned /bin/sh and missed TLC's \r\n message ends on
       # Windows (#345). The checkout has \r\n line ends, so diff ignores them.
@@ -400,7 +424,8 @@ jobs:
           MISE_ZIP: ${{ runner.temp }}/mise.zip
           MISE_DEST: ${{ runner.temp }}/mise-dist
         run: |
-          curl --fail --location --output "$MISE_ZIP" "https://github.com/jdx/mise/releases/download/v$MISE_VERSION/mise-v$MISE_VERSION-windows-x64.zip"
+          curl --proto '=https' --tlsv1.2 --fail --location --output "$MISE_ZIP" \
+            "https://github.com/jdx/mise/releases/download/v$MISE_VERSION/mise-v$MISE_VERSION-windows-x64.zip"
           echo "$MISE_SHA256  $MISE_ZIP" | sha256sum --check
           # shellcheck disable=SC2016 # PowerShell expands these, not bash
           powershell -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:MISE_ZIP -DestinationPath $env:MISE_DEST -Force'
@@ -422,7 +447,7 @@ jobs:
 
   shellcheck:
     name: Shell scripts
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -436,7 +461,7 @@ jobs:
 
   actionlint:
     name: Workflow lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -444,19 +469,21 @@ jobs:
           persist-credentials: false
       # This job and the two below reach for their tool through docker or npx
       # because allowed_actions permits only GitHub-owned actions, verified
-      # creators, oven-sh/setup-bun and zizmorcore/zizmor-action.
+      # creators, oven-sh/setup-bun, zizmorcore/zizmor-action, and
+      # hashgraph-online/ai-plugin-scanner-action.
       #
       # The 1.7.12 tag is mutable, so the digest is what actually pins this.
       # Resolved with: docker buildx imagetools inspect rhysd/actionlint:1.7.12
       - name: Run actionlint
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo \
+          docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo \
             rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -no-color
 
   markdownlint:
     name: Markdown lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -465,11 +492,11 @@ jobs:
       # Rule selection and the reasoning behind it live in
       # .markdownlint-cli2.jsonc, which the tool picks up from the repo root.
       - name: Run markdownlint
-        run: npx --yes markdownlint-cli2@0.18.1 '**/*.md'
+        run: npx --yes --ignore-scripts --before=2025-05-16 markdownlint-cli2@0.18.1 '**/*.md'
 
   links:
     name: Markdown links
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -483,7 +510,8 @@ jobs:
       # Resolved with: docker buildx imagetools inspect lycheeverse/lychee:0.24.2
       - name: Check relative links and fragments
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo \
+          docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo \
             lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d \
             --offline --no-progress --include-fragments \
             --exclude-path node_modules --exclude-path .git '**/*.md'
@@ -492,7 +520,7 @@ jobs:
   # the temp directory sits behind the /var link.
   macos-worktree-audit:
     name: macOS worktree audit
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

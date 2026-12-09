@@ -13,10 +13,13 @@ concurrency:
 jobs:
   dependency-review:
     name: Dependency review
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # Compares the dependency graph of base and head through the API, so no
-      # checkout is needed. Fails the PR when it adds a dependency with a
-      # known vulnerability.
+      # checkout is needed. Fails the PR when it adds a dependency with any
+      # known vulnerability (low+) or a copyleft license incompatible with MIT.
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          deny-licenses: GPL-2.0, GPL-3.0, AGPL-3.0, LGPL-2.1, LGPL-3.0

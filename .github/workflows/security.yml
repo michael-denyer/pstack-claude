@@ -18,7 +18,7 @@ concurrency:
 jobs:
   osv-scan:
     name: OSV vulnerability scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # persist-credentials: false on every checkout — nothing here needs git
@@ -37,13 +37,14 @@ jobs:
       # Resolved with: docker buildx imagetools inspect ghcr.io/google/osv-scanner:v2.5.1
       - name: Scan lockfiles
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/src" \
+          docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
             ghcr.io/google/osv-scanner:v2.5.1@sha256:8108ae94eadea5a02c9bec6e646909d5b790b44bd62d7f5b7f0b1d6d0ffc7734 \
             scan source --recursive /src
 
   zizmor:
     name: Workflow static analysis
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,10 +53,10 @@ jobs:
       # Audits the workflows themselves: template injection, over-broad
       # permissions, unpinned actions, credential persistence.
       #
-      # advanced-security defaults to true and needs GitHub Advanced Security,
-      # which this repo does not have; annotations put findings on the diff
-      # instead. version defaults to "latest" — pinned so a zizmor release
-      # cannot change what this gate means.
+      # advanced-security defaults to true and needs security-events: write,
+      # which fork pull requests cannot receive; annotations put findings on
+      # the diff with read-only permissions. version defaults to "latest" —
+      # pinned so a zizmor release cannot change what this gate means.
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: "1.29.0"

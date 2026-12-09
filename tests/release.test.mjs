@@ -271,7 +271,9 @@ describe("CI's release check step", () => {
 
   // A refused version bump should not also hide the test results.
   test("every step after the release check runs when it fails", () => {
-    expect(steps.slice(steps.indexOf(step) + 1).map((entry) => [entry.name, entry.if])).toEqual([["Tool and invariant fixture tests", "${{ !cancelled() }}"]]);
+    expect(steps.slice(steps.indexOf(step) + 1).map((entry) => [entry.name, entry.if])).toEqual([
+      ["Tool and invariant fixture tests", "${{ !cancelled() && steps.install-pi.outcome == 'success' }}"],
+    ]);
   });
 
   test.skipIf(process.platform === "win32").each([

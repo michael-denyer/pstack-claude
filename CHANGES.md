@@ -2,6 +2,12 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.183 - Push-to-main CI runs survive later merges and watch-pr shares one run ordering
+
+CI no longer cancels or evicts a push-to-main run when a later merge lands, so a release commit keeps its passing `ci.yml` run for the Homebrew tap's formula updater ([#730](https://github.com/michael-denyer/pstack-claude/pull/730)). A merge 53 seconds after v0.9.181 had cancelled that release's push run, and the tap's update then failed with "Upstream CI has not passed". Pull-request runs still cancel when a newer push supersedes them.
+
+`watch-pr`'s replay recorder now sorts the run histories it prints with `compareRuns`, the ordering `watch-pr` uses, instead of a copy of it ([#731](https://github.com/michael-denyer/pstack-claude/pull/731)). `compareRuns` has its own tests, and they now sort every case in both input orders, so one that passes only because the input already sat in the expected order fails. The recorder's comments say which of its evidence comes from `watch-pr`'s own requests.
+
 ## 0.9.182 - OpenCode skill preambles, cloud-session pagination, and watch-pr cancel edge cases
 
 [`cloud-session-pr-reads.md`](plugins/pstack/skills/poteto-mode/references/cloud-session-pr-reads.md) now records that, in a Claude Code cloud session on 2026-12-09, `gh api --paginate --slurp` followed the next-page links of the paginated check-runs, check suites, Actions runs, jobs, reviews, and review comments reads. Each was run in a cloud session with `per_page=1` and returned as many rows as with `per_page=100`, and as its `total_count` where it reports one. Before, the reference said the check-runs, Actions runs, jobs, reviews, and review comments reads had been paginated only outside a cloud session. The commit statuses read has not yet spanned two pages there, and the reference still says to check a read's rows against its `total_count`. Thanks to @abc123931 ([#716](https://github.com/michael-denyer/pstack-claude/pull/716)).

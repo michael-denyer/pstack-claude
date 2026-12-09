@@ -47,7 +47,7 @@ jobs:
       # base SHA, which can be older than the base the merge commit was made
       # from and would show a release that landed on main as this PR's edit.
       - name: Check VERSION and release headings change only in a release fold
-        if: ${{ !cancelled() && steps.install-pi.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         env:
           EVENT: ${{ github.event_name }}
           ASSOCIATION: ${{ github.event.pull_request.author_association }}
@@ -610,7 +610,7 @@ jobs:
   # the temp directory sits behind the /var link.
   macos-worktree-audit:
     name: macOS worktree audit
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -14,9 +14,9 @@ OpenCode 2 loads the native pstack plugin, which registers each skill as `pstack
 | Invoke a skill (the `Skill` tool) | `skill` with `id` (bundled skills use `pstack-<name>`) |
 | Dispatch or continue a subagent (`Agent` / `Task`) | `subagent` with `agent`, `description`, `prompt`, optional `model` and `sessionID` (omit `sessionID` for a fresh child; always runs in the background) |
 | Run Code Mode (`execute`) | `execute` with `code` |
-| Ask the human (`AskUserQuestion`) | `question` with `questions` (`question`, `header`, `options`, `multiple`) |
+| Ask the human (`AskUserQuestion`) | `question` with `questions` (`question`, `header`, `options` with `label` and `description`, `multiple`) |
 | Track tasks (`TaskCreate` / `TaskUpdate` / `TodoWrite`) | Use `todowrite` with the complete todo list when exposed, or a local checklist if the tool is unavailable |
-| Stop a subagent (`TaskStop`) | Use `cancel` only if the session exposes it (requires experimental full Code Mode); otherwise see the stop notes below |
+| Stop a subagent (`TaskStop`) | Use `cancel` only if the session exposes it (requires experimental full Code Mode); follow the stop rules below either way |
 | Wake-up (`ScheduleWakeup`, the `loop` skill) | See the wake-up note below; OpenCode 2.4.6 exposes no wake-up tool by default |
 | Claude transcript search (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`) | Use [OpenCode history](#opencode-history); do not read Claude's projects directory |
 

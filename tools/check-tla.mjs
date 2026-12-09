@@ -40,11 +40,18 @@ export function parseMatrix(text) {
       if (expectFail && invariants.length + properties.length !== 1) {
         throw new Error(`Finding run "${label}" must check exactly one invariant or property`);
       }
+      const constants = consts.split(/\s+/).map((token) => {
+        const at = token.indexOf("=");
+        if (at < 1 || at === token.length - 1) {
+          throw new Error(`Malformed constant "${token}" in run "${label}": expected Name=Value`);
+        }
+        return [token.slice(0, at), token.slice(at + 1)];
+      });
       runs.push({
         spec,
         section,
         label,
-        constants: consts.split(/\s+/).filter(Boolean),
+        constants,
         invariants: [...invariants],
         properties: [...properties],
         expectFail,
@@ -91,11 +98,23 @@ export function verifyFindingOutput(run, res) {
   return false;
 }
 
+// TLC's Error lines, then the tail of each stream. A long trace pushes the
+// Error line out of the tail, so it is kept on its own.
+export function failureDetail(res) {
+  const stdout = res.stdout ?? "";
+  const stderr = res.stderr ?? "";
+  const tails = [stdout.slice(-1500), stderr.slice(-1500)];
+  const errors = `${stdout}\n${stderr}`
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("Error:") && !tails.some((tail) => tail.includes(line)));
+  return [...errors, ...tails].join("\n");
+}
+
 function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
   const metaDir = join(scratch, "states");
   rmSync(metaDir, { recursive: true, force: true });
   writeFileSync(join(scratch, cfgFile), cfgBody, "utf8");
-  return spawnSync(
+  const res = spawnSync(
     java,
     [
       "-XX:+UseParallelGC",
@@ -115,6 +134,8 @@ function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = fals
     ],
     { cwd: scratch, encoding: "utf8" },
   );
+  if (res.error) throw new Error(`Could not run ${java}: ${res.error.message}`);
+  return res;
 }
 
 if (isMain(import.meta.url)) {
@@ -141,10 +162,7 @@ if (isMain(import.meta.url)) {
 
     for (const run of runs) {
       const lines = ["SPECIFICATION Spec"];
-      for (const c of run.constants) {
-        const [k, v] = c.split("=");
-        lines.push(`CONSTANT ${k} = ${v}`);
-      }
+      for (const [k, v] of run.constants) lines.push(`CONSTANT ${k} = ${v}`);
       for (const inv of run.invariants) lines.push(`INVARIANT ${inv}`);
       for (const prop of run.properties) lines.push(`PROPERTY ${prop}`);
 
@@ -160,8 +178,7 @@ if (isMain(import.meta.url)) {
       console.log(`${ok ? "PASS" : "FAIL"} [${run.expectFail ? "expected-fail" : "pass"}] ${run.label} (exit ${res.status})`);
       if (!ok) {
         failures++;
-        console.error(res.stdout.slice(-1500));
-        console.error(res.stderr.slice(-1500));
+        console.error(failureDetail(res));
       }
     }
 
@@ -175,10 +192,7 @@ if (isMain(import.meta.url)) {
         "utf8",
       );
       const lines = ["SPECIFICATION Spec"];
-      for (const c of base.constants) {
-        const [k, v] = c.split("=");
-        lines.push(`CONSTANT ${k} = ${v}`);
-      }
+      for (const [k, v] of base.constants) lines.push(`CONSTANT ${k} = ${v}`);
       lines.push(`INVARIANT Not_${reach.pred}`);
       const res = runTlc({
         java,
@@ -194,8 +208,7 @@ if (isMain(import.meta.url)) {
       console.log(`${ok ? "PASS" : "FAIL"} [reach] ${reach.pred} (${reach.target}, exit ${res.status})`);
       if (!ok) {
         failures++;
-        console.error(res.stdout.slice(-1500));
-        console.error(res.stderr.slice(-1500));
+        console.error(failureDetail(res));
       }
     }
   } finally {

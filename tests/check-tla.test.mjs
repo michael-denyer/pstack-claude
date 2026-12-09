@@ -1,11 +1,52 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { invariantViolated, parseMatrix, resolveReachBase, verifyFindingOutput } from "../tools/check-tla.mjs";
+import { failureDetail, invariantViolated, parseMatrix, resolveReachBase, verifyFindingOutput } from "../tools/check-tla.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+
+test("parseMatrix splits each constant at its first =", () => {
+  const { runs } = parseMatrix('spec S.tla\nrun r | Name="a=b" N=2\n');
+  expect(runs[0].constants).toEqual([
+    ["Name", '"a=b"'],
+    ["N", "2"],
+  ]);
+});
+
+test("parseMatrix rejects a constant without a name or a value", () => {
+  expect(() => parseMatrix("spec S.tla\nrun r | N\n")).toThrow("Malformed constant");
+  expect(() => parseMatrix("spec S.tla\nrun r | =2\n")).toThrow("Malformed constant");
+  expect(() => parseMatrix("spec S.tla\nrun r | N=\n")).toThrow("Malformed constant");
+});
+
+test("failureDetail keeps TLC's Error line when a long trace follows it", () => {
+  const stdout = `Error: Invariant NoRearmByCutRun is violated.\n${"/\\ slot = 0\n".repeat(400)}`;
+  const detail = failureDetail({ stdout, stderr: "" });
+  expect(detail).toContain("Error: Invariant NoRearmByCutRun is violated.");
+  expect(detail.length).toBeLessThan(3200);
+});
+
+test("check-tla names the missing java binary instead of crashing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-check-tla-java-"));
+  try {
+    writeFileSync(join(dir, "S.tla"), "---- MODULE S ----\n====\n");
+    writeFileSync(join(dir, "S.matrix"), "spec S.tla\nrun base | N=1\n");
+    const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), join(dir, "S.matrix")], {
+      encoding: "utf8",
+      env: { ...process.env, JAVA: join(dir, "no-such-java"), TLA2TOOLS: join(dir, "S.tla") },
+    });
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(`Could not run ${join(dir, "no-such-java")}`);
+    expect(res.stderr).toContain("ENOENT");
+    expect(res.stderr).not.toContain("TypeError");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("parseMatrix parses tla/PiScheduler.matrix and every reach target resolves uniquely", () => {
   const { runs, reaches } = parseMatrix(readFileSync(join(repoRoot, "tla", "PiScheduler.matrix"), "utf8"));

@@ -2,7 +2,7 @@
 
 pstack skills are written in Claude Code tool language (the `Skill` tool, the `Agent` tool, `AskUserQuestion`, Claude model names). On Codex the skills are the same files; only the tool names resolve differently. Read this when a pstack skill names a Claude tool, a driver or bundled skill, or a Claude model. This file is Codex-specific. Gemini CLI, opencode, Prime Agent, and other runtimes must use their own concrete tools, model names, and configuration paths.
 
-When a prompt asks for unattended work, as the overnight recipe does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`. When you hand such a prompt to the user, say which of the Codex clients in [Wake-up verdicts](#wake-up-verdicts) can wake it after the turn ends, or that none can.
+When a prompt asks for unattended work, as the [overnight recipe](../../poteto-help/references/recipes.md#away-and-back) does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`. When you hand such a prompt to the user, say which of the Codex clients in [Wake-up verdicts](#wake-up-verdicts) can wake it after the turn ends, or that none can.
 
 ## Tool actions
 

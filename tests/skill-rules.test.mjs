@@ -68,7 +68,13 @@ const rules = [
     source: "#658 a Codex prompt for unattended work gets Autonomous run's wake-up check, with or without /loop",
     file: "poteto-mode/references/codex-tools.md",
     phrase:
-      "When a prompt asks for unattended work, as the overnight recipe does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`.",
+      "When a prompt asks for unattended work, as the [overnight recipe](../../poteto-help/references/recipes.md#away-and-back) does, apply step 2 of [Autonomous run](../playbooks/autonomous-run.md) whichever playbook or skill runs it, whether or not the prompt still contains `/loop`.",
+  },
+  {
+    source: "#735 the Codex loop row points at the unattended-work rule at the top of the file",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase:
+      "A prompt that asks for unattended work, with or without `/loop`, gets the wake-up check at the [top of this file](#codex-tool-mapping-for-pstack).",
   },
   {
     source: "#658 a Codex agent handing out a prompt for unattended work says where it can wake, or that none can",
@@ -520,11 +526,14 @@ describe("port-local skill rules", () => {
     expect(lookup).toBeGreaterThan(gate);
   });
 
-  test("#735 the Codex unattended-work wake-up rule comes before the first section, not only in the loop row", () => {
+  test("#735 the Codex unattended-work wake-up rule and its hand-off sentence come before the first section", () => {
     const text = readFileSync(join(skillsDir, "poteto-mode/references/codex-tools.md"), "utf8");
     const rule = text.indexOf("When a prompt asks for unattended work");
+    const handOff = text.indexOf("When you hand such a prompt to the user");
     const firstSection = text.indexOf("\n## ");
     expect(rule).toBeGreaterThan(-1);
+    expect(handOff).toBeGreaterThan(-1);
     expect(firstSection).toBeGreaterThan(rule);
+    expect(firstSection).toBeGreaterThan(handOff);
   });
 });

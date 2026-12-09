@@ -71,10 +71,19 @@ export function resolveReachBase(reach, runs) {
   throw new Error(`No run matching reach target "${reach.target}" for ${reach.pred}`);
 }
 
+// TLC exit 12 with the named invariant broken, after some steps or in an initial state.
+export function invariantViolated(status, output, invariant) {
+  return (
+    status === 12 &&
+    (output.includes(`Invariant ${invariant} is violated.`) ||
+      output.includes(`Invariant ${invariant} is violated by the initial state:`))
+  );
+}
+
 export function verifyFindingOutput(run, res) {
   const output = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
   if (run.invariants.length === 1) {
-    return res.status === 12 && output.includes(`Invariant ${run.invariants[0]} is violated.`);
+    return invariantViolated(res.status, output, run.invariants[0]);
   }
   if (run.properties.length === 1) {
     return res.status === 13 && output.includes("Temporal properties were violated.");
@@ -180,8 +189,8 @@ if (isMain(import.meta.url)) {
         scratch,
         reach: true,
       });
-      // TLC exit 12 + named invariant violation proves the reach predicate was reached.
-      const ok = res.status === 12 && `${res.stdout}\n${res.stderr}`.includes(`Invariant Not_${reach.pred} is violated.`);
+      // A violation of Not_<pred> proves the reach predicate was reached.
+      const ok = invariantViolated(res.status, `${res.stdout}\n${res.stderr}`, `Not_${reach.pred}`);
       console.log(`${ok ? "PASS" : "FAIL"} [reach] ${reach.pred} (${reach.target}, exit ${res.status})`);
       if (!ok) {
         failures++;

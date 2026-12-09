@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseMatrix, resolveReachBase, verifyFindingOutput } from "../tools/check-tla.mjs";
+import { invariantViolated, parseMatrix, resolveReachBase, verifyFindingOutput } from "../tools/check-tla.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -39,4 +39,14 @@ test("verifyFindingOutput requires the named invariant to be violated, not an un
   expect(verifyFindingOutput(run, { status: 12, stdout: "Error: Invariant NoRearmByCutRun is violated.\n", stderr: "" })).toBe(true);
   expect(verifyFindingOutput(run, { status: 12, stdout: "Error: Invariant TypeOK is violated.\n", stderr: "" })).toBe(false);
   expect(verifyFindingOutput(run, { status: 13, stdout: "Error: Temporal properties were violated.\n", stderr: "" })).toBe(false);
+});
+
+test("invariantViolated counts a violation in the initial state, as TLC words it", () => {
+  const output = "Error: Invariant Not_AtZero is violated by the initial state:\nx = 0\n";
+  expect(invariantViolated(12, output, "Not_AtZero")).toBe(true);
+  expect(invariantViolated(12, "Error: Invariant Not_AtOne is violated.\n", "Not_AtOne")).toBe(true);
+  expect(invariantViolated(12, output, "Not_AtOne")).toBe(false);
+  expect(invariantViolated(11, output, "Not_AtZero")).toBe(false);
+  const run = { invariants: ["TypeOK"], properties: [] };
+  expect(verifyFindingOutput(run, { status: 12, stdout: "Error: Invariant TypeOK is violated by the initial state:\n", stderr: "" })).toBe(true);
 });

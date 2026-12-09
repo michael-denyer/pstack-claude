@@ -242,13 +242,13 @@
     },
     "plugins/pstack/skills/show-me-your-work/SKILL.md": {
       "kind": "policy",
-      "why": "Documents that log.sh also neutralizes a cell opening with a double quote, and adds three lines from a six-week run (#568): call log.sh directly or through a shell function because zsh does not word-split a command held in a variable, keep what a later step or a rerun needs out of session scratch and make a second slip against the run's own rule a built guard, and run the trail audit over the rows since the last one and the cross-model review at each landing a run goes on past instead of handing back, with `reviewed by` naming the model that read the trail.",
+      "why": "Documents that log.sh also neutralizes a cell opening with a double quote, and adds three lines from a six-week run (#568): call log.sh directly or through a shell function because zsh does not word-split a command held in a variable, keep what a later step or a rerun needs out of session scratch and make a second slip against the run's own rule a built guard, and run the trail audit over the rows since the last one and the cross-model review at each landing a run goes on past instead of handing back, with `reviewed by` naming the model that read the trail. It also says log.sh keeps a log inside a git worktree out of `git status`, that a bare printf does not, and that committing an excluded log takes `git add -f`.",
       "since": "0.9.41",
       "upstream": "not-proposed"
     },
     "plugins/pstack/skills/show-me-your-work/scripts/log.sh": {
       "kind": "policy",
-      "why": "Prefixes a cell opening with a double quote so a spreadsheet or TSV reader cannot parse it as a quoted field, appends each row through one perl syswrite so parallel writers cannot interleave rows longer than the shell's stdio buffer, reports a short or failed write, and falls back to upstream's printf when perl is missing or does not work.",
+      "why": "Prefixes a cell opening with a double quote so a spreadsheet or TSV reader cannot parse it as a quoted field, appends each row through one perl syswrite so parallel writers cannot interleave rows longer than the shell's stdio buffer, reports a short or failed write, and falls back to upstream's printf when perl is missing or does not work. It also adds a log inside a git worktree to the repository's local info/exclude, unless the log is already tracked or ignored, so the skill's rule to leave the log out of git holds without editing .gitignore. A failed exclude write only warns, so the row is still appended.",
       "since": "0.9.41",
       "upstream": "not-proposed"
     },

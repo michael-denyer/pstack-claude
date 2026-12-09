@@ -93,7 +93,6 @@ describe("declared obligations", () => {
       "Grok Build: reflect",
       "DeepSeek Harness: reflect",
       "DeepSeek Harness: wakeUp",
-      "OpenCode 2: reflect",
       "OpenCode 2: wakeUp",
       "Vibe: reflect",
     ]);

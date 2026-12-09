@@ -12,7 +12,7 @@ export function openCodeModelNamesSection(models) {
     "Claude Code model aliases are not OpenCode model IDs. Select a configured chat model only when the user explicitly " +
     "asks for a model or variant; otherwise let the subagent inherit its model. OpenCode accepts " +
     "`providerID/modelID` or `providerID/modelID#variant` in the `subagent` tool's `model` field. " +
-    "Look up the ID and variant with the `models` tool; do not guess.\n\n" +
+    "Look up the ID and variant with `tools.opencode.models` in Code Mode or `opencode_models` when tools are listed directly; do not guess.\n\n" +
     "- The model sheet is `${XDG_CONFIG_HOME:-~/.config}/opencode/pstack-models.md`. Add that path to the " +
     "OpenCode configuration's `instructions` array to load role choices; the plugin reads the `session hook` setting directly.\n" +
     `- For role-model skills (${roleSkills(models).map(code).join(", ")}), treat a saved user choice as an explicit ` +
@@ -20,7 +20,7 @@ export function openCodeModelNamesSection(models) {
     "use a listed `#variant` when requested. Omit `model` for `inherit-parent` or `auto`.\n" +
     "- For diverse-model panels, use different available providers only when the user requests those models. " +
     "Otherwise inherit and state that model diversity was not established.\n\n" +
-    "Use the `models` command to inspect configured models before writing the sheet."
+    "Use `opencode models` in the shell to list configured model IDs before writing the sheet."
   );
 }
 
@@ -35,9 +35,8 @@ export default {
   windowsHook: { form: "module", file: "opencode/index.js" },
   sheetReaders: [{ file: `${PLUGIN}/opencode/index.js`, through: [MODEL_SHEET_JS], cases: "tests/opencode.test.mjs" }],
   reflect: {
-    unknown:
-      "opencode-tools.md calls `.claude/skills/` a Claude-specific path that proves no load, and names no folder " +
-      "OpenCode loads an edited skill from",
+    folder: ".opencode/skills/<skill>/",
+    stated: "Put an edited copy in `.opencode/skills/<skill>/` for the project",
   },
   sessionHookOff: { form: "silent", cases: OFF_CASES },
   wakeUp: [

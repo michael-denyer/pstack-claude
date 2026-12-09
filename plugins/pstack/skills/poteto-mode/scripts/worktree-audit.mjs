@@ -11,7 +11,8 @@
 // Without a transcripts path it scans every runtime's transcripts directory
 // that exists: Claude Code's projects under $CLAUDE_CONFIG_DIR, Codex's sessions
 // and archived_sessions under $CODEX_HOME, and Pi's sessions and pstack subagent
-// sessions under $PI_CODING_AGENT_DIR (defaults: ~/.claude, ~/.codex, ~/.pi/agent).
+// sessions under $PI_CODING_AGENT_DIR (defaults: ~/.claude, ~/.codex, ~/.pi/agent),
+// plus Copilot and session metadata from the local OpenCode 2 service.
 //
 // Compressed rollouts use native Zstd when it reads complete streams. Other
 // runtimes fall back to zstd on PATH. A decode failure makes the whole chat
@@ -22,7 +23,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -97,6 +98,7 @@ export function defaultTranscriptRoots({
   copilotHome = process.env.COPILOT_HOME,
   home = homedir(),
   stat = statSync,
+  fallback = true,
 } = {}) {
   const claude = join(claudeConfigDir || join(home, ".claude"), "projects");
   const codex = codexHome || join(home, ".codex");
@@ -110,7 +112,67 @@ export function defaultTranscriptRoots({
         return !["ENOENT", "ENOTDIR"].includes(error.code);
       }
     });
-  return found.length ? found : [claude];
+  return found.length || !fallback ? found : [claude];
+}
+
+function runOpenCode(args, cwd) {
+  return execFileSync("opencode", args, {
+    cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10000,
+  });
+}
+
+const runOpenCodeApi = (path, cwd) => JSON.parse(runOpenCode(["api", "GET", path], cwd));
+
+// The list includes children and archived sessions unless filtered out. Use
+// the current Location, which changes on move, and never inspect message text.
+function openCodeChats(repo, spellings, api) {
+  const latest = new Map();
+  const byDirectory = new Map([...spellings].flatMap(([path, forms]) =>
+    forms.map((form) => [normalize(form), path])));
+  let location;
+  try {
+    // `opencode api` starts the background service if it is stopped.
+    if (api === runOpenCodeApi && !/^https?:\/\//.test(runOpenCode(["service", "status"], repo).trim())) {
+      return { latest, complete: false };
+    }
+    location = api(`/api/location?${new URLSearchParams({ "location[directory]": repo })}`, repo);
+  } catch (error) {
+    if (error.code === "ENOENT" && api === runOpenCodeApi && !process.env.OPENCODE_SESSION_ID) return null;
+    return { latest, complete: false };
+  }
+  const project = location?.project?.id;
+  if (typeof project !== "string" || !project || typeof location.directory !== "string" ||
+      normalize(location.directory) !== normalize(repo)) return { latest, complete: false };
+
+  let complete = true;
+  const seen = new Set();
+  let query = new URLSearchParams({ project, limit: "100" });
+  while (true) {
+    const page = probe(() => api(`/api/session?${query}`, repo));
+    if (!page.known || !Array.isArray(page.value?.data)) return { latest, complete: false };
+    for (const session of page.value.data) {
+      if (typeof session?.projectID === "string" && session.projectID !== project) continue;
+      const directory = session?.location?.directory;
+      const updated = session?.time?.updated;
+      if (session?.projectID !== project || typeof directory !== "string" || !isAbsolute(directory) ||
+          !Number.isFinite(updated) || updated <= 0 || updated > 8.64e15) {
+        complete = false;
+        continue;
+      }
+      // A session in a subdirectory holds every worktree it sits under, as a
+      // transcript that mentions a path below a worktree does.
+      for (let dir = resolve(directory); ; dir = dirname(dir)) {
+        const path = byDirectory.get(dir);
+        if (path) latest.set(path, Math.max(latest.get(path) ?? 0, updated / 1000));
+        if (dirname(dir) === dir) break;
+      }
+    }
+    const cursor = page.value.cursor?.next;
+    if (cursor === null) return { latest, complete };
+    if (typeof cursor !== "string" || !cursor || seen.has(cursor)) return { latest, complete: false };
+    seen.add(cursor);
+    query = new URLSearchParams({ cursor });
+  }
 }
 
 // APFS inode numbers pass 2^53, where two of them read as one number.
@@ -427,7 +489,7 @@ function lockedLabel(locked) {
   return locked.replace(/\s+/g, " ").trim() || "locked";
 }
 
-function auditWorktree({ path, locked }, { repo, trunk, fetched, advertised, prs, chats, branchLogs, now }) {
+function auditWorktree({ path, locked }, { repo, trunk, fetched, advertised, prs, chats, openCodeIncomplete, branchLogs, now }) {
   const head = probe(() => git(path, "rev-parse", "HEAD"));
   const age = bind(head, () => probe(() => Math.trunc((now - Number(git(path, "log", "-1", "--format=%ct", "HEAD"))) / DAY)));
   const ancestry = bind(head, (sha) => probe(() => isAncestor(repo, sha, trunk)));
@@ -447,9 +509,10 @@ function auditWorktree({ path, locked }, { repo, trunk, fetched, advertised, prs
     // A branch can target several bases; a newer closed PR does not end an older open one.
     return known(matching.find((entry) => entry.state === "OPEN") ?? matching[0] ?? null);
   }));
-  const lastChat = chats.get(path);
-  const recent = bind(lastChat, (ts) => known(ts !== null && Math.trunc((now - ts) / DAY) <= RECENT_DAYS));
-  const bucket = classify({ trunk: fetched, head, age, ancestry, dirty, orphans, remote, pr, recent, locked: known(locked) });
+  const { latest, complete } = chats.get(path);
+  const recent = latest !== null && Math.trunc((now - latest) / DAY) <= RECENT_DAYS;
+  const recentFact = recent || complete ? known(recent) : UNKNOWN;
+  const bucket = classify({ trunk: fetched, head, age, ancestry, dirty, orphans, remote, pr, recent: recentFact, locked: known(locked) });
   return [
     size(path),
     age.known ? `${age.value}d` : "?",
@@ -457,7 +520,7 @@ function auditWorktree({ path, locked }, { repo, trunk, fetched, advertised, prs
     dirty.known ? dirtyLabel(dirty.value, orphans) : "unknown",
     remote.known ? remote.value : "unknown",
     pr.known && pr.value ? `#${pr.value.number}/${pr.value.state}` : "-",
-    lastChat.known && lastChat.value !== null ? new Date(lastChat.value * 1000).toISOString().slice(0, 10) : "-",
+    latest !== null ? new Date(latest * 1000).toISOString().slice(0, 10) : openCodeIncomplete ? "?" : "-",
     bucket,
     lockedLabel(locked),
     path,
@@ -469,6 +532,7 @@ function auditWorktree({ path, locked }, { repo, trunk, fetched, advertised, prs
 export function audit({
   repo,
   transcripts,
+  opencodeApi = transcripts === undefined ? runOpenCodeApi : undefined,
   gh = runGh,
   warn = (line) => console.error(line),
   now = Math.floor(Date.now() / 1000),
@@ -494,7 +558,7 @@ export function audit({
     return list;
   }, "gh pr list failed; PR column will be empty");
 
-  const worktrees = parseWorktrees(git(repo, "worktree", "list", "--porcelain", "-z")).slice(1);
+  const [primary, ...worktrees] = parseWorktrees(git(repo, "worktree", "list", "--porcelain", "-z"));
   const live = worktrees.filter((worktree) => !worktree.prunable).map((worktree) => worktree.path);
   // Worktrees share ancestors, so each directory's links are read once.
   const links = new Map();
@@ -503,28 +567,35 @@ export function audit({
     path,
     discover(() => pathSpellings(path, linksIn), `could not resolve the spellings of ${path}; LAST_CHAT column will be empty`),
   ]));
+  const knownSpellings = new Map([...spellings].filter(([, fact]) => fact.known).map(([path, fact]) => [path, fact.value]));
+  const nativeChats = opencodeApi && live.length ? openCodeChats(primary.path, knownSpellings, opencodeApi) : null;
+  const openCodeIncomplete = nativeChats?.complete === false;
+  if (openCodeIncomplete) warn("warn: OpenCode session metadata unavailable or incomplete; LAST_CHAT may be incomplete");
+  const roots = transcripts ?? defaultTranscriptRoots({ fallback: !nativeChats });
   const scanFailed = "transcript scan failed; LAST_CHAT column will be empty";
   const missing = discover(
-    () => transcripts.filter((root) => !statSync(root, { throwIfNoEntry: false })?.isDirectory()),
+    () => roots.filter((root) => !statSync(root, { throwIfNoEntry: false })?.isDirectory()),
     scanFailed,
   );
   // Every root must be readable: a chat the scan could not see might be recent.
-  const found = bind(missing, (roots) => {
-    for (const root of roots) warn(`warn: ${root} not found; LAST_CHAT column will be empty`);
-    if (roots.length) return UNKNOWN;
-    const knownSpellings = new Map([...spellings].filter(([, fact]) => fact.known).map(([path, fact]) => [path, fact.value]));
-    return discover(() => lastChats(transcripts, knownSpellings), scanFailed);
+  const found = bind(missing, (missingRoots) => {
+    for (const root of missingRoots) warn(`warn: ${root} not found; LAST_CHAT column will be empty`);
+    if (missingRoots.length) return UNKNOWN;
+    return discover(() => lastChats(roots, knownSpellings), scanFailed);
   });
-  const chats = new Map(live.map((path) => [
-    path,
-    bind(spellings.get(path), () => bind(found, (latest) => known(latest.get(path) ?? null))),
-  ]));
+  const chats = new Map(live.map((path) => {
+    const latest = Math.max(found.value?.get(path) ?? -Infinity, nativeChats?.latest.get(path) ?? -Infinity);
+    return [path, {
+      latest: latest === -Infinity ? null : latest,
+      complete: spellings.get(path).known && found.known && !openCodeIncomplete,
+    }];
+  }));
 
   const branchLogs = discover(
     () => new Set(git(repo, "rev-list", "--walk-reflogs", "--branches").split("\n").filter(Boolean)),
     "could not read branch reflogs; no worktree can reach safe",
   );
-  const context = { repo, trunk, fetched, advertised, prs, chats, branchLogs, now };
+  const context = { repo, trunk, fetched, advertised, prs, chats, openCodeIncomplete, branchLogs, now };
   const rows = worktrees.map((worktree) =>
     worktree.prunable
       ? ["-", "?", "-", "-", "-", "-", "-", "prunable", "-", worktree.path]
@@ -541,7 +612,7 @@ function main(argv) {
     console.error("not in a git repo; pass a repo path");
     return 1;
   }
-  const transcripts = transcriptsArgs.length ? transcriptsArgs : defaultTranscriptRoots();
+  const transcripts = transcriptsArgs.length ? transcriptsArgs : undefined;
   process.stdout.write(audit({ repo: repo.value, transcripts }));
   return 0;
 }

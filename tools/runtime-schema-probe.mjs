@@ -5,7 +5,7 @@
 // and enum values, both across the probe and per variant when they differ. tools/runtime-schemas.mjs
 // checks the mapping files against these snapshots.
 //
-//   node tools/runtime-schema-probe.mjs <grok|codex|agy|freehand> <binary> > tools/runtime-schemas/<id>.json
+//   node tools/runtime-schema-probe.mjs <grok|codex|agy|freehand|opencode> <binary> > tools/runtime-schemas/<id>.json
 //
 // The stub answers each request with "DONE", so no model call is made and no
 // account is needed. It imports only node: built-ins, so it runs as-is inside
@@ -90,6 +90,31 @@ const PROBES = {
           "--api-base", `http://127.0.0.1:${port}/v1`, "--api-key-env", "PSTACK_PROBE_KEY",
         ],
         env: { FREEHAND_HOME: join(root, "freehand-home"), PSTACK_PROBE_KEY: "dummy" },
+      };
+    },
+  },
+  opencode: {
+    runtime: "OpenCode 2",
+    variants: { default: {} },
+    setup({ bin, root, port }) {
+      const configDir = join(root, "xdg", "config", "opencode");
+      mkdirSync(configDir, { recursive: true });
+      writeFileSync(
+        join(configDir, "opencode.json"),
+        `${JSON.stringify({
+          provider: {
+            probe: {
+              npm: "@ai-sdk/openai-compatible",
+              name: "Probe",
+              options: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: "dummy" },
+              models: { probe: { name: "Probe" } },
+            },
+          },
+        })}\n`,
+      );
+      return {
+        argv: [bin, "run", "--standalone", "--auto", "--model", "probe/probe", "--archived", PROMPT],
+        env: {},
       };
     },
   },

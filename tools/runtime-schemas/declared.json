@@ -7,7 +7,7 @@
     "omp": "tools/runtime-schema-probe.mjs has no OMP probe",
     "kimi": "tools/runtime-schema-probe.mjs has no Kimi Code CLI probe",
     "dsh": "tools/runtime-schema-probe.mjs has no DeepSeek Harness probe",
-    "opencode": "tools/runtime-schema-probe.mjs has no OpenCode 2 probe",
+    "opencode": "tools/runtime-schema-probe.mjs probes OpenCode 2, but opencode-tools.md has no Tool actions table yet",
     "vibe": "tools/runtime-schema-probe.mjs has no Vibe probe"
   },
   "variantClaims": [

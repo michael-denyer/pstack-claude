@@ -8,9 +8,14 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded pull-request runs, but let every push to main finish so a
+# release commit keeps a passing CI run for downstream checks (such as the
+# Homebrew tap updater). A per-SHA group on push also prevents GitHub Actions
+# from evicting a queued main run when a third commit lands before the first
+# finishes.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   generated:

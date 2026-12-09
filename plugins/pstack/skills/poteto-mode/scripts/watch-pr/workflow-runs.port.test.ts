@@ -19,14 +19,24 @@ const run = (
 const order = (runs: readonly RunOrderKey[]): number[] =>
   runs.toSorted(compareRuns).map((entry) => entry.id);
 
+const permutations = <T>(items: readonly T[]): T[][] =>
+  items.length <= 1
+    ? [[...items]]
+    : items.flatMap((item, index) =>
+        permutations([...items.slice(0, index), ...items.slice(index + 1)]).map(
+          (rest) => [item, ...rest]
+        )
+      );
+
 it("orders first attempts by creation time, then by id within the same second", () => {
+  // The earliest run has the highest id, so an id-only order would differ.
   expect(
     order([
-      run({ id: 9, createdAt: at(5) }),
+      run({ id: 7, createdAt: at(5) }),
+      run({ id: 9, createdAt: at(0) }),
       run({ id: 8, createdAt: at(0) }),
-      run({ id: 7, createdAt: at(0) }),
     ])
-  ).toEqual([7, 8, 9]);
+  ).toEqual([8, 9, 7]);
 });
 
 it("places a re-run where it started, not where its first attempt was created", () => {
@@ -65,10 +75,23 @@ it("uses updated_at for a re-run only while run_started_at is null", () => {
 });
 
 it("never sorts a re-run before its own creation time", () => {
+  const first = run({ id: 2, createdAt: at(5) });
   expect(
     order([
-      run({ id: 2, createdAt: at(5) }),
+      first,
       run({ id: 1, createdAt: at(10), runAttempt: 2, runStartedAt: at(1) }),
+    ])
+  ).toEqual([2, 1]);
+  expect(
+    order([
+      first,
+      run({
+        id: 1,
+        createdAt: at(10),
+        runAttempt: 2,
+        runStartedAt: null,
+        updatedAt: at(1),
+      }),
     ])
   ).toEqual([2, 1]);
 });
@@ -85,6 +108,18 @@ it("puts a live re-run after a same-second cancelled run, even with a lower id",
   expect(order([rerun, cancelled])).toEqual([5, 3]);
 });
 
+it("does not treat a cancelled conclusion as a finished cancel unless the run completed", () => {
+  const cancelled = run({ id: 5, conclusion: "cancelled" });
+  const stillRunning = run({
+    id: 3,
+    status: "in_progress",
+    conclusion: "cancelled",
+    runAttempt: 2,
+    runStartedAt: at(0),
+  });
+  expect(order([stillRunning, cancelled])).toEqual([5, 3]);
+});
+
 it("keeps a cancelled re-run beside first attempts, by id", () => {
   const cancelledRerun = run({
     id: 3,
@@ -95,17 +130,24 @@ it("keeps a cancelled re-run beside first attempts, by id", () => {
   expect(order([run({ id: 5 }), cancelledRerun])).toEqual([3, 5]);
 });
 
-it("is antisymmetric across the cases above", () => {
-  const sample = [
-    run({ id: 1 }),
-    run({ id: 2, createdAt: at(5) }),
-    run({ id: 3, conclusion: "cancelled", runAttempt: 2, runStartedAt: at(0) }),
-    run({ id: 4, status: "queued", conclusion: null, runAttempt: 2 }),
-    run({ id: 5, runAttempt: 3, runStartedAt: at(7), updatedAt: at(40) }),
+it("sorts same-second runs one way whatever order they arrive in", () => {
+  const sameSecond = [
+    run({ id: 5, conclusion: "cancelled" }),
+    run({ id: 6 }),
+    run({
+      id: 3,
+      status: "in_progress",
+      conclusion: null,
+      runAttempt: 2,
+      runStartedAt: at(0),
+    }),
+    run({
+      id: 4,
+      conclusion: "cancelled",
+      runAttempt: 2,
+      runStartedAt: at(0),
+    }),
   ];
-  for (const left of sample)
-    for (const right of sample)
-      expect(Math.sign(compareRuns(left, right))).toBe(
-        -Math.sign(compareRuns(right, left)) || 0
-      );
+  for (const arrival of permutations(sameSecond))
+    expect(order(arrival)).toEqual([4, 5, 6, 3]);
 });

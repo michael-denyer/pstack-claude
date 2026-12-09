@@ -8,7 +8,7 @@
 // A fixture holds each answer once, cut down to the fields watch-pr parses,
 // with review comment text and reviewer names removed. Beside the answers it
 // holds `evidence`: the head's facts read straight from GitHub, which no
-// watch-pr code touches.
+// watch-pr code touches, except that compareRuns orders the run histories.
 // The `expected` verdict in heads.json is set by hand from that evidence.
 //
 // A fixture is written only when all of these hold, and the script exits 1
@@ -168,7 +168,8 @@ const runOrderKey = (run: Json): RunOrderKey => ({
   updatedAt: validDate(run.updated_at),
 });
 
-// The head's facts as GitHub states them: nothing here goes through watch-pr.
+// The head's facts as GitHub states them: nothing here goes through watch-pr
+// but compareRuns, which orders the run histories.
 function evidenceOf(
   head: Head,
   gh: string,

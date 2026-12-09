@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { install } from "../../plugins/pstack/pi/index.ts";
+import { withOrcaTimeouts } from "../../plugins/pstack/pi/orca-child.ts";
 import { chmodDeniesReads } from "../session-hook-sheets.mjs";
 import { agentBody, agentEntry, fakeCtx, fakePi, flag, gitRepo, listAgents, pluginRoot, readEntries, recordWith, restore, resultText, useWorld, waitFor, withEnv } from "./harness.mjs";
 
@@ -453,30 +454,34 @@ describe("pi agent host: orca", () => {
     expect(modes(w)).toEqual(["rpc"]);
   });
 
-  test("without a workspace id, a worktree show that Orca does not answer within 10 s leaves the agent an RPC child, and Pi's event loop runs while it waits", async () => {
+  test("without a workspace id, a worktree show that Orca does not answer in time leaves the agent an RPC child, and Pi's event loop runs while it waits", async () => {
     const { w, pi, ctx } = setup({ sheet });
-    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ delay: { "worktree show": 60_000 } }));
+    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ delay: { "worktree show": 10_000 } }));
     const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
     let ticks = 0;
-    const ticker = setInterval(() => ticks++, 100);
+    const ticker = setInterval(() => ticks++, 20);
     const started = Date.now();
-    const result = await withEnv(env, () => pi.call("agent", { description: "silent", prompt: "x" }, ctx)).finally(() => clearInterval(ticker));
-    expect(Date.now() - started).toBeLessThan(20_000);
-    expect(ticks).toBeGreaterThan(50);
+    const result = await withOrcaTimeouts({ callMs: 1_000 }, () =>
+      withEnv(env, () => pi.call("agent", { description: "silent", prompt: "x" }, ctx)),
+    ).finally(() => clearInterval(ticker));
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(ticks).toBeGreaterThan(15);
     expect(result.details.status).toBe("completed");
     expect(pi.entries.at(-1).data.agent.host).toBe("rpc");
     expect(modes(w)).toEqual(["rpc"]);
-  }, 30_000);
+  }, 10_000);
 
   test("a foreground agent call aborted while worktree show waits ends stopped", async () => {
     const { w, pi, ctx } = setup({ sheet });
-    script(w, { delay: { "worktree show": 60_000 } });
+    script(w, { delay: { "worktree show": 10_000 } });
     const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 200);
-    const result = await withEnv(env, () => pi.call("agent", { description: "aborted", prompt: "x" }, ctx, controller.signal));
+    const result = await withOrcaTimeouts({ callMs: 1_000 }, () =>
+      withEnv(env, () => pi.call("agent", { description: "aborted", prompt: "x" }, ctx, controller.signal)),
+    );
     expect(result.details.status).toBe("stopped");
-  }, 30_000);
+  }, 10_000);
 
   test("outside an Orca terminal, the orca line leaves the child on rpc", async () => {
     const { w, pi, ctx } = setup({ sheet });

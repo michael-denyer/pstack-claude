@@ -72,7 +72,7 @@ jobs:
             else
               echo "exists=false" >> "$GITHUB_OUTPUT"
             fi
-          elif grep -q E404 "$err_file"; then
+          elif grep E404 "$err_file"; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
           else
             cat "$err_file" >&2
@@ -93,10 +93,16 @@ jobs:
         working-directory: installer
         run: |
           set -eo pipefail
-          mkdir -p "$RUNNER_TEMP/dist"
-          filename="$(npm pack --silent --pack-destination "$RUNNER_TEMP/dist")"
-          tarball="$RUNNER_TEMP/dist/$filename"
-          test -f "$tarball"
+          mkdir "$RUNNER_TEMP/dist"
+          npm pack --pack-destination "$RUNNER_TEMP/dist"
+          shopt -s nullglob
+          tarballs=("$RUNNER_TEMP"/dist/*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "expected one tarball in $RUNNER_TEMP/dist, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          tarball="${tarballs[0]}"
+          filename="$(basename "$tarball")"
           sum="$(sha256sum "$tarball" | awk '{print $1}')"
           {
             echo "filename=$filename"

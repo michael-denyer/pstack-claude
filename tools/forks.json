@@ -348,6 +348,12 @@
       "since": "0.9.128",
       "upstream": "not-proposed"
     },
+    "plugins/pstack/skills/statechart/scripts/test/lean-cli.test.ts": {
+      "kind": "policy",
+      "why": "Writes fake extractor PID markers atomically, awaits child close instead of exit so stderr drains before matching, polls process.kill(pid, 0) until ESRCH like cli.test.ts so the signal-cleanup and abort tests do not flake while the kernel tears down and reaps the killed extractor, and bounds test waits and fallback extractor cleanup on failure.",
+      "since": "0.9.185",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/tdd/SKILL.md": {
       "kind": "policy",
       "why": "Requires quoting the failure content, not the assertion line, as evidence that the new test fails for the intended reason.",

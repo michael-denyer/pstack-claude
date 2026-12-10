@@ -83,6 +83,28 @@ const rules = [
       "When you hand such a prompt to the user, say which of the Codex clients in [Wake-up verdicts](#wake-up-verdicts) can wake it after the turn ends, or that none can.",
   },
   {
+    source: "#658 an interactive Codex CLI session keeps unattended work going with an active goal",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase:
+      "In an interactive Codex CLI session, that wake-up is an active goal. Create one with `create_goal` for the exit condition, and mark it `complete` with `update_goal` once the condition holds.",
+  },
+  {
+    source: "#658 a Codex goal turn waits with commands that need no approval",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase: "The next turn starts as soon as one ends, so wait on CI or a reviewer inside a turn, with commands that run without an approval.",
+  },
+  {
+    source: "#658 a Codex session with no active goal stays unable to wake itself",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase: "If `create_goal` fails or no goal is active, count the session as unable to wake itself.",
+  },
+  {
+    source: "#658 a Codex goal arms no tick that must schedule its own wake-up",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase:
+      "A goal schedules no wake-up time, so it does not arm a tick that must schedule its own wake-up, such as the audit tick in [Autopilot full](../playbooks/autopilot-full.md). For such a tick, count the session as unable to wake itself after the turn ends.",
+  },
+  {
     source: "#71 callable driver policy",
     file: "poteto-mode/SKILL.md",
     phrase: "fall back to `run` when the repo has none",
@@ -543,5 +565,18 @@ describe("port-local skill rules", () => {
     expect(firstSection).toBeGreaterThan(handOff);
     const loopRow = text.split("\n").find((line) => line.startsWith("| `loop`"));
     expect(loopRow).toContain("gets the wake-up check at the [top of this file](#codex-tool-mapping-for-pstack).");
+  });
+
+  test("#658 the Codex goal sentences sit in the loop row, after the step that points at Wake-up verdicts", () => {
+    const text = readFileSync(join(skillsDir, "poteto-mode/references/codex-tools.md"), "utf8");
+    const loopRow = text.split("\n").find((line) => line.startsWith("| `loop`"));
+    const verdicts = loopRow.indexOf("schedule the wake-up in this chat.");
+    const goal = loopRow.indexOf("that wake-up is an active goal.");
+    const tick = loopRow.indexOf("For such a tick, count the session as unable to wake itself after the turn ends.");
+    expect(verdicts).toBeGreaterThan(-1);
+    expect(goal).toBeGreaterThan(verdicts);
+    expect(tick).toBeGreaterThan(goal);
+    expect(loopRow).toContain("so wait on CI or a reviewer inside a turn, with commands that run without an approval.");
+    expect(loopRow).toContain("If `create_goal` fails or no goal is active, count the session as unable to wake itself.");
   });
 });

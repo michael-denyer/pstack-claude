@@ -74,7 +74,7 @@ export default {
     {
       when: "an active goal (`create_goal`) in an interactive Codex CLI session",
       answer: "able",
-      condition: "starts the next turn in this chat by itself as soon as a turn ends, with no input and no delay, until the goal is marked complete or paused. It takes no wake-up time, so a step that waits on CI or a reviewer waits inside a turn. The turns run in the background app server the CLI starts, so they go on after the terminal closes, unless the CLI ran with `--no-daemon`. Esc pauses the goal, and a paused goal stays paused. It is a wake-up only when none of the step's commands would wait for an approval.",
+      condition: "starts the next turn in this chat by itself as soon as a turn ends, with no input and no delay, until the goal is marked complete or paused. It takes no wake-up time, so a step that waits on CI or a reviewer waits inside a turn. The turns run in the background app server the CLI starts, so they go on after the terminal closes, unless the CLI ran with `--no-daemon`. Esc pauses the goal, and a paused goal stays paused. A command that waits for an approval holds the goal until someone answers, also after the terminal closes, and `approval_policy = \"never\"` rejects such a command instead. Under the `workspace-write` sandbox, `git commit` in a linked worktree needs that approval (see [Vendored scripts](#vendored-scripts)), so a step that commits there does not run unattended.",
       evidence: "Codex CLI 0.175.0 run against a local stub provider, not signed in, with an unlisted model slug, 2026-12-10",
     },
     {

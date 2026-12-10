@@ -89,6 +89,12 @@ const rules = [
       "In an interactive Codex CLI session, that wake-up is an active goal: create one with `create_goal` for the exit condition, wait on CI or a reviewer inside a turn, since the next turn starts as soon as one ends, and mark the goal `complete` with `update_goal` once the condition holds.",
   },
   {
+    source: "#658 a Codex goal arms no tick that must schedule its own wake-up",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase:
+      "A goal schedules no wake-up time, so it does not arm a tick that must schedule its own wake-up, such as the audit tick in [Autopilot full](../playbooks/autopilot-full.md).",
+  },
+  {
     source: "#71 callable driver policy",
     file: "poteto-mode/SKILL.md",
     phrase: "fall back to `run` when the repo has none",

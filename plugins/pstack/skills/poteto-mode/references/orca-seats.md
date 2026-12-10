@@ -17,7 +17,7 @@ Seats join one step, Phase B of the [arena](../../arena/SKILL.md) skill, which [
 ## Starting seats
 
 1. Before the first seat, load Orca's own `orchestration` skill and follow it to resolve the Orca CLI and print its version-matched guide with `skills get orchestration`. Take every Orca command from that guide. This file names no flags, because Orca's CLI changes often.
-2. Start the Claude members as the skill says. In the same step, start one Orca worker per seat, all in one Run, with the seat's agent, model, and effort.
+2. Start the Claude members as the skill says. In the same step, start one Orca worker per seat, all in one Orca Run, with the seat's agent, model, and effort.
 3. Give each seat its own new child workspace, made from the current commit. A new workspace leaves out uncommitted changes, so for interrogate, write the scope's uncommitted changes to a patch file outside the repository and tell the seat to apply it first.
 4. Give each seat the brief that the Claude members get, with absolute paths, and name its output location inside its own workspace.
 5. End the turn. Claude Code wakes you as each subagent finishes, and Orca wakes you as each worker reports. Phase B is complete when every subagent has finished and every seat's worker has settled.

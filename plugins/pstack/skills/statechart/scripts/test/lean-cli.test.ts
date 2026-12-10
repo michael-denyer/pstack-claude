@@ -306,26 +306,42 @@ test("extractFacts AbortSignal kills spawned child process", { timeout: 30_000 }
   const prevReplay = process.env.STATECHART_LEAN_REPLAY;
   const ac = new AbortController();
   let pid: number | undefined;
+  let grandchildPid: number | undefined;
   try {
     const leanPath = path.join(tmp, "Slow.lean");
     fs.writeFileSync(leanPath, "theorem t : True := trivial\n");
     const marker = path.join(tmp, "pid");
     const markerTmp = `${marker}.tmp`;
+    const grandchildMarker = path.join(tmp, "grandchild.pid");
+    const grandchildMarkerTmp = `${grandchildMarker}.tmp`;
+    const fakeGrandchild = path.join(tmp, "slow-grandchild.mjs");
+    fs.writeFileSync(
+      fakeGrandchild,
+      `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(grandchildMarkerTmp)}, String(process.pid));\nfs.renameSync(${JSON.stringify(grandchildMarkerTmp)}, ${JSON.stringify(grandchildMarker)});\nsetTimeout(() => process.exit(1), 60_000);\n`,
+    );
     const fakeExtractor = path.join(tmp, "slow.mjs");
     fs.writeFileSync(
       fakeExtractor,
-      `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(markerTmp)}, String(process.pid));\nfs.renameSync(${JSON.stringify(markerTmp)}, ${JSON.stringify(marker)});\nsetTimeout(() => process.exit(1), 60_000);\n`,
+      `import { spawn } from "node:child_process";\nimport fs from "node:fs";\nspawn(process.execPath, [${JSON.stringify(fakeGrandchild)}], { stdio: ["ignore", "inherit", "inherit"] });\nfs.writeFileSync(${JSON.stringify(markerTmp)}, String(process.pid));\nfs.renameSync(${JSON.stringify(markerTmp)}, ${JSON.stringify(marker)});\nsetTimeout(() => process.exit(1), 60_000);\n`,
     );
     process.env.STATECHART_LEAN_EXTRACT_CMD = fakeExtractor;
     delete process.env.STATECHART_LEAN_REPLAY;
 
     const pending = extractFacts({ file: leanPath, theorem: "t", signal: ac.signal });
     pending.catch(() => {});
-    for (let i = 0; i < 100 && !fs.existsSync(marker); i++) await sleep(50);
+    for (let i = 0; i < 100 && (!fs.existsSync(marker) || !fs.existsSync(grandchildMarker)); i++)
+      await sleep(50);
     assert.ok(fs.existsSync(marker), "child did not start");
+    assert.ok(fs.existsSync(grandchildMarker), "grandchild did not start");
     const parsedPid = Number(read(marker).trim());
     assert.ok(Number.isInteger(parsedPid) && parsedPid > 0, `invalid extractor pid: ${parsedPid}`);
     pid = parsedPid;
+    const parsedGrandchildPid = Number(read(grandchildMarker).trim());
+    assert.ok(
+      Number.isInteger(parsedGrandchildPid) && parsedGrandchildPid > 0,
+      `invalid grandchild pid: ${parsedGrandchildPid}`,
+    );
+    grandchildPid = parsedGrandchildPid;
     ac.abort();
     const outcome = await withDeadline(
       pending.then(
@@ -339,11 +355,18 @@ test("extractFacts AbortSignal kills spawned child process", { timeout: 30_000 }
 
     await assertGone(pid);
     pid = undefined;
+    await assertGone(grandchildPid);
+    grandchildPid = undefined;
   } finally {
     if (!ac.signal.aborted) ac.abort();
     if (pid !== undefined) {
       try {
         process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    if (grandchildPid !== undefined) {
+      try {
+        process.kill(grandchildPid, "SIGKILL");
       } catch {}
     }
     if (prevCmd === undefined) delete process.env.STATECHART_LEAN_EXTRACT_CMD;

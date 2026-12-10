@@ -1,0 +1,1 @@
+`statechart`'s Lean extractor now spawns abortable child processes in their own process group on POSIX and terminates the process group via `killGroup` on `AbortSignal`, so descendants that inherit stdio pipes cannot survive an abort and keep the run hanging.

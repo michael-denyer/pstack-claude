@@ -44,6 +44,12 @@
         "sonnet": "openai/gpt-6.1-sol",
         "haiku": "openai/gpt-6-luna"
       },
+      "openai-codex": {
+        "opus": "openai-codex/gpt-6.1-sol",
+        "fable": "openai-codex/gpt-6-astra",
+        "sonnet": "openai-codex/gpt-6.1-sol",
+        "haiku": "openai-codex/gpt-6-luna"
+      },
       "minimax": {
         "opus": "minimax/MiniMax-M3",
         "fable": "minimax/MiniMax-M3",
@@ -55,12 +61,6 @@
         "fable": "minimax-cn/MiniMax-M3",
         "sonnet": "minimax-cn/MiniMax-M3.1-Flash",
         "haiku": "minimax-cn/MiniMax-M3.1-Flash"
-      },
-      "openai-codex": {
-        "opus": "openai-codex/gpt-6.1-sol",
-        "fable": "openai-codex/gpt-6-astra",
-        "sonnet": "openai-codex/gpt-6.1-sol",
-        "haiku": "openai-codex/gpt-6-luna"
       }
     }
   },

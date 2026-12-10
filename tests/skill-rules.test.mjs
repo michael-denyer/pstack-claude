@@ -83,6 +83,12 @@ const rules = [
       "When you hand such a prompt to the user, say which of the Codex clients in [Wake-up verdicts](#wake-up-verdicts) can wake it after the turn ends, or that none can.",
   },
   {
+    source: "#658 an interactive Codex CLI session keeps unattended work going with an active goal",
+    file: "poteto-mode/references/codex-tools.md",
+    phrase:
+      "In an interactive Codex CLI session, that wake-up is an active goal: create one with `create_goal` for the exit condition, wait on CI or a reviewer inside a turn, since the next turn starts as soon as one ends, and mark the goal `complete` with `update_goal` once the condition holds.",
+  },
+  {
     source: "#71 callable driver policy",
     file: "poteto-mode/SKILL.md",
     phrase: "fall back to `run` when the repo has none",

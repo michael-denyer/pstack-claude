@@ -576,5 +576,7 @@ describe("port-local skill rules", () => {
     expect(verdicts).toBeGreaterThan(-1);
     expect(goal).toBeGreaterThan(verdicts);
     expect(tick).toBeGreaterThan(goal);
+    expect(loopRow).toContain("so wait on CI or a reviewer inside a turn, with commands that run without an approval.");
+    expect(loopRow).toContain("If `create_goal` fails or no goal is active, count the session as unable to wake itself.");
   });
 });

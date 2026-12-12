@@ -61,6 +61,7 @@ export function placeAfter(windows: Static<typeof windowsResult>["windows"], par
 }
 
 export interface RexOptions {
+  runId?: string;
   session: RexSession;
   title: string;
   cwd: string;
@@ -94,6 +95,7 @@ export class RexChild {
     const from = sizeOf(opts.transcript());
     this.exited = driveTabRun({
       host: "Rex",
+      runId: opts.runId,
       created: this.open([command, ...args], opts),
       from,
       files: this.files,
@@ -165,7 +167,7 @@ export class RexChild {
   }
 
   private async open(argv: string[], opts: RexOptions): Promise<number> {
-    writeLaunchScript(this.files, opts.cwd, argv);
+    writeLaunchScript(this.files, opts.cwd, argv, opts.runId);
     const parent = opts.session.block;
     const created = await this.rex(createResult, ["window", "new", "-s", parent, "--focus=false", "--shell=none", "--cwd", opts.cwd, "--json", "--", "sh", this.files.script]);
     // Kept as soon as each is known, so a failure from here on still closes the tab and a stop still reaches pi.

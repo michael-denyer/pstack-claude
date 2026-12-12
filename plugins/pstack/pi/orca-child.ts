@@ -73,6 +73,7 @@ export async function opensTabs(session: OrcaSession): Promise<boolean> {
 }
 
 export interface OrcaOptions {
+  runId?: string;
   session: OrcaSession;
   title: string;
   cwd: string;
@@ -106,6 +107,7 @@ export class OrcaChild {
     const from = sizeOf(opts.transcript());
     this.exited = driveTabRun({
       host: "Orca",
+      runId: opts.runId,
       created: this.open([command, ...args], opts),
       from,
       files: this.files,
@@ -156,7 +158,7 @@ export class OrcaChild {
 
   private async open(argv: string[], opts: OrcaOptions): Promise<number> {
     const { worktree, cwd } = opts.create ? await this.createWorkspace(opts.create, opts) : { worktree: opts.session.worktree, cwd: opts.cwd };
-    writeLaunchScript(this.files, cwd, argv);
+    writeLaunchScript(this.files, cwd, argv, opts.runId);
     const created = await this.orca(createResult, [
       "terminal",
       "create",

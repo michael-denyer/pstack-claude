@@ -30,6 +30,12 @@ write("user", prompt);
 if (script.hang) {
   write("assistant", "working", { stopReason: "toolUse" });
   log({ tool: spawn("sleep", ["30"], { stdio: "ignore" }).pid });
+} else if (script.holdBeforeSettle) {
+  write("assistant", "first reply", { stopReason: "stop" });
+  // An extension can hold agent_before_settle past two transcript polls.
+  await sleep(2 * script.pollMs + 300);
+  write("user", "queued continuation");
+  write("assistant", "reply after the hold", { stopReason: "stop" });
 } else if (script.awaitSteer) {
   while (typed().length <= unsubmitted) await sleep(20);
   write("assistant", "before the steer", { stopReason: "stop" });
@@ -54,5 +60,8 @@ if (script.hang) {
   write("assistant", "reply after retry", { stopReason: "stop" });
 } else {
   write("assistant", `reply to ${prompt}`, { stopReason: script.stopReason ?? "stop" });
+}
+if (!script.hang && argv.includes("--pstack-tab-run")) {
+  append({ type: "custom", customType: "pstack-tab-settled", data: { runId: flag("--pstack-tab-run"), aborted: script.stopReason === "aborted" } });
 }
 setInterval(() => {}, 1000);

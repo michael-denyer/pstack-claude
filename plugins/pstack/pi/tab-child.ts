@@ -8,6 +8,8 @@ import { alive, type ChildExit } from "./child.ts";
 import { envScript, jsonLines, replyOf } from "./hc-child.ts";
 
 export const SETTLE_POLL_MS = 500;
+export const TAB_RUN_FLAG = "pstack-tab-run";
+export const TAB_SETTLED_ENTRY = "pstack-tab-settled";
 const CLOSE_POLL_MS = 200;
 export const E2BIG_STEER_ERROR = "the message is longer than one command-line argument can be; put it in a file and name the file";
 
@@ -27,11 +29,23 @@ const noticeEntry = Type.Object({
   customType: Type.Literal(NOTICE_TYPE),
   details: Type.Object({ triggerTurn: Type.Boolean() }),
 });
+const settledEntry = Type.Object({
+  type: Type.Literal("custom"),
+  customType: Type.Literal(TAB_SETTLED_ENTRY),
+  data: Type.Object({ runId: Type.String(), aborted: Type.Boolean() }),
+});
 
 export const userMessage = (entry: unknown): boolean => Value.Check(messageEntry, entry) && entry.message.role === "user";
 
-export function settledRun(entries: unknown[], steers: number, host = "Orca"): Pick<ChildExit, "interruption"> | undefined {
+export function settledRun(entries: unknown[], steers: number, host = "Orca", runId?: string): Pick<ChildExit, "interruption"> | undefined {
   const last = entries.filter((entry) => Value.Check(messageEntry, entry) || (Value.Check(noticeEntry, entry) && entry.details.triggerTurn)).at(-1);
+  // A final-looking reply can sit unchanged throughout agent_before_settle.
+  // Only a settle after the latest turn can finish this launch.
+  if (runId !== undefined) {
+    const signal = entries.slice(entries.lastIndexOf(last) + 1).find((e) => Value.Check(settledEntry, e) && e.data.runId === runId);
+    if (!Value.Check(settledEntry, signal)) return undefined;
+    if (signal.data.aborted) return { interruption: `stopped in ${host}` };
+  }
   if (!Value.Check(messageEntry, last) || last.message.role !== "assistant" || last.message.stopReason === "toolUse") return undefined;
   // Pi drops a failed reply it is about to retry with a context edit.
   if (entries.some((entry) => Value.Check(droppedEntry, entry) && entry.targetId === last.id)) return undefined;
@@ -81,8 +95,9 @@ export function prepareLaunchFiles(base: string, env: Record<string, string | un
   return files;
 }
 
-export function writeLaunchScript(files: LaunchFiles, cwd: string, argv: string[]): void {
+export function writeLaunchScript(files: LaunchFiles, cwd: string, argv: string[], runId?: string): void {
   const { env, prompt, script, err } = files;
+  if (runId !== undefined) argv = [...argv, `--${TAB_RUN_FLAG}`, runId];
   const launch = `. ${shellQuote(env)} && rm -- ${shellQuote(env)} && p=$(cat ${shellQuote(prompt)}; printf x) && p=\${p%x} && rm -- ${shellQuote(prompt)} && cd ${shellQuote(cwd)} && exec ${argv.map(shellQuote).join(" ")} -- "$p" 2>>${shellQuote(err)}\n`;
   writeFileSync(script, launch, { mode: 0o600 });
 }
@@ -113,6 +128,7 @@ export async function waitProcessExit(getPid: () => number | undefined): Promise
 
 export async function driveTabRun(opts: {
   host: string;
+  runId?: string;
   created: Promise<number>;
   from: number;
   files: LaunchFiles;
@@ -139,7 +155,7 @@ export async function driveTabRun(opts: {
       if (!alive(pid)) break;
       const entries = written();
       if (entries.some(userMessage)) opts.onBegin();
-      const ready = settledRun(entries, opts.getSteers(), opts.host);
+      const ready = settledRun(entries, opts.getSteers(), opts.host, opts.runId);
       run = ready && entries.length === seen ? ready : undefined;
       seen = ready ? entries.length : -1;
     }

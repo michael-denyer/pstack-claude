@@ -11,7 +11,6 @@ Visual style: deep midnight-navy ink canvas with a faint local technical grid on
 Composition:
 - Left side (~62% width):
   - Top row: bold white "pstack" followed by "Plan  •  Delegate  •  Verify" with luminous cyan bullets
-  - Subtitle: "Opinionated skill stack for coding agents."
   - Two-line non-exhaustive supported-harnesses list:
     "Claude Code  •  Codex  •  Pi  •  Copilot  •  OpenCode  •  Antigravity"
     "Muse  •  Vibe  •  OMP  •  Kimi  •  Grok  •  MiniMax  •  and more"

@@ -170,6 +170,6 @@ cat "${CLAUDE_PLUGIN_ROOT}/hooks/session-start-context.md"
 # its chat panel. Only there can an Orca worker report back to this session.
 if [ "$runtime" = claude ] && [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_STRUCTURED_SESSION:-}" ] &&
   printf '%s\n' "$normalized" | grep -q '^orca seats:[[:space:]]*[^[:space:]]'; then
-  printf '\nThis session runs in Orca, and the pstack sheet has an `orca seats:` line. Before `arena` or `interrogate` fans out, read `%s`.\n' \
-    "${CLAUDE_PLUGIN_ROOT}/skills/poteto-mode/references/orca-seats.md"
+  printf '\nThis session runs in Orca. Use the `orca seats:` line from `%s`, even if CLAUDE.md imports another sheet. Before `arena` or `interrogate` fans out, read `%s`.\n' \
+    "$sheet" "${CLAUDE_PLUGIN_ROOT}/skills/poteto-mode/references/orca-seats.md"
 fi

@@ -165,3 +165,11 @@ if [ "$runtime" = minimax ]; then
 fi
 
 cat "${CLAUDE_PLUGIN_ROOT}/hooks/session-start-context.md"
+
+# Orca sets ORCA_TERMINAL_HANDLE in its terminals and ORCA_STRUCTURED_SESSION in
+# its chat panel. Only there can an Orca worker report back to this session.
+if [ "$runtime" = claude ] && [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_STRUCTURED_SESSION:-}" ] &&
+  printf '%s\n' "$normalized" | grep -q '^orca seats:[[:space:]]*[^[:space:]]'; then
+  printf '\nThis session runs in Orca, and the pstack sheet has an `orca seats:` line. Before `arena` or `interrogate` fans out, read `%s`.\n' \
+    "${CLAUDE_PLUGIN_ROOT}/skills/poteto-mode/references/orca-seats.md"
+fi

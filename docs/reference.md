@@ -95,6 +95,10 @@ To disable routing on runtimes that support the session hook setting, run `setup
 
 Skills-only installs and other runtimes do not include these integrations. Request `poteto-mode` explicitly, or add a standing instruction to the runtime's instruction file.
 
+### Orca seats on Claude Code
+
+If you run Claude Code in [Orca](https://github.com/stablyai/orca), an `orca seats:` line in the Claude Code sheet adds panel members from other harnesses, such as `orca seats: codex, antigravity gemini-4-neon xhigh`. Each seat is an Orca agent ID, then optionally a model ID and an effort. When the session runs in an Orca terminal or Orca's chat panel, where `ORCA_TERMINAL_HANDLE` or `ORCA_STRUCTURED_SESSION` is set, the SessionStart hook adds a pointer to the [Orca seats reference](../plugins/pstack/skills/poteto-mode/references/orca-seats.md) after the routing instruction. That reference has `arena` and `interrogate` start one Orca worker per seat, each in its own Orca workspace, beside the Claude subagents from the `arena runners` or `interrogate reviewers` line, through Orca's own `orchestration` skill. Every other agent stays a Claude subagent. Outside Orca, on other runtimes, and with the session hook off, the line has no effect. Orca's docs mark its orchestration as experimental, turned on under Settings → Experimental. A project's committed `.claude/pstack-models.md` replaces the user's sheet, so its `orca seats:` line starts seats on the sign-ins of everyone who runs a panel in that repository in Orca. `setup-pstack` rewrites the whole sheet, so add the line again after you rerun it. Pi has its own `pi agent host: orca` line, described under [Agent hosts](#agent-hosts).
+
 ### Shared skills installation
 
 Use this path for Prime Agent, Gemini CLI, DeepSeek Harness, or a skills-only Codex installation. Run `npx open-pstack --only skills`, which links each skill into `~/.agents/skills/` from the copy [open-pstack](#install-with-open-pstack) stages. Or run the script under [Other harnesses](../README.md#other-harnesses) in the README, which clones the repository and links its skills from the clone.

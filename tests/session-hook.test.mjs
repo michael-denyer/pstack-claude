@@ -2,7 +2,7 @@
 // injected unless that runtime's model sheet turns it off.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -856,5 +856,37 @@ describe("a plugin root with a backslash", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+// A Claude Code session in Orca with an `orca seats:` line gets a pointer to
+// the Orca seats reference after the mandate. Orca sets ORCA_TERMINAL_HANDLE in
+// its terminals and ORCA_STRUCTURED_SESSION for an agent in its chat panel.
+describe("Orca seats pointer", () => {
+  const seatsDoc = join(pluginRoot, "skills/poteto-mode/references/orca-seats.md");
+  const pointed = (out) => out.match(/`([^`]*orca-seats\.md)`/)?.[1];
+
+  test.each([
+    ["an Orca terminal", { ORCA_TERMINAL_HANDLE: "term-1" }],
+    ["Orca's chat panel", { ORCA_STRUCTURED_SESSION: "1" }],
+  ])("points a Claude Code session in %s at the seats reference", (_, orcaEnv) => {
+    const r = runHook("claude", "orca seats: codex, antigravity gemini-4-neon xhigh\n", undefined, orcaEnv);
+    expect(r.status).toBe(0);
+    expect(r.err).toBe("");
+    expect(r.out.startsWith(mandate)).toBe(true);
+    const path = pointed(r.out.slice(mandate.length));
+    expect(path && join(path)).toBe(seatsDoc);
+    expect(existsSync(path)).toBe(true);
+  });
+
+  test.each([
+    ["outside Orca", "claude", "orca seats: codex\n", {}, mandate],
+    ["without the line", "claude", "default effort: high\n", { ORCA_TERMINAL_HANDLE: "term-1" }, mandate],
+    ["with no seat on the line", "claude", "orca seats:   \n", { ORCA_TERMINAL_HANDLE: "term-1" }, mandate],
+    ["with the line indented", "claude", "  orca seats: codex\n", { ORCA_TERMINAL_HANDLE: "term-1" }, mandate],
+    ["on Codex", "codex", "orca seats: claude\n", { ORCA_TERMINAL_HANDLE: "term-1" }, mandate],
+    ["with the session hook off", "claude", "orca seats: codex\nsession hook: off\n", { ORCA_TERMINAL_HANDLE: "term-1" }, ""],
+  ])("adds no pointer %s", (_, runtime, sheet, orcaEnv, out) => {
+    expect(runHook(runtime, sheet, undefined, orcaEnv)).toEqual({ status: 0, out, err: "" });
   });
 });

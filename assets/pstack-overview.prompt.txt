@@ -1,20 +1,25 @@
-References, in ImageGen input order:
-1. michael-denyer/pstack-claude at 97d2ba2, assets/pstack-overview.png
-2. michael-denyer/agent-formal-verify at e4574d6, assets/formal-verify-header.png
-3. michael-denyer/agent-formal-verify at e4574d6, assets/formal-verify-overview-v4.png
+Generated with Nano Banana 3, matching the colors and visual style of michael-denyer/agent-formal-verify.
 
-Restyle the current pstack README infographic to match the agent-formal-verify artwork. Image 1 is the pstack edit target and is the sole source of the words, information, icons' meanings, and diagram structure. Image 2 is the agent-formal-verify header, the definitive visual style guide. Image 3 is the corresponding agent-formal-verify workflow overview, the example for applying that style to a detailed diagram. The finished image should look like these two companion pieces from the same designer, but document pstack.
+References:
+1. michael-denyer/pstack-claude, assets/pstack-overview.png (sole source of content, layout, and verbatim text)
+2. michael-denyer/agent-formal-verify, assets/formal-verify-overview-v4.png (definitive diagram color & style guide)
+3. michael-denyer/agent-formal-verify, assets/formal-verify-header.png (definitive lighting & perimeter style guide)
 
-Change the visual treatment throughout. Use a near-black ink/navy field, a fine angular electric-blue perimeter, discreet grid marks, cyan signal traces with controlled local bloom, small warm amber highlights, crisp dimensional folded-corner document illustrations, and clean, bold, open white sans-serif headings. The whole composition has the header's carefully spaced technical illustration, the overview's thin chamfered frames, and high contrast at normal GitHub README width. Give diagram symbols the same refined outline treatment as the header's document illustration; use bright edges, subtle shading, and dark glass-like fills instead of thick filled blocks. Keep the recognizable left-to-right flow, visual hierarchy and horizontal footer bands. Size around 2:1 landscape; fit cleanly inside the frame with generous safe margins. Avoid excessive bloom, texture behind lettering, cramped condensed labels, or gradients inside the letters.
+Restyle the pstack overview diagram to match the calmer midnight-navy ink canvas, sleek interrupted chamfered electric-blue outer perimeter, refined steel-blue inner panels, luminous cyan signal accents, restrained warm-amber highlights, and wide open geometric typography of agent-formal-verify, while preserving 100% of pstack-overview.png's layout, diagram structure, icons, and verbatim text.
 
-Use exactly the words, case and punctuation on the pstack target. Preserve every piece of content and keep each with its diagram. This is the text inventory:
-• Large project label “poteto-mode”; host group “Claude Code”, “Codex”, “Pi”.
-• Left source document: “Your request”.
-• First main column “Choose a playbook”: “Plan”, “Bugs”, “Features”, “Refactor”. Plan is highlighted in amber. Beneath: “PRs, performance, investigations...”.
-• Second column “Plan and delegate”: “architect” over a planning tree, then “arena” over a grid of six candidates and “swarm” over a node network.
-• Third column “Review and verify”: “interrogate” over a symbolic code diff, then “Test” over a checklist and “Measure” over a bar chart.
-• Right result document with its cyan check: “Verified work”.
-• Customization strip, two aligned groups: “Project playbooks” with “.agents/playbooks/”; “setup-pstack” with “Model and reasoning effort per role”. The leading dot and trailing slash are essential.
-• “Supporting skills” strip: “how”, “why”, “unslop”.
+Consistency refinements:
+- Clean symmetric two-way bracket under the architect amber root node pointing to arena and swarm (no dangling center stub).
+- Minimalist branching-trace outline glyph inside the amber why badge matching the stroke weight of how and unslop.
+- Harmonized stroke weights, chamfer angles, and dark-navy fills across every panel and icon.
 
-Set the skill names in a legible monospace face compatible with the header's open white lettering. The setup controls and supporting skills sit below the three columns and are not additional process steps. Keep all text verbatim; add no new host, slogan, number, step, or word from either style reference. This must remain the current pstack diagram, restyled in the agent-formal-verify visual language.
+Verbatim text inventory preserved unchanged:
+- poteto-mode; Claude Code, Codex, Pi
+- Your request
+- Choose a playbook: Plan (amber highlight), Bugs, Features, Refactor; PRs, performance, investigations...
+- Plan and delegate: architect, arena, swarm
+- Review and verify: interrogate, Test, Measure
+- Verified work
+- Project playbooks / .agents/playbooks/; setup-pstack / Model and reasoning effort per role
+- Supporting skills: how, why, unslop
+
+Post-processing: stripped to RGB PNG (1344x756, IHDR/IDAT/IEND only, no C2PA/caBX chunks).

@@ -1,0 +1,20 @@
+Generated with Nano Banana 3 as a slim README header companion to assets/pstack-social-banner.png and michael-denyer/agent-formal-verify/assets/formal-verify-header.png.
+
+Use case: slim GitHub repository README header banner (~half the height of the 2:1 social banner).
+Asset type: finished wide landscape header banner (1344 x 378 px), opaque dark midnight-navy background.
+Style references:
+1. assets/pstack-social-banner.png
+2. michael-denyer/agent-formal-verify, assets/formal-verify-header.png
+
+Visual style: deep midnight-navy ink canvas with a faint local technical grid only behind the right-side schematic, sleek interrupted chamfered electric-blue outer perimeter with discreet dot accents and beveled edge segments, luminous cyan active connector wires, bullets, and hollow glowing cyan check circles, and restrained warm-amber focal highlights.
+
+Composition:
+- Left side (~62% width):
+  - Top row: bold white "pstack" followed by "Plan  •  Delegate  •  Verify" with luminous cyan bullets
+  - Subtitle: "Opinionated skill stack for coding agents."
+  - Two-line non-exhaustive supported-harnesses list:
+    "Claude Code  •  Codex  •  Pi  •  Copilot  •  OpenCode  •  Antigravity"
+    "Muse  •  Vibe  •  OMP  •  Kimi  •  Grok  •  MiniMax  •  and more"
+- Right side (~34% width): compact folded-corner `>_` code document feeding three smooth luminous cyan curved wires into three slim stacked chamfered dark-navy panels (playbook selector with amber top bar, branching delegation graph with amber root node, and code diff beside ascending verification bars), each ending in a hollow glowing cyan circled check mark.
+
+Post-processing: cropped from 1344x756 to exact slim strip (1344x378+0+189), color-matched warm amber/gold accents to assets/pstack-overview.png (#EBAB4C / #F2AB43 hue & saturation), and stripped to RGB PNG (IHDR/IDAT/IEND only, no C2PA/caBX chunks).

@@ -1,0 +1,19 @@
+Generated with Nano Banana 3 as a companion to michael-denyer/agent-formal-verify.
+
+Use case: GitHub repository social preview, Open Graph social media banner, and README header banner.
+Asset type: a finished 2:1 landscape banner (1280 x 640 px), opaque dark midnight-navy background.
+Style references:
+1. michael-denyer/agent-formal-verify, assets/formal-verify-social-banner.png
+2. michael-denyer/agent-formal-verify, assets/formal-verify-header.png
+
+Visual style: deep midnight-navy ink canvas with subtle navy pools and a faint local technical grid only behind the right-side schematic, sleek interrupted chamfered electric-blue outer perimeter with discreet dot accents and beveled edge segments, luminous cyan active connector wires and hollow glowing cyan check circles, and restrained warm-amber highlights. Clean, bold, wide white geometric sans-serif title and open regular-weight cool-white body text.
+
+Composition:
+- Left half: generously spaced typography on clean midnight-navy canvas:
+  - Large title: "pstack"
+  - Two-line subtitle: "Opinionated skill stack" / "for coding agents."
+  - Workflow line with luminous cyan bullets: "Plan  •  Delegate  •  Verify"
+  - Subtle host line below: "Claude Code  •  Codex  •  Pi  •  Copilot  •  OpenCode"
+- Right half: folded-corner `>_` code document (cyan, cool blue-gray, and one warm-amber line) feeding three smooth luminous cyan curved wires into three stacked chamfered dark-navy panels (stacked playbook selector rows with amber top row, branching delegation graph with amber root node, and symbolic code diff beside ascending verification bars), each ending in an identical hollow glowing cyan circled check mark.
+
+Post-processing: cropped from 1344x756 to exact 2:1 (1344x672+0+42), Lanczos-resized to 1280x640, and stripped to RGB PNG (IHDR/IDAT/IEND only, no C2PA/caBX chunks).

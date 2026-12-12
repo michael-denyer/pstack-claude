@@ -44,7 +44,7 @@ export function parseLeanToolchain(raw: string): string {
 }
 
 export function assertSupportedLean(version: string): string {
-  if (!(version in SUPPORTED_RELEASES))
+  if (!Object.hasOwn(SUPPORTED_RELEASES, version))
     throw new Error(
       `Unsupported Lean toolchain ${version}. statechart supports only ${SUPPORTED_LEAN}.`,
     );
@@ -63,8 +63,8 @@ export function miseLeanTool(input: {
   version: string;
   platform: PlatformKey;
 }): string | undefined {
+  if (!Object.hasOwn(SUPPORTED_RELEASES, input.version)) return undefined;
   const release = SUPPORTED_RELEASES[input.version];
-  if (!release) return undefined;
   const asset = release.assets[input.platform];
   const bare = input.version.replace(/^v/, "");
   const url = `https://github.com/leanprover/lean4/releases/download/${input.version}/${asset.filename}`;

@@ -312,6 +312,12 @@
       "since": "0.9.179",
       "upstream": "not-proposed"
     },
+    "plugins/pstack/skills/statechart/scripts/lean/ir.ts": {
+      "kind": "policy",
+      "why": "Looks up standard case tags with Object.hasOwn, so a case tag named after an Object.prototype member such as `toString` passes through instead of printing the inherited function.",
+      "since": "0.9.186",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/statechart/scripts/run.ts": {
       "kind": "policy",
       "why": "Gives mise and java a named environment through childEnv, not the whole environment, because the plugin directory's scanner reads a whole environment given to a child beside a download URL as a credential forward (MCP_FORWARDS_CREDENTIAL_ENV). Annotates exitClass as returning 0 | 1 | 2 so strict tsc accepts CheckResult.",

@@ -434,7 +434,9 @@ export const stripCasePrefix = (input: {
 export const humanCaseTag = (tag: string): string =>
   tag
     .split(".")
-    .map((segment) => STANDARD_CASE_TAGS[segment] ?? segment)
+    .map((segment) =>
+      Object.hasOwn(STANDARD_CASE_TAGS, segment) ? STANDARD_CASE_TAGS[segment] : segment,
+    )
     .join(" / ");
 
 export const formatPlace = (at: Place | undefined): string => (at ? `${at.line}:${at.column}` : "");

@@ -320,7 +320,7 @@
     },
     "plugins/pstack/skills/statechart/scripts/lean/toolchain.ts": {
       "kind": "policy",
-      "why": "Looks up supported Lean releases with Object.hasOwn, so a lean-toolchain tag named after an Object.prototype member such as `valueOf` is refused as unsupported instead of crashing on the inherited function.",
+      "why": "Looks up supported Lean releases with Object.hasOwn, so a lean-toolchain pinned to `valueOf`, the one Object.prototype member that keeps its name through parseLeanToolchain, is refused as unsupported instead of crashing on the inherited function.",
       "since": "0.9.186",
       "upstream": "not-proposed"
     },

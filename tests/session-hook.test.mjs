@@ -2,7 +2,7 @@
 // injected unless that runtime's model sheet turns it off.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -877,6 +877,28 @@ describe("Orca seats pointer", () => {
     const path = pointed(r.out.slice(mandate.length));
     expect(path && join(path)).toBe(seatsDoc);
     expect(existsSync(path)).toBe(true);
+  });
+
+  test("names the project sheet when the personal sheet has no Orca seats", () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "pstack project-")));
+    try {
+      expect(spawnSync("git", ["init", repo]).status).toBe(0);
+      mkdirSync(join(repo, ".claude"));
+      mkdirSync(join(repo, "sub"));
+      const sheet = join(repo, ".claude", "pstack-models.md");
+      writeFileSync(sheet, "orca seats: antigravity\r\n");
+      const r = runHook("claude", "interrogate reviewers: haiku\n", undefined, {
+        CLAUDE_PROJECT_DIR: join(repo, "sub"),
+        ORCA_STRUCTURED_SESSION: "1",
+      });
+      expect(r.status).toBe(0);
+      const pointer = r.out.slice(mandate.length);
+      const sheets = [...pointer.matchAll(/`([^`]*pstack-models\.md)`/g)].map(([, path]) => join(path));
+      expect(sheets).toEqual([sheet]);
+      expect(join(pointed(pointer))).toBe(seatsDoc);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   test.each([

@@ -41,6 +41,7 @@ export default {
   id: "pstack",
   async setup(ctx) {
     const skills = readSkills();
+    const router = skills.find((skill) => skill.id === "pstack-poteto-mode");
     const mandate = readFileSync(join(root, "hooks", "session-start-opencode.md"), "utf8");
     await ctx.skill.transform((editor) => {
       for (const skill of skills) {
@@ -50,9 +51,9 @@ export default {
     });
     await ctx.session.hook("context", async (event) => {
       const session = await ctx.session.get({ sessionID: event.sessionID });
-      if (session.parentID || !hookEnabled()) return;
-      const installed = new Map((await ctx.skill.list()).data.map((skill) => [skill.id, skill.path]));
-      if (skills.some((skill) => installed.get(skill.id) !== skill.path)) return;
+      if (session.parentID || !hookEnabled() || !router) return;
+      const installedRouter = (await ctx.skill.list()).data.find((skill) => skill.id === router.id);
+      if (installedRouter?.path !== router.path) return;
       event.system.push({ type: "text", text: mandate });
     });
     // Last, so a failure here cannot cost the routing hook. The agent editor has

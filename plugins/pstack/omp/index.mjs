@@ -19,10 +19,29 @@ function routingOff() {
   return isSessionHookOff(readSheetText(join(homedir(), ".omp", "pstack-models.md")));
 }
 
+// omp's settings registry, documented for extensions; the import fails outside omp.
+const registry = import("@oh-my-pi/pi-coding-agent/config/registry").catch(() => undefined);
+
+// Mirrors omp's own check: a per-call model needs task.perCallModel "on" in the operator layers
+// and in the merged settings. Undefined when this omp cannot say.
+async function taskModelSettings(settings) {
+  try {
+    const { lookup } = await registry;
+    const perCallModel = lookup("task.perCallModel");
+    return {
+      perCallModel: [settings.grantAuthority(), settings].every((layers) => perCallModel.get(layers) === "on"),
+      agentModelOverrides: lookup("task.agentModelOverrides").get(settings),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export default function pstack(omp) {
-  omp.on("tool_call", (event) => {
+  omp.on("tool_call", async (event) => {
     if (event.toolName !== "task") return undefined;
-    const reason = modelRefusal(event.input, readSheetText(join(homedir(), ".omp", "pstack-models.md")));
+    const sheet = readSheetText(join(homedir(), ".omp", "pstack-models.md"));
+    const reason = modelRefusal(event.input, sheet, await taskModelSettings(omp.pi?.settings));
     return reason ? { block: true, reason } : undefined;
   });
   omp.on("before_agent_start", (event, ctx) => {

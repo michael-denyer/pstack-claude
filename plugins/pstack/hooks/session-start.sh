@@ -165,3 +165,16 @@ if [ "$runtime" = minimax ]; then
 fi
 
 cat "${CLAUDE_PLUGIN_ROOT}/hooks/session-start-context.md"
+
+# Orca sets ORCA_TERMINAL_HANDLE in its terminals and ORCA_STRUCTURED_SESSION in
+# its chat panel. Only there can an Orca worker report back to this session.
+if [ "$runtime" = claude ] && [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_STRUCTURED_SESSION:-}" ] &&
+  printf '%s\n' "$normalized" | grep -q '^orca seats:[[:space:]]*[^[:space:]]'; then
+  printf '\nThis session runs in Orca. Use `%s` for every role, including `orca seats:`, even if CLAUDE.md imports another sheet. Before `arena` or `interrogate` fans out, read `%s`.\n' \
+    "$sheet" "${CLAUDE_PLUGIN_ROOT}/skills/poteto-mode/references/orca-seats.md"
+  # Claude Code sets sdk-cli for `claude -p`, which Orca cannot wake. The
+  # variable is undocumented, so any other value keeps the reference's default.
+  if [ "${CLAUDE_CODE_ENTRYPOINT:-}" = sdk-cli ] && [ -z "${ORCA_STRUCTURED_SESSION:-}" ]; then
+    printf 'This is a `claude -p` session, so Orca cannot wake it. When a panel runs, stay in the turn as the seats reference says.\n'
+  fi
+fi

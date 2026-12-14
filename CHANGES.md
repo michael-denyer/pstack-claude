@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.9.188 - OpenCode routing survives denied skills
+
+OpenCode keeps routing in root sessions when a policy denies another pstack skill or a user skill replaces one. Routing still requires `pstack-poteto-mode` from the same installation. Thanks to @oliver-mee ([#756](https://github.com/michael-denyer/pstack-claude/pull/756)).
+
 ## 0.9.187 - Orca seats for Claude Code panels
 
 On Claude Code, an `orca seats:` line in the sheet now adds panel members from other harnesses when the session runs in [Orca](https://github.com/stablyai/orca), as requested in [#475](https://github.com/michael-denyer/pstack-claude/issues/475). Each seat, such as `codex` or `antigravity`, is an Orca agent ID with an optional model ID and effort. In an Orca terminal or chat panel, the SessionStart hook names the active sheet for every role, says when the session is `claude -p`, and points to the [Orca seats reference](plugins/pstack/skills/poteto-mode/references/orca-seats.md). Through Orca's own `orchestration` skill, `arena` and `interrogate` start one Orca worker per seat beside their Claude subagents. Every other agent stays a Claude subagent, and outside Orca the line has no effect.

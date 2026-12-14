@@ -271,7 +271,9 @@ describe("CI's release check step", () => {
 
   // A refused version bump should not also hide the test results.
   test("every step after the release check runs when it fails", () => {
-    expect(steps.slice(steps.indexOf(step) + 1).map((entry) => [entry.name, entry.if])).toEqual([["Tool and invariant fixture tests", "${{ !cancelled() }}"]]);
+    expect(steps.slice(steps.indexOf(step) + 1).map((entry) => [entry.name, entry.if])).toEqual([
+      ["Tool and invariant fixture tests", "${{ !cancelled() && steps.install-pi.outcome == 'success' }}"],
+    ]);
   });
 
   test.skipIf(process.platform === "win32").each([
@@ -296,5 +298,20 @@ describe("CI's release check step", () => {
     } finally {
       rmSync(bin, { recursive: true, force: true });
     }
+  });
+});
+
+describe("CI concurrency on main", () => {
+  const workflow = Bun.YAML.parse(readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8"));
+
+  // Downstream checks (such as homebrew-tap) require a passing push-to-main CI
+  // run for the release commit SHA. Sharing one group or enabling
+  // cancel-in-progress on push lets a subsequent merge cancel or evict the
+  // release commit's run.
+  test("cancels superseded pull requests without cancelling or evicting pushes to main", () => {
+    expect(workflow.concurrency).toEqual({
+      group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}",
+      "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    });
   });
 });

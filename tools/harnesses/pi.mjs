@@ -8,7 +8,10 @@ const PI_PACKAGE = { skills: SKILLS, extensions: `${PLUGIN}/pi/index.ts` };
 // so every table maps exactly the available aliases to that provider's models.
 function checkPiModels(pi, { raw, fail, isObject }) {
   for (const key of Object.keys(pi)) {
-    if (key !== "fallback" && key !== "models") fail(`pi names "${key}"; its keys are "fallback" and "models"`);
+    if (key !== "fallback" && key !== "models" && key !== "minimaxFlagship") fail(`pi names "${key}"; its keys are "fallback", "models" and "minimaxFlagship"`);
+  }
+  if (pi.minimaxFlagship !== undefined && (typeof pi.minimaxFlagship !== "string" || !/^[^/\s]+$/.test(pi.minimaxFlagship))) {
+    fail("pi.minimaxFlagship must be a bare MiniMax model ID");
   }
   if (!isObject(pi.models)) fail('pi needs a "models" object');
   if (!Object.hasOwn(pi.models, pi.fallback)) fail(`pi.fallback "${pi.fallback}" is not a provider in pi.models`);
@@ -28,7 +31,7 @@ function checkPiModels(pi, { raw, fail, isObject }) {
 }
 
 export function piModelNamesSection(models) {
-  const { fallback, models: tables } = models.pi;
+  const { fallback, minimaxFlagship, models: tables } = models.pi;
   const columns = Object.keys(tables);
   const table =
     `| Alias | ${columns.map(code).join(" | ")} |\n| --- |${" --- |".repeat(columns.length)}\n` +
@@ -41,6 +44,7 @@ export function piModelNamesSection(models) {
     `\n\nOn the two OpenAI providers, Pi first looks for the Codex default (${code(models.codex.default)} for ${code(models.tiers.default)}), ` +
     `worker (${code(models.codex.worker)} for ${code(models.tiers.worker)}), or strongest model (${code(models.codex.strongest)} for ${code(models.tiers.strongest)}) ` +
     "in the session's model registry. When that model is absent, Pi uses the ID in the table." +
+    (minimaxFlagship ? ` For the strongest alias (${code(models.tiers.strongest)}), both MiniMax providers use ${code(minimaxFlagship)} when the session's model registry lists it, and the ID in the table otherwise.` : "") +
     "\n\nPi warns that Anthropic bills Claude used through Pi per token, as extra usage, even on a Claude subscription. " +
     "Pi shows that warning only in interactive mode, never for the `pi --mode rpc` children the `agent` tool runs.\n\n" +
     "A `pi models: opus=<provider/id>, sonnet=<provider/id>` line in the Pi override sheet points each alias " +

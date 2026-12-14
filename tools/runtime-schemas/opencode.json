@@ -1,0 +1,108 @@
+{
+  "id": "opencode",
+  "runtime": "OpenCode 2",
+  "version": "2.4.6",
+  "probed": "2026-12-09",
+  "variants": [
+    "default"
+  ],
+  "tools": {
+    "edit": {
+      "params": [
+        "newString",
+        "oldString",
+        "path",
+        "replaceAll"
+      ]
+    },
+    "execute": {
+      "params": [
+        "code"
+      ]
+    },
+    "glob": {
+      "params": [
+        "hidden",
+        "limit",
+        "path",
+        "pattern"
+      ]
+    },
+    "grep": {
+      "params": [
+        "caseSensitive",
+        "include",
+        "limit",
+        "literal",
+        "path",
+        "pattern"
+      ]
+    },
+    "question": {
+      "params": [
+        "questions",
+        "questions.header",
+        "questions.multiple",
+        "questions.options",
+        "questions.options.description",
+        "questions.options.label",
+        "questions.question"
+      ]
+    },
+    "read": {
+      "params": [
+        "limit",
+        "offset",
+        "path"
+      ]
+    },
+    "shell": {
+      "params": [
+        "background",
+        "command",
+        "timeout",
+        "workdir"
+      ]
+    },
+    "skill": {
+      "params": [
+        "id"
+      ]
+    },
+    "subagent": {
+      "params": [
+        "agent",
+        "description",
+        "model",
+        "prompt",
+        "sessionID"
+      ]
+    },
+    "webfetch": {
+      "params": [
+        "format",
+        "timeout",
+        "url"
+      ],
+      "enums": {
+        "format": [
+          "html",
+          "markdown",
+          "text"
+        ]
+      }
+    },
+    "websearch": {
+      "params": [
+        "query"
+      ]
+    },
+    "write": {
+      "params": [
+        "content",
+        "path"
+      ]
+    }
+  },
+  "variantSchemas": {}
+}

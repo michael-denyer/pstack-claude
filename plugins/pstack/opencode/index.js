@@ -43,7 +43,10 @@ export default {
     const skills = readSkills();
     const mandate = readFileSync(join(root, "hooks", "session-start-opencode.md"), "utf8");
     await ctx.skill.transform((editor) => {
-      for (const skill of skills) if (!editor.get(skill.id)) editor.add(skill);
+      for (const skill of skills) {
+        if (editor.get(skill.id)) continue;
+        editor.add(skill);
+      }
     });
     await ctx.session.hook("context", async (event) => {
       const session = await ctx.session.get({ sessionID: event.sessionID });

@@ -35,7 +35,7 @@ const kill = (pid) => {
 };
 const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
 
-function launch(prompt, { script = {}, env = {}, title = "--a title (a0123456789abcdef)" } = {}) {
+function launch(prompt, { script = {}, env = {}, title = "--a title (a0123456789abcdef)", extraOpts = () => ({}) } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pstack-rex-")));
   scratch.push(root);
   const cwd = join(root, "work");
@@ -57,6 +57,7 @@ function launch(prompt, { script = {}, env = {}, title = "--a title (a0123456789
       graceMs: GRACE,
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
+      ...extraOpts(identity),
     },
     prompt,
   );
@@ -82,6 +83,18 @@ describe("RexChild", () => {
     expect(alive(pi.pid)).toBe(false);
     expect(run.calls("block", "close")).toEqual([["block", "close", "block:child"]]);
     expect(run.leftovers()).toEqual([]);
+  });
+
+  test("a method-style transcript callback keeps its options receiver across polling", async () => {
+    const run = launch("method check", {
+      extraOpts: (identity) => ({
+        identity,
+        transcript() {
+          return sessionFile(this.identity);
+        },
+      }),
+    });
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "reply to method check", errorMessage: "" });
   });
 
   test("a steer is pasted verbatim and submitted, and the run settles only once its turn is in", async () => {

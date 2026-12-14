@@ -7,7 +7,6 @@
     "omp": "tools/runtime-schema-probe.mjs has no OMP probe",
     "kimi": "tools/runtime-schema-probe.mjs has no Kimi Code CLI probe",
     "dsh": "tools/runtime-schema-probe.mjs has no DeepSeek Harness probe",
-    "opencode": "tools/runtime-schema-probe.mjs has no OpenCode 2 probe",
     "vibe": "tools/runtime-schema-probe.mjs has no Vibe probe"
   },
   "variantClaims": [
@@ -137,6 +136,20 @@
       "tool": null,
       "tokens": ["antigravity", "antigravity-ide"],
       "why": "directories under ~/.gemini/ in the transcript row, not tools"
+    },
+    {
+      "runtime": "opencode",
+      "tool": null,
+      "tokens": ["todowrite"],
+      "phrase": "Use `todowrite` with the complete todo list when exposed, or a local checklist if the tool is unavailable",
+      "why": "OpenCode 2.4.6's default probed variant does not expose todowrite; only this guarded fallback wording is excepted"
+    },
+    {
+      "runtime": "opencode",
+      "tool": null,
+      "tokens": ["cancel"],
+      "phrase": "Use `cancel` only if the session exposes it (requires experimental full Code Mode); follow the stop rules below either way",
+      "why": "OpenCode 2.4.6's default probed variant does not expose cancel; only this guarded wording pointing to the stop rules is excepted"
     }
   ]
 }

@@ -5,7 +5,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { install } from "../../plugins/pstack/pi/index.ts";
+import pstack, { install } from "../../plugins/pstack/pi/index.ts";
+import { SETTLE_POLL_MS, settledRun, withOrcaTimeouts } from "../../plugins/pstack/pi/orca-child.ts";
 import { chmodDeniesReads } from "../session-hook-sheets.mjs";
 import { agentBody, agentEntry, fakeCtx, fakePi, flag, gitRepo, listAgents, pluginRoot, readEntries, recordWith, restore, resultText, useWorld, waitFor, withEnv } from "./harness.mjs";
 
@@ -337,6 +338,50 @@ describe("model resolution", () => {
   });
 });
 
+test("a tab that cannot write the settle entry requests shutdown", async () => {
+  const { w, ctx } = setup();
+  const pi = fakePi();
+  let shutdown = false;
+  await withEnv({ PI_CODING_AGENT_DIR: w.agentDir }, () => pstack({
+    ...pi.api,
+    registerFlag() {},
+    getFlag: (name) => name === "pstack-tab-run" ? "current" : undefined,
+    appendEntry() { throw new Error("disk full"); },
+  }));
+  try {
+    await expect(pi.emit("agent_settled", { aborted: false }, { ...ctx, shutdown: () => { shutdown = true; } })).rejects.toThrow("disk full");
+    expect(shutdown).toBe(true);
+  } finally {
+    await pi.emit("session_shutdown", {}, ctx);
+  }
+});
+
+test("only the current tab launch can settle its latest reply", async () => {
+  const { w, ctx } = setup();
+  const pi = fakePi();
+  const flags = new Map();
+  await withEnv({ PI_CODING_AGENT_DIR: w.agentDir }, () => pstack({
+    ...pi.api, registerFlag: (name) => flags.set(name, undefined), getFlag: (name) => flags.get(name),
+  }));
+  try {
+    await pi.emit("agent_settled", { aborted: false }, ctx);
+    expect(pi.entries).toEqual([]);
+    expect(flags.has("pstack-tab-run")).toBe(true);
+    flags.set("pstack-tab-run", "current");
+    const turn = [{ type: "message", message: { role: "user" } }, { type: "message", message: { role: "assistant", stopReason: "stop" } }];
+    await pi.emit("agent_settled", { aborted: false }, ctx);
+    const entries = [...turn, ...pi.entries];
+    expect(settledRun(entries, 0, "Rex", "current")).toEqual({ interruption: undefined });
+    expect(settledRun(entries, 0, "Rex", "other")).toBeUndefined();
+    expect(settledRun(entries, 1, "Rex", "current")).toBeUndefined();
+    expect(settledRun([...entries, ...turn], 1, "Rex", "current")).toBeUndefined();
+    await pi.emit("agent_settled", { aborted: true }, ctx);
+    expect(settledRun([...turn, pi.entries.at(-1)], 0, "Rex", "current")).toEqual({ interruption: "stopped in Rex" });
+  } finally {
+    await pi.emit("session_shutdown", {}, ctx);
+  }
+});
+
 describe("pi agent host: orca", () => {
   const fakeOrca = fileURLToPath(new URL("./fake-orca.mjs", import.meta.url));
   const interactivePi = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
@@ -353,6 +398,13 @@ describe("pi agent host: orca", () => {
   const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
   const script = (w, value) => writeFileSync(join(w.agentDir, "script.json"), JSON.stringify(value));
   const workspaceOf = (w, id) => join(w.agentDir, "workspaces", `agent-${id}`);
+
+  test("Orca keeps the tab open while an extension holds settlement", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    script(w, { holdBeforeSettle: true, pollMs: SETTLE_POLL_MS });
+    const result = await withEnv(inOrca(w), () => pi.call("agent", { description: "held", prompt: "hello" }, ctx));
+    expect(resultText(result)).toContain("reply after the hold");
+  }, 10_000);
 
   test("an agent runs as an interactive pi in an Orca terminal, and its record names the host and the pid", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
@@ -453,30 +505,34 @@ describe("pi agent host: orca", () => {
     expect(modes(w)).toEqual(["rpc"]);
   });
 
-  test("without a workspace id, a worktree show that Orca does not answer within 10 s leaves the agent an RPC child, and Pi's event loop runs while it waits", async () => {
+  test("without a workspace id, a worktree show that Orca does not answer in time leaves the agent an RPC child, and Pi's event loop runs while it waits", async () => {
     const { w, pi, ctx } = setup({ sheet });
-    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ delay: { "worktree show": 60_000 } }));
+    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ delay: { "worktree show": 10_000 } }));
     const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
     let ticks = 0;
-    const ticker = setInterval(() => ticks++, 100);
+    const ticker = setInterval(() => ticks++, 20);
     const started = Date.now();
-    const result = await withEnv(env, () => pi.call("agent", { description: "silent", prompt: "x" }, ctx)).finally(() => clearInterval(ticker));
-    expect(Date.now() - started).toBeLessThan(20_000);
-    expect(ticks).toBeGreaterThan(50);
+    const result = await withOrcaTimeouts({ callMs: 1_000 }, () =>
+      withEnv(env, () => pi.call("agent", { description: "silent", prompt: "x" }, ctx)),
+    ).finally(() => clearInterval(ticker));
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(ticks).toBeGreaterThan(15);
     expect(result.details.status).toBe("completed");
     expect(pi.entries.at(-1).data.agent.host).toBe("rpc");
     expect(modes(w)).toEqual(["rpc"]);
-  }, 30_000);
+  }, 10_000);
 
   test("a foreground agent call aborted while worktree show waits ends stopped", async () => {
     const { w, pi, ctx } = setup({ sheet });
-    script(w, { delay: { "worktree show": 60_000 } });
+    script(w, { delay: { "worktree show": 10_000 } });
     const env = { ...inOrca(w), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 200);
-    const result = await withEnv(env, () => pi.call("agent", { description: "aborted", prompt: "x" }, ctx, controller.signal));
+    const result = await withOrcaTimeouts({ callMs: 1_000 }, () =>
+      withEnv(env, () => pi.call("agent", { description: "aborted", prompt: "x" }, ctx, controller.signal)),
+    );
     expect(result.details.status).toBe("stopped");
-  }, 30_000);
+  }, 10_000);
 
   test("outside an Orca terminal, the orca line leaves the child on rpc", async () => {
     const { w, pi, ctx } = setup({ sheet });
@@ -712,6 +768,13 @@ describe("pi agent host: rex", () => {
     expect(pi.entries.map((e) => [e.data.status, e.data.host, e.data.pid])).toContainEqual(["running", "rex", child.pid]);
     expect(pi.entries.at(-1).data.status).toBe("completed");
   });
+
+  test("Rex keeps the tab open while an extension holds settlement", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    writeFileSync(join(w.agentDir, "script.json"), JSON.stringify({ holdBeforeSettle: true, pollMs: SETTLE_POLL_MS }));
+    const result = await withEnv(inRex(w), () => pi.call("agent", { description: "held", prompt: "hello" }, ctx));
+    expect(resultText(result)).toContain("reply after the hold");
+  }, 10_000);
 
   test("outside a Rex terminal, the rex line leaves the child on rpc", async () => {
     const { w, pi, ctx } = setup({ sheet });

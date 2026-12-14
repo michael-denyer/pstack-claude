@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { childEnv } from "../run.ts";
+import { killGroup } from "../kill.ts";
 import { parseFacts } from "./frontends/facts.ts";
 import { type Facts, SUPPORTED_LEAN } from "./ir.ts";
 import {
@@ -40,12 +41,14 @@ function runChild(input: RunChildInput): Promise<SpawnResult> {
       });
       return;
     }
+    const ownGroup = process.platform !== "win32" && input.signal !== undefined;
     let child: ChildProcess;
     try {
       child = spawn(input.file, input.args, {
         cwd: input.cwd,
         env: input.env,
         stdio: ["ignore", "pipe", "pipe"],
+        detached: ownGroup,
         windowsHide: true,
       });
     } catch (error) {
@@ -70,11 +73,16 @@ function runChild(input: RunChildInput): Promise<SpawnResult> {
     let settled = false;
 
     const onAbort = () => {
-      try {
-        child.kill("SIGKILL");
-      } catch {}
+      if (child.pid !== undefined) {
+        void killGroup(child.pid);
+      } else {
+        try {
+          child.kill("SIGKILL");
+        } catch {}
+      }
     };
     input.signal?.addEventListener("abort", onAbort, { once: true });
+    if (input.signal?.aborted) onAbort();
 
     const finish = (status: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;

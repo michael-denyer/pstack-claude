@@ -4,10 +4,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { assertSupportedLean, miseLeanTool, parseLeanToolchain } from "../lean/toolchain.ts";
 
 const entry = path.join(import.meta.dirname, "../statechart.ts");
 const corpus = path.join(import.meta.dirname, "lean-corpus/Clean");
 const file = path.join(corpus, "Clean.lean");
+
+test("a toolchain tag named after an Object.prototype member is unsupported", () => {
+  const version = parseLeanToolchain("leanprover/lean4:valueOf\n");
+  assert.equal(version, "valueOf");
+  assert.throws(() => assertSupportedLean(version), /Unsupported Lean toolchain valueOf\./);
+  assert.equal(miseLeanTool({ version, platform: "darwin_aarch64" }), undefined);
+});
 
 test("replay rejects a different qualified theorem with the same final name", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-replay-"));

@@ -895,10 +895,25 @@ describe("Orca seats pointer", () => {
       const pointer = r.out.slice(mandate.length);
       const sheets = [...pointer.matchAll(/`([^`]*pstack-models\.md)`/g)].map(([, path]) => join(path));
       expect(sheets).toEqual([sheet]);
+      expect(pointer).toContain("for every role");
       expect(join(pointed(pointer))).toBe(seatsDoc);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+
+  // Orca can't wake a `claude -p` session, which Claude Code marks with
+  // CLAUDE_CODE_ENTRYPOINT=sdk-cli. Its chat panel keeps the session open.
+  const printMode = /`claude -p`/;
+  test.each([
+    ["claude -p in an Orca terminal", { ORCA_TERMINAL_HANDLE: "term-1", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, true],
+    ["an interactive Orca terminal", { ORCA_TERMINAL_HANDLE: "term-1", CLAUDE_CODE_ENTRYPOINT: "cli" }, false],
+    ["Orca's chat panel", { ORCA_STRUCTURED_SESSION: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, false],
+    ["an unset entrypoint", { ORCA_TERMINAL_HANDLE: "term-1" }, false],
+  ])("says whether the session is claude -p in %s", (_, orcaEnv, isPrint) => {
+    const r = runHook("claude", "orca seats: codex\n", undefined, orcaEnv);
+    expect(r.status).toBe(0);
+    expect(printMode.test(r.out.slice(mandate.length))).toBe(isPrint);
   });
 
   test.each([

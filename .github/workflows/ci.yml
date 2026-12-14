@@ -837,5 +837,4 @@ jobs:
           echo "$RUNNER_TEMP/everystate" >> "$GITHUB_PATH"
       - name: Verify PiScheduler.matrix with everystate
         run: |
-          everystate --version
           EVERYSTATE=everystate bun tools/check-tla.mjs

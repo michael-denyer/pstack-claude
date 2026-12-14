@@ -127,23 +127,25 @@ function resolveCommand(value) {
 }
 
 // EVERYSTATE picks everystate, which takes TLC's flags and exit codes (12 safety,
-// 13 liveness) with no JVM. Otherwise TLC runs on JAVA (default java) with TLA2TOOLS.
+// 13 liveness) with no JVM. CI runs everystate only; TLC on JAVA (default java)
+// with TLA2TOOLS is a local fallback.
 export function selectChecker(env) {
   if (env.EVERYSTATE) {
-    return { command: resolveCommand(env.EVERYSTATE), prefix: [], versionArgs: ["--version"] };
+    return { name: "everystate", command: resolveCommand(env.EVERYSTATE), prefix: [], versionArgs: ["--version"] };
   }
   const jar = env.TLA2TOOLS ? resolve(env.TLA2TOOLS) : "";
   if (!jar || !existsSync(jar)) {
     return { error: "Set EVERYSTATE to an everystate binary, or TLA2TOOLS to a tla2tools.jar path, before running tools/check-tla.mjs." };
   }
   return {
+    name: "java",
     command: resolveCommand(env.JAVA || "java"),
     prefix: ["-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC"],
     versionArgs: ["-version"],
   };
 }
 
-function runTlc({ checker, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
+function runChecker({ checker, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
   const metaDir = join(scratch, "states");
   rmSync(metaDir, { recursive: true, force: true });
   writeFileSync(join(scratch, cfgFile), cfgBody, "utf8");
@@ -181,6 +183,10 @@ if (isMain(import.meta.url)) {
     console.error(`Could not run ${checker.command}: ${probe.error?.message}`);
     process.exit(2);
   }
+  // java -version writes to stderr, everystate --version to stdout. The cap keeps
+  // a checker that floods its version output from flooding the log.
+  const version = `${probe.stdout ?? ""}\n${probe.stderr ?? ""}`.trim().split(/\r?\n/)[0].slice(0, 200);
+  console.log(`checker: ${checker.name} (${version})`);
 
   const tlaDir = dirname(matrixPath);
   const { runs, reaches } = parseMatrix(readFileSync(matrixPath, "utf8"));
@@ -199,7 +205,7 @@ if (isMain(import.meta.url)) {
       for (const inv of run.invariants) lines.push(`INVARIANT ${inv}`);
       for (const prop of run.properties) lines.push(`PROPERTY ${prop}`);
 
-      const res = runTlc({
+      const res = runChecker({
         checker,
         moduleFile: run.spec,
         cfgFile: "check.cfg",
@@ -226,7 +232,7 @@ if (isMain(import.meta.url)) {
       const lines = ["SPECIFICATION Spec"];
       for (const [k, v] of base.constants) lines.push(`CONSTANT ${k} = ${v}`);
       lines.push(`INVARIANT Not_${reach.pred}`);
-      const res = runTlc({
+      const res = runChecker({
         checker,
         moduleFile: wrapperFile,
         cfgFile: "reach.cfg",

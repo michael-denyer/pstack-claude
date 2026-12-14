@@ -4,11 +4,6 @@ import models from "../models.json" with { type: "json" };
 const roles = new Set(models.roles.map(({ role }) => role));
 const agents = ["poteto-agent", "pstack:poteto-agent"];
 
-function itemsOf(input) {
-  if (Array.isArray(input.tasks)) return input.tasks;
-  return [input];
-}
-
 // `task` holds omp's effective `perCallModel` (true only when on for the operator and the session)
 // and `agentModelOverrides`. Where omp would refuse a per-call model, refusing its omission too
 // would leave poteto-agent with no way to run, so anything else passes.
@@ -29,14 +24,12 @@ export function modelRefusal(input, sheetText, task) {
     const values = line.slice(line.indexOf(":") + 1).split(",").map((value) => value.trim().replace(/\s+@\w+$/, ""));
     if (values.some((value) => value === "inherit-parent" || value === "auto")) return undefined;
   }
-  const items = itemsOf(input);
-  const missing = items.flatMap((item, index) =>
-    agents.includes(item?.agent)
-      ? typeof item.model !== "string" || !item.model.trim()
-        ? [item.name || `#${index + 1}`]
-        : []
-      : [],
-  );
+  const items = Array.isArray(input.tasks) ? input.tasks : [input];
+  const missing = items.flatMap((item, index) => {
+    if (!agents.includes(item?.agent)) return [];
+    if (typeof item.model === "string" && item.model.trim()) return [];
+    return [item.name || `#${index + 1}`];
+  });
   if (!missing.length) return undefined;
   return [
     `pstack model check: poteto-agent item${missing.length === 1 ? "" : "s"} ${missing.join(", ")} dispatched without model.`,

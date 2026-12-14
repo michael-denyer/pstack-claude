@@ -58,8 +58,8 @@ describe("OMP poteto-agent model guard", () => {
 
   test("reads a sheet that starts with a byte-order mark", () => {
     const item = { agent: "poteto-agent" };
-    expect(modelRefusal(item, "﻿feature, refactoring: inherit-parent\nbug-fix: x/y", perCall)).toBeUndefined();
-    expect(modelRefusal(item, "﻿bug-fix: x/y", perCall)).toContain("bug-fix: x/y");
+    expect(modelRefusal(item, "\uFEFFfeature, refactoring: inherit-parent\nbug-fix: x/y", perCall)).toBeUndefined();
+    expect(modelRefusal(item, "\uFEFFbug-fix: x/y", perCall)).toContain("bug-fix: x/y");
   });
 
   test("says which model to pass, for a listed role and for a role with no line", () => {

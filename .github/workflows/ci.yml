@@ -808,12 +808,16 @@ jobs:
         run: |
           node --disable-warning=ExperimentalWarning --test "$SELECT" test/lean-live.test.ts
 
-  # Runs TLC over tla/PiScheduler.matrix (safety invariants, liveness, expected
-  # host findings, and reachability witnesses) using the same pinned TLC jar.
+  # Runs everystate, with TLC's flags, over tla/PiScheduler.matrix (safety
+  # invariants, liveness, expected host findings, and reachability witnesses).
+  # No JDK: everystate is one native binary with TLC's exit codes.
   tla-scheduler:
     name: TLA+ PiScheduler model
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      EVERYSTATE_VERSION: v0.4.12
+      EVERYSTATE_SHA256: 31bbdb3ccccd7da2bcdcd1c2c76cce58bbf68b64ffe33a5deaa34c038f0795e1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -821,18 +825,16 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.4"
-      - name: Download TLC
-        env:
-          TLA2TOOLS: ${{ runner.temp }}/tla2tools.jar
+      - name: Install everystate
         run: |
-          set -eo pipefail
-          pin=$(node -e 'const [, sum, version] = require("fs").readFileSync("plugins/pstack/skills/statechart/scripts/run.ts", "utf8").match(/const TLC_TOOL =\s*"[^"]*sha256:([0-9a-f]{64})\]@([^"]+)"/); console.log(version, sum);')
-          read -r version sum <<< "$pin"
-          curl --proto '=https' --tlsv1.2 --fail --location --output "$TLA2TOOLS" \
-            "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar"
-          echo "$sum  $TLA2TOOLS" | sha256sum --check
-      - name: Verify PiScheduler.matrix with TLC
-        env:
-          TLA2TOOLS: ${{ runner.temp }}/tla2tools.jar
+          archive="$RUNNER_TEMP/everystate-linux-x64.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --no-progress-meter \
+            --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/mattzcarey/everystate/releases/download/$EVERYSTATE_VERSION/everystate-linux-x64.tar.gz"
+          printf '%s  %s\n' "$EVERYSTATE_SHA256" "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/everystate"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/everystate" everystate
+          echo "$RUNNER_TEMP/everystate" >> "$GITHUB_PATH"
+      - name: Verify PiScheduler.matrix with everystate
         run: |
-          JAVA="$(command -v java)" bun tools/check-tla.mjs
+          EVERYSTATE=everystate bun tools/check-tla.mjs

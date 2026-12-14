@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Runs TLC over tla/PiScheduler.matrix: safety/liveness checks, reachability
+// Runs TLC, or everystate with TLC's flags, over tla/PiScheduler.matrix: safety/liveness checks, reachability
 // witnesses (each reach predicate must be violated when negated), and expected
 // finding runs (labels starting with "finding " must fail on their named check).
 import { spawnSync } from "node:child_process";
@@ -93,7 +93,12 @@ export function verifyFindingOutput(run, res) {
     return invariantViolated(res.status, output, run.invariants[0]);
   }
   if (run.properties.length === 1) {
-    return res.status === 13 && output.includes("Temporal properties were violated.");
+    // TLC 1.7.4 names no property; everystate names the one it broke.
+    return (
+      res.status === 13 &&
+      (output.includes("Temporal properties were violated.") ||
+        output.includes(`Temporal property ${run.properties[0]} was violated.`))
+    );
   }
   return false;
 }
@@ -116,17 +121,38 @@ export function failureDetail(res) {
   return [...errors, ...tails, ...(res.error ? [res.error.message] : [])].join("\n");
 }
 
-function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
+// The checker runs from a scratch dir, so a path is made absolute here; a bare name is looked up on PATH.
+function resolveCommand(value) {
+  return /[\\/]/.test(value) ? resolve(value) : value;
+}
+
+// EVERYSTATE picks everystate, which takes TLC's flags and exit codes (12 safety,
+// 13 liveness) with no JVM. CI runs everystate only; TLC on JAVA (default java)
+// with TLA2TOOLS is a local fallback.
+export function selectChecker(env) {
+  if (env.EVERYSTATE) {
+    return { name: "everystate", command: resolveCommand(env.EVERYSTATE), prefix: [], versionArgs: ["--version"] };
+  }
+  const jar = env.TLA2TOOLS ? resolve(env.TLA2TOOLS) : "";
+  if (!jar || !existsSync(jar)) {
+    return { error: "Set EVERYSTATE to an everystate binary, or TLA2TOOLS to a tla2tools.jar path, before running tools/check-tla.mjs." };
+  }
+  return {
+    name: "java",
+    command: resolveCommand(env.JAVA || "java"),
+    prefix: ["-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC"],
+    versionArgs: ["-version"],
+  };
+}
+
+function runChecker({ checker, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
   const metaDir = join(scratch, "states");
   rmSync(metaDir, { recursive: true, force: true });
   writeFileSync(join(scratch, cfgFile), cfgBody, "utf8");
   return spawnSync(
-    java,
+    checker.command,
     [
-      "-XX:+UseParallelGC",
-      "-cp",
-      jar,
-      "tlc2.TLC",
+      ...checker.prefix,
       "-workers",
       "auto",
       // A reach run looks for one state; a deadlock found first is not a missing witness.
@@ -145,21 +171,22 @@ function runTlc({ java, jar, moduleFile, cfgFile, cfgBody, scratch, reach = fals
 if (isMain(import.meta.url)) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const matrixPath = process.argv[2] ? resolve(process.argv[2]) : join(repo, "tla", "PiScheduler.matrix");
-  const jar = process.env.TLA2TOOLS ? resolve(process.env.TLA2TOOLS) : "";
-  // TLC runs from a scratch dir, so a JAVA path is made absolute here; a bare name is looked up on PATH.
-  const java = /[\\/]/.test(process.env.JAVA ?? "") ? resolve(process.env.JAVA) : process.env.JAVA || "java";
-
-  if (!jar || !existsSync(jar)) {
-    console.error("Set TLA2TOOLS to a tla2tools.jar path before running tools/check-tla.mjs.");
+  const checker = selectChecker(process.env);
+  if (checker.error) {
+    console.error(checker.error);
     process.exit(2);
   }
-  // pid 0 means java never started. A java that starts and then fails, or
+  // pid 0 means the checker never started. One that starts and then fails, or
   // overflows the output buffer, fails its run below like any other.
-  const probe = spawnSync(java, ["-version"], { encoding: "utf8" });
+  const probe = spawnSync(checker.command, checker.versionArgs, { encoding: "utf8" });
   if (!probe.pid) {
-    console.error(`Could not run ${java}: ${probe.error?.message}`);
+    console.error(`Could not run ${checker.command}: ${probe.error?.message}`);
     process.exit(2);
   }
+  // java -version writes to stderr, everystate --version to stdout. The cap keeps
+  // a checker that floods its version output from flooding the log.
+  const version = `${probe.stdout ?? ""}\n${probe.stderr ?? ""}`.trim().split(/\r?\n/)[0].slice(0, 200);
+  console.log(`checker: ${checker.name} (${version})`);
 
   const tlaDir = dirname(matrixPath);
   const { runs, reaches } = parseMatrix(readFileSync(matrixPath, "utf8"));
@@ -178,9 +205,8 @@ if (isMain(import.meta.url)) {
       for (const inv of run.invariants) lines.push(`INVARIANT ${inv}`);
       for (const prop of run.properties) lines.push(`PROPERTY ${prop}`);
 
-      const res = runTlc({
-        java,
-        jar,
+      const res = runChecker({
+        checker,
         moduleFile: run.spec,
         cfgFile: "check.cfg",
         cfgBody: `${lines.join("\n")}\n`,
@@ -206,9 +232,8 @@ if (isMain(import.meta.url)) {
       const lines = ["SPECIFICATION Spec"];
       for (const [k, v] of base.constants) lines.push(`CONSTANT ${k} = ${v}`);
       lines.push(`INVARIANT Not_${reach.pred}`);
-      const res = runTlc({
-        java,
-        jar,
+      const res = runChecker({
+        checker,
         moduleFile: wrapperFile,
         cfgFile: "reach.cfg",
         cfgBody: `${lines.join("\n")}\n`,

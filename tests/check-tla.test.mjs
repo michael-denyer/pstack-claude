@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { failureDetail, invariantViolated, parseMatrix, resolveReachBase, runPassed, verifyFindingOutput } from "../tools/check-tla.mjs";
+import { failureDetail, invariantViolated, parseMatrix, resolveReachBase, runPassed, selectChecker, verifyFindingOutput } from "../tools/check-tla.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+// Clears the checker variables a developer's shell may export, then applies the test's own.
+const checkerEnv = (extra) => ({ ...process.env, EVERYSTATE: "", JAVA: "", TLA2TOOLS: "", ...extra });
 
 test("parseMatrix splits each constant at its first =", () => {
   const { runs } = parseMatrix('spec S.tla\nrun r | Name="a=b" N=2\n');
@@ -48,7 +50,7 @@ test("check-tla names the missing java binary instead of crashing", () => {
     writeFileSync(join(dir, "S.matrix"), "spec S.tla\nrun base | N=1\n");
     const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), join(dir, "S.matrix")], {
       encoding: "utf8",
-      env: { ...process.env, JAVA: join(dir, "no-such-java"), TLA2TOOLS: join(dir, "S.tla") },
+      env: checkerEnv({ JAVA: join(dir, "no-such-java"), TLA2TOOLS: join(dir, "S.tla") }),
     });
     expect(res.status).toBe(2);
     expect(res.stdout).toBe("");
@@ -69,7 +71,7 @@ test("check-tla runs a relative JAVA from the caller's directory, not the scratc
     const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), "S.matrix"], {
       cwd: dir,
       encoding: "utf8",
-      env: { ...process.env, JAVA: "./fake-java", TLA2TOOLS: "S.tla" },
+      env: checkerEnv({ JAVA: "./fake-java", TLA2TOOLS: "S.tla" }),
     });
     expect(res.stdout).toContain("PASS [pass] base (exit 0)");
     expect(res.status).toBe(0);
@@ -87,7 +89,7 @@ test("check-tla fails a run that outgrows the output buffer and goes on to the n
     writeFileSync(loud, "#!/bin/sh\nhead -c 1200000 /dev/zero | tr '\\0' x\n", { mode: 0o755 });
     const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), join(dir, "S.matrix")], {
       encoding: "utf8",
-      env: { ...process.env, JAVA: loud, TLA2TOOLS: join(dir, "S.tla") },
+      env: checkerEnv({ JAVA: loud, TLA2TOOLS: join(dir, "S.tla") }),
     });
     expect(res.status).toBe(1);
     expect(res.stdout).toContain("FAIL [pass] first");
@@ -142,4 +144,99 @@ test("invariantViolated counts a violation in the initial state, as TLC words it
   expect(invariantViolated(11, output, "Not_AtZero")).toBe(false);
   const run = { invariants: ["TypeOK"], properties: [] };
   expect(verifyFindingOutput(run, { status: 12, stdout: "Error: Invariant TypeOK is violated by the initial state:\n", stderr: "" })).toBe(true);
+});
+
+test("selectChecker runs everystate with TLC's flags when EVERYSTATE is set, and needs no jar", () => {
+  expect(selectChecker({ EVERYSTATE: "everystate" })).toEqual({
+    name: "everystate",
+    command: "everystate",
+    prefix: [],
+    versionArgs: ["--version"],
+  });
+  expect(selectChecker({ EVERYSTATE: "everystate", TLA2TOOLS: "/no/such.jar", JAVA: "java" }).command).toBe("everystate");
+  expect(selectChecker({ EVERYSTATE: "./bin/everystate" }).command).toBe(join(process.cwd(), "bin", "everystate"));
+});
+
+test("selectChecker falls back to TLC on java, and names both options when neither is set", () => {
+  const jar = join(repoRoot, "tla", "PiScheduler.tla");
+  expect(selectChecker({ TLA2TOOLS: jar })).toEqual({
+    name: "java",
+    command: "java",
+    prefix: ["-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC"],
+    versionArgs: ["-version"],
+  });
+  expect(selectChecker({}).error).toContain("Set EVERYSTATE");
+  expect(selectChecker({ TLA2TOOLS: "/no/such.jar" }).error).toContain("TLA2TOOLS");
+});
+
+test("check-tla passes TLC's flags straight to everystate and reads its exit codes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-check-tla-everystate-"));
+  try {
+    writeFileSync(join(dir, "S.tla"), "---- MODULE S ----\n====\n");
+    writeFileSync(
+      join(dir, "S.matrix"),
+      "spec S.tla\nrun base | N=1\ncheck INVARIANTS Inv\nrun finding broken | N=2\nreach AtTwo | base\n",
+    );
+    const log = join(dir, "calls.log");
+    // Records each call; violates Inv on the finding run and Not_AtTwo on the reach run, as TLC words it.
+    const fake = join(dir, "fake-everystate");
+    writeFileSync(
+      fake,
+      `#!/bin/sh
+echo "$*" >> '${log}'
+case "$*" in
+  *Reach_AtTwo.tla) echo "Error: Invariant Not_AtTwo is violated."; exit 12 ;;
+  *-config*) grep -q "N = 2" check.cfg && { echo "Error: Invariant Inv is violated."; exit 12; } ;;
+esac
+exit 0
+`,
+      { mode: 0o755 },
+    );
+    const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), join(dir, "S.matrix")], {
+      encoding: "utf8",
+      env: checkerEnv({ EVERYSTATE: fake }),
+    });
+    expect(res.stderr).toBe("");
+    expect(res.stdout).toStartWith("checker: everystate (");
+    expect(res.stdout).toContain("PASS [pass] base (exit 0)");
+    expect(res.stdout).toContain("PASS [expected-fail] finding broken (exit 12)");
+    expect(res.stdout).toContain("PASS [reach] AtTwo (base, exit 12)");
+    expect(res.status).toBe(0);
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    expect(calls[0]).toBe("--version");
+    expect(calls.slice(1)).toHaveLength(3);
+    for (const call of calls.slice(1)) {
+      expect(call).toMatch(/^-workers auto (-deadlock )?-cleanup -metadir \S+ -config (check|reach)\.cfg \S+\.tla$/);
+    }
+    for (const call of calls.slice(1)) {
+      expect(call.includes("-deadlock")).toBe(call.includes("Reach_"));
+    }
+    expect(calls.filter((call) => call.includes("Reach_"))).toHaveLength(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("check-tla names a missing everystate binary instead of crashing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-check-tla-no-everystate-"));
+  try {
+    writeFileSync(join(dir, "S.tla"), "---- MODULE S ----\n====\n");
+    writeFileSync(join(dir, "S.matrix"), "spec S.tla\nrun base | N=1\n");
+    const res = spawnSync(process.execPath, [join(repoRoot, "tools", "check-tla.mjs"), join(dir, "S.matrix")], {
+      encoding: "utf8",
+      env: checkerEnv({ EVERYSTATE: join(dir, "no-such-everystate") }),
+    });
+    expect(res.status).toBe(2);
+    expect(res.stderr.trim()).toStartWith(`Could not run ${join(dir, "no-such-everystate")}: `);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("verifyFindingOutput accepts TLC's generic liveness wording and everystate's wording that names the property", () => {
+  const run = { invariants: [], properties: ["Live"] };
+  expect(verifyFindingOutput(run, { status: 13, stdout: "Error: Temporal property Live was violated.\n", stderr: "" })).toBe(true);
+  expect(verifyFindingOutput(run, { status: 13, stdout: "Error: Temporal properties were violated.\n", stderr: "" })).toBe(true);
+  expect(verifyFindingOutput(run, { status: 13, stdout: "Error: Temporal property Other was violated.\n", stderr: "" })).toBe(false);
+  expect(verifyFindingOutput(run, { status: 12, stdout: "Error: Temporal property Live was violated.\n", stderr: "" })).toBe(false);
 });

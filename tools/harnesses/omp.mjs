@@ -23,7 +23,11 @@ export function ompModelNamesSection() {
     "List available chat models with `omp models --kind chat` and inspect the active OMP configuration with " +
     "`omp config`. Ask which available models the user wants for routine, worker and demanding roles. Configure " +
     "OMP's own `modelRoles` and `task.agentModelOverrides` through its configuration interface, preserving unrelated " +
-    "settings. Use only models listed by the active installation; do not copy Claude model aliases into OMP. " +
+    "settings. When `task.perCallModel` is on and `poteto-agent` has no `task.agentModelOverrides` entry, pass the " +
+    "role's selector from the sheet as `model` on each `poteto-agent` item, or this session's own model for a role " +
+    "the sheet does not name; there a `poteto-agent` item with no `model` is refused when the sheet saves concrete " +
+    "models. An agent with a `task.agentModelOverrides` entry is dispatched without `model`. " +
+    "Use only models listed by the active installation; do not copy Claude model aliases into OMP. " +
     "If the available agent roster cannot select distinct models for a requested panel, report that limitation."
   );
 }

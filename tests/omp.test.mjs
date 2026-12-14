@@ -6,10 +6,122 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pstack from "../plugins/pstack/omp/index.mjs";
 import { RUNTIMES, validateOmpPackage } from "../tools/runtimes.mjs";
+import { modelRefusal } from "../plugins/pstack/omp/model-guard.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const plugin = join(root, "plugins/pstack");
+
+describe("OMP poteto-agent model guard", () => {
+  const sheet = "bug-fix: anthropic/claude-sonnet-5-5\nfeature, refactoring: anthropic/claude-haiku-5-5";
+  const perCall = { perCallModel: true, agentModelOverrides: {} };
+
+  test("refuses missing models in batches and echoes role lines", () => {
+    const tasks = Array.from({ length: 8 }, (_, i) => ({ agent: "poteto-agent", name: `item-${i}`, task: "x" }));
+    const reason = modelRefusal({ tasks }, sheet, perCall);
+    expect(reason).toContain(sheet);
+    for (let i = 0; i < 8; i++) expect(reason).toContain(`item-${i}`);
+    expect(modelRefusal({ agent: "poteto-agent", model: "" }, sheet, perCall)).toContain("#1");
+    expect(modelRefusal({ agent: "poteto-agent", model: "   " }, sheet, perCall)).toContain("#1");
+  });
+
+  test("passes explicit models, unrelated agents, and aliases", () => {
+    expect(modelRefusal({ agent: "poteto-agent", model: "m" }, sheet, perCall)).toBeUndefined();
+    expect(modelRefusal({ agent: "pstack:poteto-agent" }, sheet, perCall)).toContain("#1");
+    for (const agent of ["scout", "sonic", "comment-sicko", "thermo-nuclear-review-subagent", "task", undefined]) {
+      expect(modelRefusal({ agent }, sheet, perCall)).toBeUndefined();
+    }
+    for (const value of ["inherit-parent", "auto", "x, inherit-parent @high"]) {
+      expect(modelRefusal({ agent: "poteto-agent" }, `bug-fix: ${value}`, perCall)).toBeUndefined();
+    }
+    for (const text of [undefined, "prose", "session hook: off"]) {
+      expect(modelRefusal({ agent: "poteto-agent" }, text, perCall)).toBeUndefined();
+    }
+  });
+
+  test("names only the missing item in a mixed batch", () => {
+    const reason = modelRefusal({ tasks: [{ agent: "poteto-agent", name: "fine-item", model: "m" }, { agent: "poteto-agent", name: "missing-item" }] }, sheet, perCall);
+    expect(reason).toContain("missing-item");
+    expect(reason).not.toContain("fine-item");
+  });
+
+  test("passes when omp would refuse a per-call model", () => {
+    const item = { agent: "poteto-agent" };
+    expect(modelRefusal(item, sheet)).toBeUndefined();
+    expect(modelRefusal(item, sheet, { perCallModel: false, agentModelOverrides: {} })).toBeUndefined();
+    expect(modelRefusal(item, sheet, { perCallModel: true })).toBeUndefined();
+    for (const agent of ["poteto-agent", "pstack:poteto-agent"]) {
+      const overridden = { perCallModel: true, agentModelOverrides: { [agent]: "anthropic/claude-haiku-5-5" } };
+      expect(modelRefusal({ tasks: [item, { agent: "pstack:poteto-agent" }] }, sheet, overridden)).toBeUndefined();
+    }
+  });
+
+  test("reads a sheet that starts with a byte-order mark", () => {
+    const item = { agent: "poteto-agent" };
+    expect(modelRefusal(item, "\uFEFFfeature, refactoring: inherit-parent\nbug-fix: x/y", perCall)).toBeUndefined();
+    expect(modelRefusal(item, "\uFEFFbug-fix: x/y", perCall)).toContain("bug-fix: x/y");
+  });
+
+  test("says which model to pass, for a listed role and for a role with no line", () => {
+    const reason = modelRefusal({ agent: "poteto-agent" }, "arena runners: a/x, b/y", perCall);
+    expect(reason).toContain("after the colon");
+    expect(reason).toContain("no line");
+    expect(reason).not.toContain("agentModelOverrides");
+  });
+});
+
+describe("OMP extension model guard", () => {
+  const registry = "@oh-my-pi/pi-coding-agent/config/registry";
+  // Stands in for omp's settings registry: a handle reads its id from whichever layers it is given.
+  const preload = `Bun.plugin({ setup(build) { build.module(${JSON.stringify(registry)}, () => ({ loader: "object", exports: { lookup: (id) => ({ get: (layers) => layers[id] }) } })); } });`;
+  const script = `import pstack from ${JSON.stringify(new URL("../plugins/pstack/omp/index.mjs", import.meta.url).href)};
+    const settings = (operator, merged) => ({ ...merged, grantAuthority: () => operator });
+    const on = { "task.perCallModel": "on" };
+    const off = { "task.perCallModel": "off" };
+    const cases = {
+      on: settings(on, { ...on, "task.agentModelOverrides": {} }),
+      off: settings(off, { ...off, "task.agentModelOverrides": {} }),
+      onlyProjectOn: settings(off, { ...on, "task.agentModelOverrides": {} }),
+      override: settings(on, { ...on, "task.agentModelOverrides": { "poteto-agent": "anthropic/claude-haiku-5-5" } }),
+      noSettings: undefined,
+    };
+    const out = {};
+    for (const [name, value] of Object.entries(cases)) {
+      const handlers = new Map();
+      pstack({ on: (event, fn) => handlers.set(event, fn), pi: { settings: value } });
+      const guard = handlers.get("tool_call");
+      out[name] = (await guard({ toolName: "task", input: { agent: "poteto-agent" } })) ?? null;
+      if (name === "on") out.otherTool = (await guard({ toolName: "other", input: { agent: "poteto-agent" } })) ?? null;
+    }
+    console.log(JSON.stringify(out));`;
+
+  function runGuard(withRegistry) {
+    const home = mkdtempSync(join(tmpdir(), "pstack-omp-model-"));
+    try {
+      mkdirSync(join(home, ".omp"));
+      writeFileSync(join(home, ".omp", "pstack-models.md"), "session hook: off\nbug-fix: anthropic/claude-sonnet-5-5\n");
+      writeFileSync(join(home, "preload.mjs"), preload);
+      writeFileSync(join(home, "run.mjs"), script);
+      const args = withRegistry ? ["--preload", join(home, "preload.mjs"), join(home, "run.mjs")] : [join(home, "run.mjs")];
+      const result = spawnSync(process.execPath, args, { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" });
+      if (result.status !== 0) throw new Error(result.stderr);
+      return JSON.parse(result.stdout);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  test("blocks only where omp would accept a per-call model, with the session hook off", () => {
+    const out = runGuard(true);
+    expect(out.on.block).toBe(true);
+    expect(out.on.reason).toContain("bug-fix: anthropic/claude-sonnet-5-5");
+    for (const name of ["off", "onlyProjectOn", "override", "noSettings", "otherTool"]) expect(out[name]).toBeNull();
+  });
+
+  test("blocks nothing when omp's settings registry is missing", () => {
+    for (const value of Object.values(runGuard(false))) expect(value).toBeNull();
+  });
+});
 
 describe("OMP marketplace plugin", () => {
   test("the marketplace plugin carries its extension and skill catalog", () => {

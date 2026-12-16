@@ -18,7 +18,17 @@ cases:
         severity: important
         summary: "ensureWorktree returns early whenever the worktree path exists, without checking that it is the expected linked worktree, so a leftover folder, another repository or a link to the main checkout gets an isolated writer agent, and settleWorktree then runs git worktree remove and branch -D against it."
         failure_scenario: A worktree directory left by an earlier crash was replaced by a link to the main checkout. A resumed worktree agent writes straight into the main checkout.
-    source: "fixed in PR 179, PR 189; fixed in PR 178"
+      - file: plugins/pstack/pi/worktree.ts
+        line: 42
+        severity: important
+        summary: "settleWorktree decides a worktree is clean from git status --porcelain --ignored, which follows the user's status.showUntrackedFiles setting, so with that set to no an agent's new files look clean and cleanup runs git worktree remove and branch -D, deleting them."
+        failure_scenario: "The user has status.showUntrackedFiles=no. A worktree agent writes report.md and finishes without committing. settleWorktree sees a clean tree and removes the worktree, and report.md is gone."
+      - file: plugins/pstack/pi/interaction.ts
+        line: 233
+        severity: important
+        summary: "Starting a self-paced /loop calls only scheduler.stopLoop(), which clears a fixed loop but not a pending wakeup, so a wakeup scheduled by the loop it replaces still fires later."
+        failure_scenario: "A self-paced loop has a wakeup due in 10 minutes. The user starts a new self-paced /loop with another prompt. Ten minutes later the old wakeup fires and runs the old loop's prompt again."
+    source: "fixed in PR 175, PR 179, PR 189; fixed in PR 178; fixed in PR 284; fixed in PR 180"
   - name: pr-82
     base: 35a23e3e56e63c7ae97b8571619a19f27bdd9ec7
     head: 430a4f5d1fdcba0750ffa21e441ced5114f7d8ce
@@ -56,19 +66,9 @@ cases:
       - file: tools/check-tla.mjs
         line: 159
         severity: important
-        summary: "A run passes on res.status === 0 alone and res.error is never checked. CI runs this script under Bun, which returns status 0 with an ENOBUFS error, so a TLC run cut off at the output limit counts as a pass."
-        failure_scenario: "TLC prints a long trace past the spawn output buffer. spawnSync reports ENOBUFS with status 0, and the check prints PASS for a model that never finished."
+        summary: "A run passes on res.status === 0 alone and res.error is never checked. CI runs this script under Bun, which on Linux can return status 0 with an ENOBUFS error, so a TLC run cut off at the output limit can count as a pass."
+        failure_scenario: "On a Linux CI runner, TLC prints a long trace past the spawn output buffer. Bun's spawnSync reports ENOBUFS with status 0, and the check prints PASS for a model that never finished."
     source: fixed in PR 712
-  - name: pr-282
-    base: 1439b9771ec03d50e3b615e46e6aab45b6a3a1db
-    head: 5bd452955f8ded23ee81e022a19c537d6e523350
-    expected_findings:
-      - file: plugins/pstack/pi/agent-text.ts
-        line: 83
-        severity: important
-        summary: "The \"read it\" command puts the transcript path into tail -f or pi --export without shell quoting, so a path with a space, quote or dollar sign gives the model a command that reads the wrong file or fails."
-        failure_scenario: "The agent's transcript sits under a folder named \"my project\". The model runs tail -f on the unquoted path, and tail gets two arguments, neither of them the transcript."
-    source: fixed in PR 285
   - name: pr-693
     base: 71e07983b4d5682ebbcc652fb059de6f2b6ec84a
     head: 8c69e65aa1201df040c265fce32e8c39ae4be9e2

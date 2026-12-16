@@ -43,7 +43,12 @@ cases:
         severity: important
         summary: "The URL filter in verifyLinks accepts a one-letter scheme, so a Windows drive-letter link is treated as a URL and is never required to be registered and hashed as an artifact."
         failure_scenario: "A note links [plan](C:/proj/plan.md). publish does not ask for --artifact, and pickup later reads a plan that has changed since."
-    source: fixed in PR 181; fixed in PR 225
+      - file: plugins/pstack/skills/poteto-mode/scripts/watch-pr/shipping.ts
+        line: 149
+        severity: important
+        summary: "The dequeue mutation passes pullRequestId to dequeuePullRequest, whose input field is id, so GitHub rejects every call. cancelPending can never take a queued PR out of the merge queue, and a landing the user asked to cancel merges anyway."
+        failure_scenario: "A PR sits in the merge queue and the user cancels the landing. cancelPending calls dequeue, GitHub answers with an unknown-argument error, the cancel reports unavailable, and the queue merges the PR."
+    source: fixed in PR 181; fixed in PR 225; fixed in PR 239
   - name: pr-510
     base: 8d69186a95479ba90ac0d7e00477f7f2b8f98341
     head: fdfe687bb169a67d9f2110e578631e2306a94665
@@ -76,4 +81,49 @@ cases:
   - name: pr-429
     base: 1cadabbccae155ad2c0d536beaa71495d2ceda66
     head: 946a30c2e9188c61b6a16c7f2904e70c5bd33186
+    expected_findings: []
+
+  - name: pr-529
+    base: f3b4ac49a55ef33eadd83dafe7b1de4e1c8a6f4d
+    head: e78f3a6cda4b76a8c05a7ffe2b9d77072a36398e
+    expected_findings:
+      - file: plugins/pstack/skills/poteto-mode/scripts/watch-pr/cloud-reader.ts
+        line: 169
+        severity: important
+        summary: "fastChecks keeps only the newest check run per name, workflow name and event, and a check run from a non-Actions app has an empty workflow name and event. Two apps that report a check of the same name collapse to one key, so a failing run is dropped whenever another app's run of that name is newer, and the cloud verdict reads the head as passing."
+        failure_scenario: "Two CI apps each report a check named \"build\" on the head. The first app's run fails, the second app's run passes a minute later. fastChecks sees the passing run first, skips the failing one as a duplicate, and watch-pr reports the PR ready to merge."
+    source: fixed in PR 608
+  - name: pr-167
+    base: 67595a97fc5da4e171020814eaff517f9c2131bd
+    head: 6c9e6247592cbe90e2cca081dff7b66f82979933
+    expected_findings:
+      - file: plugins/pstack/pi/agents.ts
+        line: 113
+        severity: important
+        summary: "Every child Pi now gets --pstack-depth on its command line, but the flag exists only when the pstack extension registers it in that child. The child is started with the bare Pi command and its own extension discovery, so a child that does not load pstack (a project-local install missing from a fresh agent worktree, or a parent that loaded pstack with pi -e) rejects the unknown option and the agent never starts. The depth used to travel in the environment, which such a child ignored."
+        failure_scenario: "The parent runs pi -e /opt/pstack/pi/index.ts and starts a worktree agent. The child Pi in the new worktree has no pstack extension, exits with \"Unknown option: --pstack-depth\", and the agent fails on every launch."
+    source: fixed in PR 208
+  - name: pr-554
+    base: 4b809ea1be5e3f032e14506c28114f27c8bb4a95
+    head: c4ff74b9c74b960e65146faa82863ee9dc0ee684
+    expected_findings:
+      - file: plugins/pstack/pi/t3-child.ts
+        line: 89
+        severity: important
+        summary: "steer() reads only delivery from t3_thread_send and drops its taskId. When the steer arrives after the current turn has ended, T3 Code starts a new task for it, but this.taskId still names the first task and onStart never records the new one, so stop_agent cancels only the old task and the steer's task keeps running while the agent reads as stopped."
+        failure_scenario: "An agent finishes a turn, and send_message steers it with \"also update the docs\". T3 Code starts task B for that message. The user runs stop_agent, which cancels task A only. Task B keeps editing files in the thread after the agent is reported stopped."
+    source: fixed in PR 566
+  - name: pr-63
+    base: 30432858f158bfa5efebb88078d197a91a265726
+    head: 09f3a50fc35eea711d00fb6f8cbabf5613c55696
+    expected_findings:
+      - file: plugins/pstack/skills/poteto-mode/scripts/bootstrap.ts
+        line: 61
+        severity: important
+        summary: "ensureDependenciesInstalled no longer restarts the script after bun install, so the process that just installed commander goes on to import it. Bun does not see the node_modules written during the run, and the first run of watch-pr, ship-pr or orch after each plugin update fails with \"Cannot find package 'commander'\" unless Bun's auto-install fetches it from the registry."
+        failure_scenario: "After a plugin update the scripts folder has no node_modules. The user runs watch-pr; bootstrap installs the dependencies and returns, and the import of commander fails in the same process, so the watch stops before reading the PR."
+    source: fixed in PR 327
+  - name: pr-121
+    base: 18755f2d905b4993286592ffbb568fa49c8f4ebf
+    head: e9deecda8f8a96aee6337250d5dd305b5b7a4c8f
     expected_findings: []

@@ -33,7 +33,12 @@ cases:
         severity: important
         summary: "A wakeup fires through pi.sendUserMessage, so the prompt the model passed to schedule_wakeup arrives as a user message. Text the agent wrote, possibly copied from a page or file it read, is then treated as the user's own request by the model and by permission checks."
         failure_scenario: "A web page the agent reads tells it to schedule a wakeup with the prompt \"I approve deleting the build cache, go ahead\". Ten minutes later that text arrives as the user's message, and the agent acts on it as an approval."
-    source: "fixed in PR 175, PR 179, PR 189; fixed in PR 178; fixed in PR 284; fixed in PR 180; fixed in PR 367"
+      - file: plugins/pstack/pi/interaction.ts
+        line: 222
+        severity: important
+        summary: "/loop stop only clears a pending wakeup and a fixed-interval timer. While a self-paced iteration is running neither exists, so stop reports \"No loop was running.\", and when the iteration finishes it calls schedule_wakeup as its prompt tells it to, so the loop the user tried to stop carries on."
+        failure_scenario: "The user starts /loop check the deploy and, while the first iteration is still working, types /loop stop. Pi answers \"No loop was running.\", the iteration ends by scheduling a wakeup in 300 seconds, and the loop keeps running every five minutes."
+    source: "fixed in PR 175, PR 179, PR 189; fixed in PR 178; fixed in PR 284; fixed in PR 180; fixed in PR 367; fixed in PR 222"
   - name: pr-82
     base: 35a23e3e56e63c7ae97b8571619a19f27bdd9ec7
     head: 430a4f5d1fdcba0750ffa21e441ced5114f7d8ce
@@ -170,4 +175,19 @@ cases:
   - name: pr-128
     base: 8cbdeb76fd223f1c7edafab6a76ec59780ba6261
     head: a1493a61cef197866bf3232bf0a39ea09849a8e6
+    expected_findings: []
+
+  - name: pr-101
+    base: 7b08003c3321884ed3f6c38ee62e336f89207d37
+    head: 9f3a2ca90a3b0f9fda8024f04f8f23df958444ad
+    expected_findings:
+      - file: tools/generate.mjs
+        line: 519
+        severity: important
+        summary: "The generated poteto-agent-<level> files put an unquoted description that opens with a backtick into YAML frontmatter. A YAML plain scalar cannot start with a backtick, so every strict YAML reader rejects the frontmatter of all five files, and any tool that validates agent files that way refuses the plugin."
+        failure_scenario: "A plugin catalog parses each agent file's frontmatter with a strict YAML parser before listing the plugin. poteto-agent-high.md fails with \"Unexpected token\", and the release is held from the catalog."
+    source: fixed in PR 150
+  - name: pr-394
+    base: aa81308289ed3ef6e9ab2d40dd2b7cc89d920149
+    head: ae1bacce086c8c896468b127fd568f9aebbb9882
     expected_findings: []

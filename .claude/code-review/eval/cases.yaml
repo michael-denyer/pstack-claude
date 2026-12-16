@@ -27,7 +27,7 @@ cases:
         line: 233
         severity: important
         summary: "Starting a self-paced /loop calls only scheduler.stopLoop(), which clears a fixed loop but not a pending wakeup, so a wakeup scheduled by the loop it replaces still fires later."
-        failure_scenario: "A self-paced loop has a wakeup due in 10 minutes. The user starts a new self-paced /loop with another prompt. Ten minutes later the old wakeup fires and runs the old loop's prompt again."
+        failure_scenario: "A self-paced loop has a wakeup due in 10 minutes. The user starts a new self-paced /loop with another prompt, and the new loop's first iteration is still running ten minutes later, before it schedules its own wakeup. The old wakeup fires then and runs the old loop's prompt again."
     source: "fixed in PR 175, PR 179, PR 189; fixed in PR 178; fixed in PR 284; fixed in PR 180"
   - name: pr-82
     base: 35a23e3e56e63c7ae97b8571619a19f27bdd9ec7

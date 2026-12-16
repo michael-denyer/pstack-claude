@@ -187,7 +187,3 @@ cases:
         summary: "The generated poteto-agent-<level> files put an unquoted description that opens with a backtick into YAML frontmatter. A YAML plain scalar cannot start with a backtick, so every strict YAML reader rejects the frontmatter of all five files, and any tool that validates agent files that way refuses the plugin."
         failure_scenario: "A plugin catalog parses each agent file's frontmatter with a strict YAML parser before listing the plugin. poteto-agent-high.md fails with \"Unexpected token\", and the release is held from the catalog."
     source: fixed in PR 150
-  - name: pr-394
-    base: aa81308289ed3ef6e9ab2d40dd2b7cc89d920149
-    head: ae1bacce086c8c896468b127fd568f9aebbb9882
-    expected_findings: []

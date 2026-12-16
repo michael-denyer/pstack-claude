@@ -1,0 +1,79 @@
+cases:
+  - name: pr-160
+    base: a25afea0c4e1f065bbc6f4507e3a9a5db0507f0b
+    head: d83e05d5e3a45c5befe9e21741254a124a27d944
+    expected_findings:
+      - file: plugins/pstack/pi/config.ts
+        line: 74
+        severity: important
+        summary: "readSheet checks only existsSync before readFileSync, so a model sheet that exists but cannot be read (no read permission, or a directory) throws out of every agent start, where the session hooks fall back to the default models."
+        failure_scenario: pstack-models.md in the Pi agent directory has mode 000. Every agent start throws EACCES from the before_agent_start handler instead of running on the default models.
+      - file: plugins/pstack/pi/interaction.ts
+        line: 161
+        severity: important
+        summary: "When the user dismisses a later question, the tool returns only \"dismissed\" text to the model. Answers already given go only into details, which Pi does not send to the model, so they are lost."
+        failure_scenario: "The agent asks two questions. The user picks \"Postgres\" for the first and dismisses the second. The model sees only \"The user dismissed the question without answering.\" and never learns the first answer."
+      - file: plugins/pstack/pi/worktree.ts
+        line: 30
+        severity: important
+        summary: "ensureWorktree returns early whenever the worktree path exists, without checking that it is the expected linked worktree, so a leftover folder, another repository or a link to the main checkout gets an isolated writer agent, and settleWorktree then runs git worktree remove and branch -D against it."
+        failure_scenario: A worktree directory left by an earlier crash was replaced by a link to the main checkout. A resumed worktree agent writes straight into the main checkout.
+    source: "fixed in PR 179, PR 189; fixed in PR 178"
+  - name: pr-82
+    base: 35a23e3e56e63c7ae97b8571619a19f27bdd9ec7
+    head: 430a4f5d1fdcba0750ffa21e441ced5114f7d8ce
+    expected_findings:
+      - file: plugins/pstack/skills/poteto-mode/scripts/resume.mjs
+        line: 43
+        severity: important
+        summary: "The link regex in verifyLinks stops at the first closing parenthesis and does not parse angle-bracket link targets, so a valid link to a path with spaces or parentheses becomes a bogus path; realpathSync throws ENOENT and publish fails."
+        failure_scenario: "The note links [report](<out/report (v2).md>) and that file is passed as --artifact. The regex captures \"<out/report (v2\", realpathSync throws ENOENT, and the checkpoint is never published."
+      - file: plugins/pstack/skills/poteto-mode/scripts/resume.mjs
+        line: 45
+        severity: important
+        summary: "The URL filter in verifyLinks accepts a one-letter scheme, so a Windows drive-letter link is treated as a URL and is never required to be registered and hashed as an artifact."
+        failure_scenario: "A note links [plan](C:/proj/plan.md). publish does not ask for --artifact, and pickup later reads a plan that has changed since."
+    source: fixed in PR 181; fixed in PR 225
+  - name: pr-510
+    base: 8d69186a95479ba90ac0d7e00477f7f2b8f98341
+    head: fdfe687bb169a67d9f2110e578631e2306a94665
+    expected_findings:
+      - file: installer/lib/steps.mjs
+        line: 61
+        severity: important
+        summary: "The copy step writes straight into the final plugin folder and skips whenever that folder exists, so a copy that stops partway is reported as already present on every later install and never repaired."
+        failure_scenario: "The disk fills halfway through copying into the MiniMax plugins folder. Rerunning the installer prints \"already present\", and MiniMax keeps loading a plugin with half its files."
+    source: fixed in PR 609
+  - name: pr-437
+    base: 340961f883394ff957ef43ce5f39d4db1b29c5d2
+    head: 7e89063099c5e0c9e7ec7e8f2e0ea8de7d7d189d
+    expected_findings: []
+
+  - name: pr-708
+    base: 4ec97f8a439c2f3b2b65cc047c6daf9efdb768c5
+    head: e226c49d0da5e602e5f63af42f5ebbb0df00bddf
+    expected_findings:
+      - file: tools/check-tla.mjs
+        line: 159
+        severity: important
+        summary: "A run passes on res.status === 0 alone and res.error is never checked. CI runs this script under Bun, which returns status 0 with an ENOBUFS error, so a TLC run cut off at the output limit counts as a pass."
+        failure_scenario: "TLC prints a long trace past the spawn output buffer. spawnSync reports ENOBUFS with status 0, and the check prints PASS for a model that never finished."
+    source: fixed in PR 712
+  - name: pr-282
+    base: 1439b9771ec03d50e3b615e46e6aab45b6a3a1db
+    head: 5bd452955f8ded23ee81e022a19c537d6e523350
+    expected_findings:
+      - file: plugins/pstack/pi/agent-text.ts
+        line: 83
+        severity: important
+        summary: "The \"read it\" command puts the transcript path into tail -f or pi --export without shell quoting, so a path with a space, quote or dollar sign gives the model a command that reads the wrong file or fails."
+        failure_scenario: "The agent's transcript sits under a folder named \"my project\". The model runs tail -f on the unquoted path, and tail gets two arguments, neither of them the transcript."
+    source: fixed in PR 285
+  - name: pr-693
+    base: 71e07983b4d5682ebbcc652fb059de6f2b6ec84a
+    head: 8c69e65aa1201df040c265fce32e8c39ae4be9e2
+    expected_findings: []
+  - name: pr-429
+    base: 1cadabbccae155ad2c0d536beaa71495d2ceda66
+    head: 946a30c2e9188c61b6a16c7f2904e70c5bd33186
+    expected_findings: []

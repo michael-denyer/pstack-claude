@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 1.0.0 - Version 1.0.0
+
+This release sets the version to 1.0.0. No skill, agent or installer behavior changed since 0.9.188: the changes since then are to CI and the test setup.
+
 ## 0.9.188 - OpenCode routing survives denied skills
 
 OpenCode keeps routing in root sessions when a policy denies another pstack skill or a user skill replaces one. Routing still requires `pstack-poteto-mode` from the same installation. Thanks to @oliver-mee ([#756](https://github.com/michael-denyer/pstack-claude/pull/756)).

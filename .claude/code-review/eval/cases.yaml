@@ -120,8 +120,8 @@ cases:
       - file: plugins/pstack/pi/t3-child.ts
         line: 89
         severity: important
-        summary: "steer() reads only delivery from t3_thread_send and drops its taskId. When the steer arrives after the current turn has ended, T3 Code starts a new task for it, but this.taskId still names the first task and onStart never records the new one, so stop_agent cancels only the old task and the steer's task keeps running while the agent reads as stopped."
-        failure_scenario: "An agent finishes a turn, and send_message steers it with \"also update the docs\". T3 Code starts task B for that message. The user runs stop_agent, which cancels task A only. Task B keeps editing files in the thread after the agent is reported stopped."
+        summary: "steer() counts a message as taken only when delivery is \"steered\", and it drops the taskId that t3_thread_send returns. When the steer arrives after the current turn has ended, T3 Code starts a new task and runs the message, but steer() reports it not taken, so send() launches the same message again, and the task the steer started is never recorded, so stop_agent cannot cancel it."
+        failure_scenario: "An agent finishes a turn, and send_message steers it with \"also update the docs\". T3 Code starts task B for that message, steer() returns taken: false, and send() launches the message again as task C. The docs are edited twice in parallel, and stop_agent cancels only the tracked task while task B keeps running."
       - file: plugins/pstack/pi/agents.ts
         line: 270
         severity: important

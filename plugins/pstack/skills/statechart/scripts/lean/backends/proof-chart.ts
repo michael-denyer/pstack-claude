@@ -81,14 +81,13 @@ function orderHypsForDisplay(hyps: readonly Hyp[]): Hyp[] {
 function midBoxAssumptions(input: {
   entryGoal: Goal;
   lastGoal: Goal | undefined;
-  entryAdded: readonly Hyp[];
   hyps: readonly Hyp[];
 }): Hyp[] {
-  const { entryGoal, lastGoal, entryAdded, hyps } = input;
+  const { entryGoal, lastGoal, hyps } = input;
   if (!lastGoal || lastGoal.id === entryGoal.id) return [];
-  const entryAddedNames = new Set(entryAdded.map((h) => h.name));
-  const raw = newAssumptions({ entryGoal: lastGoal, parentLastGoal: entryGoal, hyps });
-  return orderHypsForDisplay(raw.filter((h) => !entryAddedNames.has(h.name)));
+  return orderHypsForDisplay(
+    newAssumptions({ entryGoal: lastGoal, parentLastGoal: entryGoal, hyps }),
+  );
 }
 
 function tacticLines(block: Drawn, stepById: ReadonlyMap<StepId, Step>): string[] {
@@ -266,7 +265,7 @@ export function buildProofChart(input: {
           : [];
       const midAdded =
         entryGoal && !block.differentGoals
-          ? midBoxAssumptions({ entryGoal, lastGoal, entryAdded, hyps: script.hyps })
+          ? midBoxAssumptions({ entryGoal, lastGoal, hyps: script.hyps })
           : [];
       const allAdded = [...entryAdded, ...midAdded];
       const usedLemmas = invokedLemmas({ block, stepById, graph });

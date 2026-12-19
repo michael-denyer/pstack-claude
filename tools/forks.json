@@ -314,8 +314,14 @@
     },
     "plugins/pstack/skills/statechart/scripts/lean/ir.ts": {
       "kind": "policy",
-      "why": "Looks up standard case tags with Object.hasOwn, so a case tag named after an Object.prototype member such as `toString` passes through instead of printing the inherited function.",
+      "why": "Looks up standard case tags with Object.hasOwn, so a case tag named after an Object.prototype member such as `toString` passes through instead of printing the inherited function. Reads past the period of an abbreviation such as `e.g.`, `i.e.`, `resp.`, or `w.r.t.` in firstSentence, so a doc summary is not cut there.",
       "since": "0.9.186",
+      "upstream": "not-proposed"
+    },
+    "plugins/pstack/skills/statechart/scripts/lean/backends/proof-chart.ts": {
+      "kind": "policy",
+      "why": "Lists a hypothesis that a tactic such as `simp at h` rebinds to a new type inside a box among that box's added assumptions, as the fold pass's signature already counts it, instead of dropping it because the box's entry added a hypothesis of the same name.",
+      "since": "1.0.1",
       "upstream": "not-proposed"
     },
     "plugins/pstack/skills/statechart/scripts/lean/toolchain.ts": {
@@ -326,7 +332,7 @@
     },
     "plugins/pstack/skills/statechart/scripts/run.ts": {
       "kind": "policy",
-      "why": "Gives mise and java a named environment through childEnv, not the whole environment, because the plugin directory's scanner reads a whole environment given to a child beside a download URL as a credential forward (MCP_FORWARDS_CREDENTIAL_ENV). Annotates exitClass as returning 0 | 1 | 2 so strict tsc accepts CheckResult.",
+      "why": "Gives mise and java a named environment through childEnv, not the whole environment, because the plugin directory's scanner reads a whole environment given to a child beside a download URL as a credential forward (MCP_FORWARDS_CREDENTIAL_ENV). Annotates exitClass as returning 0 | 1 | 2 so strict tsc accepts CheckResult. Checks the second mise lookup after mise install, so a TLC or Java that is still missing fails with that lookup's error instead of running TLC from a relative tla2tools.jar.",
       "since": "0.9.116",
       "upstream": "not-proposed"
     },

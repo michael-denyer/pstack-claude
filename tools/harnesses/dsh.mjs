@@ -23,7 +23,10 @@ export default {
   routing: "none",
   envOptOut: "none",
   mapping: "dsh-tools.md",
-  skillPreambles: true,
+  preamble:
+    "On DeepSeek Harness, read the [platform mapping](../poteto-mode/references/dsh-tools.md), including its per-skill notes, " +
+    "before following this skill. If the relative link is missing, find `poteto-mode` in the skill catalog and open " +
+    "`references/dsh-tools.md` from its directory.",
   modelNames: dshModelNamesSection,
   windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   sheetReaders: { none: "no sheet reader: dsh-tools.md says this integration has no automatic per-role sheet reader" },

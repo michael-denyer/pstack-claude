@@ -546,6 +546,8 @@ describe("lead lines", () => {
     expect(RUNTIMES.find((r) => r.name === "Vibe").preamble).toBe(
       "On Vibe, read the [platform mapping](../poteto-mode/references/vibe-tools.md), including its per-skill notes, before following this skill.",
     );
+    const dsh = RUNTIMES.find((r) => r.name === "DeepSeek Harness");
+    expect(dsh.preamble).toContain("find `poteto-mode` in the skill catalog");
     const freehand = RUNTIMES.find((r) => r.id === "freehand");
     expect(freehand.preamble).toContain("find `poteto-mode` in the skill catalog");
     for (const skill of [
@@ -679,7 +681,7 @@ describe("plan, changes, apply", () => {
     const intended = plan(repoRoot);
     expect(intended.files[runtime.tools]).toContain(runtime.modelNames(models));
     expect(intended.files["plugins/pstack/skills/poteto-mode/SKILL.md"]).toContain("references/dsh-tools.md");
-    const dshLead = "On DeepSeek Harness, read the [platform mapping](../poteto-mode/references/dsh-tools.md), including its per-skill notes, before following this skill.";
+    const dshLead = RUNTIMES.find((r) => r.name === "DeepSeek Harness").preamble;
     for (const skill of [
       "reflect", "babysit", "arena", "interrogate", "architect", "how", "no-comments", "thermos", "teach",
       "create-verification-skill", "maintain-verification-skill", "create-formal-verification-skill",

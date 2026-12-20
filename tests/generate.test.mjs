@@ -917,7 +917,8 @@ describe("plan, changes, apply", () => {
     const tools = join(root, runtime.tools);
     const markdown = readFileSync(tools, "utf8");
     const [skill] = noteSkills(runtime, markdown);
-    writeFileSync(tools, markdown.replace(`| \`${skill}\` |`, "| `gone` |"));
+    const notesStart = markdown.indexOf(runtime.notesHeader);
+    writeFileSync(tools, markdown.slice(0, notesStart) + markdown.slice(notesStart).replace(`| \`${skill}\` |`, "| `gone` |"));
     expect(() => loadLeadLines(root)).toThrow(`${runtime.tools}: per-skill note for "gone", which has no SKILL.md`);
   });
 

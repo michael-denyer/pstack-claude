@@ -26,14 +26,21 @@ export default {
   modelNames: dshModelNamesSection,
   windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   sheetReaders: { none: "no sheet reader: dsh-tools.md says this integration has no automatic per-role sheet reader" },
-  reflect: { unknown: "dsh-tools.md has no reflect row and names no folder DeepSeek Harness loads project skills from" },
+  reflect: {
+    folder: "`.agents/skills/<skill>/`",
+    stated: "the repository's `.agents/skills/<skill>/` for a project copy",
+  },
   sessionHookOff: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   wakeUp: [
     {
-      when: "any session",
-      answer: "unknown",
-      why: "dsh-tools.md does not show that a `schedule_create` run returns to this session",
-      stated: "so count the session as unable to wake itself",
+      when: "a non-delegated session whose preset exposes the schedule tools",
+      answer: "able",
+      stated: "so count this session as able to wake itself while the Host runs",
+    },
+    {
+      when: "a minimal or chat-preset session, or a delegated subagent",
+      answer: "unable",
+      stated: "in those cases count that session as unable to wake itself",
     },
   ],
   // Skills-only: the filesystem provider reads the shared tree; no native

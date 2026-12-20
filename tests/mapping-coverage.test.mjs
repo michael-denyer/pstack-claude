@@ -124,7 +124,7 @@ export const DECLARED = {
     unmapped: {
       "plugin-dev": noPluginDev("dsh-tools.md", "DeepSeek Harness"),
       "CLAUDE.md": "dsh-tools.md names no instruction file DeepSeek Harness reads in place of `CLAUDE.md`",
-      ".claude/skills": noSkillsFolder("dsh-tools.md", "DeepSeek Harness"),
+      ".claude/skills": "dsh-tools.md gives DSH's own project skill folders (`.dsh/skills/` and `.agents/skills/`) instead",
       "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "dsh-tools.md names no place DeepSeek Harness keeps session transcripts",
       "~/.claude/orchestrate": noStore("DeepSeek Harness"),
       mcp__: MCP_DESKTOP_ONLY,

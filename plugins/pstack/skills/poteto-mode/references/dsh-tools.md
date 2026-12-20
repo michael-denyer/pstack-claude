@@ -16,31 +16,33 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | Search the web (`WebSearch`) | Use an exposed web-search tool; there is no fixed name in this mapping. |
 | Invoke a skill (`Skill`) | `skill` by its catalog name. Request `poteto-mode` by name; Claude slash-command syntax is not assumed. |
 | Dispatch a subagent (`Agent` / `Task`) | `subagent` for a self-contained brief; `subagent_fork` for conversation context. |
-| Continue or steer a subagent (`SendMessage`) | `send_message`, with the returned agent ID. |
+| Continue or steer a subagent (`SendMessage`) | `send_message`, with the child's name from `list_agents` or its Session id. It confirms inbox acceptance, not a reply. |
 | List subagents | `list_agents`. |
-| Stop a subagent | `interrupt_agent` requests a stop; observe completion before reusing its worktree. |
+| Stop a subagent | `interrupt_agent`, when exposed, requests a stop; its acceptance does not mean the child has stopped. Some DSH deployments omit the tool; then the session has no direct stop call. |
+| Wait for subagent input | `wait_agent` waits for this caller's next-step inbox (messages, completion notices, or user steering), not for a named child. It returns `{ timedOut }`; `false` means input is pending. |
 | Track tasks (`TaskCreate`, `TaskUpdate`, `TodoWrite`) | `todo_write` replaces the complete list. If absent, use poteto-mode's checklist fallback. |
 | Ask the human (`AskUserQuestion`) | `ask_user_question`. |
 | Wait for shell output | `job_output`, with the background job ID and `wait: true` when blocked. |
 | Cancel a background job | `job_kill`, for a job rather than an agent or Host. |
 | Long-running objective | `create_goal`, only for a direct human long-running objective under DSH's goal contract. |
-| `ScheduleWakeup` / recurring `loop` | No one-to-one equivalent. Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. Nothing here shows that a schedule returns to this session after the turn ends, so count the session as unable to wake itself. |
+| `ScheduleWakeup` / recurring `loop` | Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. When the preset exposes the schedule tools, `target: "this_session"` queues a follow-up to this conversation; DSH restores the Session when the Host runs and the delivery is due, so count this session as able to wake itself while the Host runs. Minimal and chat presets omit the tools, and a delegated subagent's calls are refused; in those cases count that session as unable to wake itself. |
+| `reflect` | DSH discovers project skills from `.dsh/skills/<skill>/` and `.agents/skills/<skill>/`, and user skills from `~/.dsh/skills/<skill>/` and `~/.agents/skills/<skill>/`. For an edited skill copy, use the repository's `.agents/skills/<skill>/` for a project copy or `~/.agents/skills/<skill>/` for a personal copy. The project root is the nearest ancestor containing `.git`, or the working directory when none exists. This mapping names no DSH session transcript store; work from the conversation in context. |
 
 ## Subagent policy
 
-- `subagent` takes a short `description` and a complete `prompt`, plus `cwd` for a different working directory. `subagent_fork` inherits conversation context and uses its own schema; use `subagent` for independent reviews.
-- Neither tool takes Claude Code's `subagent_type`, `readonly`, `isolation`, or `run_in_background`. Both return an agent ID immediately and run asynchronously.
+- `subagent` takes a short `description` and a complete `prompt`. DSH starts the child in the caller's workspace directory and takes no directory argument. `subagent_fork` inherits conversation context and uses its own schema; use `subagent` for independent reviews. Both return the child's name immediately and run asynchronously.
+- Neither tool takes Claude Code's `subagent_type`, `readonly`, `isolation`, `run_in_background`, or `cwd`.
 - Names such as `general-purpose`, `pstack:poteto-agent`, and `pstack:comment-sicko` are role instructions, not DSH agent types. Put the role, task boundary, skill paths, and expected result in the prompt.
 - For a read-only reviewer, include that restriction in the brief; DSH has no `readonly` dispatch field. Report when filesystem enforcement is unavailable.
-- For separate writing worktrees, prepare them before dispatch and pass each verified directory through `cwd`; there is no automatic `isolation` field.
+- For separate writing worktrees, prepare them before dispatch and give each worker its absolute worktree path in the brief. DSH starts each child in the caller's workspace directory; it has no `cwd` dispatch field or automatic `isolation` field, so the child must address its worktree explicitly.
 - Model overrides belong on `subagent` only when its live schema accepts them. Supply `provider` and `model` together, and select `reasoning_effort` from the catalog for that pair. Do not attach these fields to `subagent_fork` when its schema omits them.
 - Delegation depth can remove child tools. A required independent review remains unverified when no child level is available.
-- Completion arrives through the runtime. `send_message` confirms delivery, not findings; `interrupt_agent` confirms a stop request, not completion. `job_output` waits for shell jobs, not agents.
+- Completion arrives through the runtime. `send_message` confirms delivery, not findings. `interrupt_agent`, when exposed, confirms a stop request, not completion; without it, the session has no direct stop tool. `wait_agent` waits for this caller's next-step inbox, not for a named child, and `job_output` waits for shell jobs, not agents. When only waiting remains, end the turn instead of polling.
 
 | Skill | On DeepSeek Harness |
 | --- | --- |
 | `setup-pstack` | Use `list_subagent_models` when exposed and native delegation defaults; no role sheet is installed. |
-| `swarm` | Pass each worker's prepared worktree through `cwd`. |
+| `swarm` | Prepare each worktree and give its absolute path in the worker's brief; DSH has no `cwd` dispatch field. |
 
 ## Model names
 

@@ -16,7 +16,7 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | Search the web (`WebSearch`) | Use an exposed web-search tool; there is no fixed name in this mapping. |
 | Invoke a skill (`Skill`) | `skill` by its catalog name. Request `poteto-mode` by name; Claude slash-command syntax is not assumed. |
 | Dispatch a subagent (`Agent` / `Task`) | `subagent` for a self-contained brief; `subagent_fork` for conversation context. |
-| Continue or steer a subagent (`SendMessage`) | `send_message`, with the child's name from `list_agents` or its Session id. It confirms inbox acceptance, not a reply. |
+| Continue or steer a subagent (`SendMessage`) | `send_message`, with the child's name returned at dispatch or shown by `list_agents`, or its Session id. It confirms inbox acceptance, not a reply. |
 | List subagents | `list_agents`. |
 | Stop a subagent | `interrupt_agent`, when exposed, requests a stop; its acceptance does not mean the child has stopped. Some DSH deployments omit the tool; then the session has no direct stop call. |
 | Wait for subagent input | `wait_agent` waits for this caller's next-step inbox (messages, completion notices, or user steering), not for a named child. It returns `{ timedOut }`; `false` means input is pending. |
@@ -34,10 +34,10 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 - Neither tool takes Claude Code's `subagent_type`, `readonly`, `isolation`, `run_in_background`, or `cwd`.
 - Names such as `general-purpose`, `pstack:poteto-agent`, and `pstack:comment-sicko` are role instructions, not DSH agent types. Put the role, task boundary, skill paths, and expected result in the prompt.
 - For a read-only reviewer, include that restriction in the brief; DSH has no `readonly` dispatch field. Report when filesystem enforcement is unavailable.
-- For separate writing worktrees, prepare them before dispatch and give each worker its absolute worktree path in the brief. DSH starts each child in the caller's workspace directory; it has no `cwd` dispatch field or automatic `isolation` field, so the child must address its worktree explicitly.
+- For separate writing worktrees, prepare them before dispatch and give each worker its absolute worktree path in the brief. The child must address that worktree explicitly.
 - Model overrides belong on `subagent` only when its live schema accepts them. Supply `provider` and `model` together, and select `reasoning_effort` from the catalog for that pair. Do not attach these fields to `subagent_fork` when its schema omits them.
 - Delegation depth can remove child tools. A required independent review remains unverified when no child level is available.
-- Completion arrives through the runtime. `send_message` confirms delivery, not findings. `interrupt_agent`, when exposed, confirms a stop request, not completion; without it, the session has no direct stop tool. `wait_agent` waits for this caller's next-step inbox, not for a named child, and `job_output` waits for shell jobs, not agents. When only waiting remains, end the turn instead of polling.
+- Completion arrives through the runtime. Follow the messaging, interruption, and waiting rows in Tool actions. Observe actual completion before reusing a child's worktree. When only waiting remains, end the turn instead of polling.
 
 ## Per-skill notes
 
@@ -60,7 +60,7 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | `recall` | Use available conversation context and the shared-record sweep; report unavailable history without searching Claude Code transcripts. |
 | `show-me-your-work` | Audit against available conversation context and report any unavailable transcript evidence. Follow Subagent policy for the independent reviewer. |
 | `setup-pstack` | Skip the Claude-specific sheet and hook steps (steps 1–8); use `list_subagent_models` when exposed and native delegation defaults. The optional verification skill offers still apply. |
-| `swarm` | Prepare each worktree and give its absolute path in the worker's brief; DSH has no `cwd` dispatch field. |
+| `swarm` | Follow Subagent policy for separate writing worktrees. |
 
 ## Model names
 

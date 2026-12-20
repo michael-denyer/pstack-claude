@@ -37,14 +37,14 @@ export default {
   sessionHookOff: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   wakeUp: [
     {
-      when: "a non-delegated session whose preset exposes the schedule tools",
+      when: "a non-delegated session with schedule tools and an explicit scheduling request",
       answer: "able",
       stated: "so count this session as able to wake itself while the Host runs",
     },
     {
-      when: "a minimal or chat-preset session, or a delegated subagent",
+      when: "a session without schedule tools, a delegated subagent, or a session without an explicit scheduling request",
       answer: "unable",
-      stated: "in those cases count that session as unable to wake itself",
+      stated: "Without exposed schedule tools, in a delegated session, or without an explicit scheduling request, count the session as unable to wake itself",
     },
   ],
   // Skills-only: the filesystem provider reads the shared tree; no native

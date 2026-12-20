@@ -25,7 +25,7 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | Wait for shell output | `job_output`, with the background job ID and `wait: true` when blocked. |
 | Cancel a background job | `job_kill`, for a job rather than an agent or Host. |
 | Long-running objective | `create_goal`, only for a direct human long-running objective under DSH's goal contract. |
-| `ScheduleWakeup` / recurring `loop` | Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. When the preset exposes the schedule tools, `target: "this_session"` queues a follow-up to this conversation; DSH restores the Session when the Host runs and the delivery is due, so count this session as able to wake itself while the Host runs. Minimal and chat presets omit the tools, and a delegated subagent's calls are refused; in those cases count that session as unable to wake itself. |
+| `ScheduleWakeup` / recurring `loop` | Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. When a non-delegated session exposes the schedule tools and the user has explicitly requested scheduling, `target: "this_session"` queues a follow-up to this conversation; DSH restores the Session when the Host runs and the delivery is due, so count this session as able to wake itself while the Host runs. Minimal and chat presets omit the tools, and a delegated subagent's calls are refused. Without exposed schedule tools, in a delegated session, or without an explicit scheduling request, count the session as unable to wake itself. Follow the playbook's unable-to-wake rules, keeping checks inside the active turn and starting no unattended work. |
 | `reflect` | DSH discovers project skills from `.dsh/skills/<skill>/` and `.agents/skills/<skill>/`, and user skills from `~/.dsh/skills/<skill>/` and `~/.agents/skills/<skill>/`. For an edited skill copy, use the repository's `.agents/skills/<skill>/` for a project copy or `~/.agents/skills/<skill>/` for a personal copy. The project root is the nearest ancestor containing `.git`, or the working directory when none exists. This mapping names no DSH session transcript store; work from the conversation in context. |
 
 ## Subagent policy
@@ -44,7 +44,7 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | Skill | On DeepSeek Harness |
 | --- | --- |
 | `reflect` | Work from the conversation in context instead of running the Claude Code transcript finder. Use the reflect row in Tool actions for project or personal skill destinations. |
-| `babysit` | Follow the scheduler row in Tool actions. Schedule only for an explicit scheduling request; otherwise use the blocking checks where available. |
+| `babysit` | Follow the scheduler row in Tool actions. If the scheduler row counts the session as unable to wake itself, use blocking checks where available while the turn is active and report the last observed state when it ends. |
 | `arena` | Dispatch candidates and cross-judge using Subagent policy and Model names below. |
 | `interrogate` | Dispatch the independent panel using Subagent policy and Model names below. |
 | `architect` | For arena fan-out, follow Subagent policy and Model names below. |

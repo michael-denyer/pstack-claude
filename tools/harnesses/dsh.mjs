@@ -23,6 +23,7 @@ export default {
   routing: "none",
   envOptOut: "none",
   mapping: "dsh-tools.md",
+  skillPreambles: true,
   modelNames: dshModelNamesSection,
   windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   sheetReaders: { none: "no sheet reader: dsh-tools.md says this integration has no automatic per-role sheet reader" },

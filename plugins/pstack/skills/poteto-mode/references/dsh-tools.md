@@ -39,9 +39,27 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 - Delegation depth can remove child tools. A required independent review remains unverified when no child level is available.
 - Completion arrives through the runtime. `send_message` confirms delivery, not findings. `interrupt_agent`, when exposed, confirms a stop request, not completion; without it, the session has no direct stop tool. `wait_agent` waits for this caller's next-step inbox, not for a named child, and `job_output` waits for shell jobs, not agents. When only waiting remains, end the turn instead of polling.
 
+## Per-skill notes
+
 | Skill | On DeepSeek Harness |
 | --- | --- |
-| `setup-pstack` | Use `list_subagent_models` when exposed and native delegation defaults; no role sheet is installed. |
+| `reflect` | Work from the conversation in context instead of running the Claude Code transcript finder. Use the reflect row in Tool actions for project or personal skill destinations. |
+| `babysit` | Follow the scheduler row in Tool actions. Schedule only for an explicit scheduling request; otherwise use the blocking checks where available. |
+| `arena` | Dispatch candidates and cross-judge using Subagent policy and Model names below. |
+| `interrogate` | Dispatch the independent panel using Subagent policy and Model names below. |
+| `architect` | For arena fan-out, follow Subagent policy and Model names below. |
+| `how` | Brief the read-only investigator using Subagent policy. |
+| `no-comments` | Give the reviewer role in the subagent prompt. |
+| `thermos` | Brief each reviewer independently using Subagent policy. |
+| `teach` | Dispatch how and why using Subagent policy. |
+| `create-verification-skill` | Write the project driver and feature map under the repository's `.agents/skills/verify/` directory. |
+| `maintain-verification-skill` | Use the DSH project skill roots in the reflect row and follow Subagent policy for source readers. |
+| `create-formal-verification-skill` | Write the project skill under the repository's `.agents/skills/<area>/`. |
+| `maintain-formal-verification-skill` | Locate the project skill in the DSH project roots in the reflect row. |
+| `automate-me` | Use the project and user skill roots in the reflect row. Work from available conversation context and report any unavailable history. |
+| `recall` | Use available conversation context and the shared-record sweep; report unavailable history without searching Claude Code transcripts. |
+| `show-me-your-work` | Audit against available conversation context and report any unavailable transcript evidence. Follow Subagent policy for the independent reviewer. |
+| `setup-pstack` | Skip the Claude-specific sheet and hook steps (steps 1–8); use `list_subagent_models` when exposed and native delegation defaults. The optional verification skill offers still apply. |
 | `swarm` | Prepare each worktree and give its absolute path in the worker's brief; DSH has no `cwd` dispatch field. |
 
 ## Model names

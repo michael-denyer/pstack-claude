@@ -526,7 +526,7 @@ describe("lead lines", () => {
     for (const text of ["# X\n\nA.\n", "# X\n\nA."]) expect(stampLeadLine(text, "A.")).toBe(text);
   });
 
-  test("Codex, Copilot, Muse, Antigravity, OpenCode, Vibe, and Freehand stamp noted skill preambles; the other runtimes, including DSH, stamp none", () => {
+  test("Codex, Copilot, Muse, Antigravity, DSH, OpenCode, Vibe, and Freehand stamp noted skill preambles; the other runtimes stamp none", () => {
     expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe", "Freehand"]);
     expect(codex.preamble).toBe(
       "On Codex, read the [platform mapping](../poteto-mode/references/codex-tools.md), including its per-skill notes, before following this skill.",
@@ -559,8 +559,7 @@ describe("lead lines", () => {
     expect(RUNTIMES.find((r) => r.name === "MiniMax Code").preamble).toBeNull();
     expect(RUNTIMES.find((r) => r.name === "OMP").preamble).toBeNull();
     expect(RUNTIMES.find((r) => r.name === "Grok Build").preamble).toBeNull();
-    expect(RUNTIMES.find((r) => r.name === "DeepSeek Harness").preamble).toBeNull();
-    expect([...leads.values()].flat().filter((line) => /(?:pi|minimax|dsh)-tools\.md/.test(line))).toEqual([]);
+    expect([...leads.values()].flat().filter((line) => /(?:pi|minimax)-tools\.md/.test(line))).toEqual([]);
   });
 
   test("poteto-mode's Platform Adaptation sentence points at every runtime's mapping in RUNTIMES order", () => {
@@ -680,6 +679,15 @@ describe("plan, changes, apply", () => {
     const intended = plan(repoRoot);
     expect(intended.files[runtime.tools]).toContain(runtime.modelNames(models));
     expect(intended.files["plugins/pstack/skills/poteto-mode/SKILL.md"]).toContain("references/dsh-tools.md");
+    const dshLead = "On DeepSeek Harness, read the [platform mapping](../poteto-mode/references/dsh-tools.md), including its per-skill notes, before following this skill.";
+    for (const skill of [
+      "reflect", "babysit", "arena", "interrogate", "architect", "how", "no-comments", "thermos", "teach",
+      "create-verification-skill", "maintain-verification-skill", "create-formal-verification-skill",
+      "maintain-formal-verification-skill", "automate-me", "recall", "show-me-your-work", "setup-pstack", "swarm",
+    ]) {
+      const prompt = intended.files[`plugins/pstack/skills/${skill}/SKILL.md`];
+      expect(prompt).toContain(dshLead);
+    }
     expect(Object.hasOwn(intended.files, "undefined")).toBe(false);
     // plan() exercises VERSIONED_MANIFESTS; problems() exercises the separate
     // packaging loop. Neither may attempt read(undefined) for a skills-only row.

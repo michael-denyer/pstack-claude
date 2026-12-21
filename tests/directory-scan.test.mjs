@@ -21,6 +21,8 @@ const VERIFIED = [
   "skills/poteto-mode/scripts/codex-session-effort.mjs",
   "skills/poteto-mode/scripts/watch-pr/policy.ts",
   "skills/poteto-mode/scripts/watch-pr/shipping.test.ts",
+  // Holds the changed-fact comparison the scan flagged inside policy.ts.
+  "skills/poteto-mode/scripts/watch-pr/snapshot-guards.ts",
   "skills/poteto-mode/scripts/watch-pr/types.ts",
   "skills/poteto-mode/scripts/worktree-audit.mjs",
   "skills/reflect/scripts/claude-project-dir.mjs",

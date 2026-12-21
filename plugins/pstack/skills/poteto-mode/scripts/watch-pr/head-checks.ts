@@ -1,3 +1,8 @@
+import {
+  alwaysConfirmsCancel,
+  type CancelConfirmer,
+  type CancelId,
+} from "./cancel-confirm.ts";
 import { resolveChecks } from "./github.ts";
 import type { LandingRevision } from "./landing.ts";
 import {
@@ -9,28 +14,10 @@ import {
 } from "./types.ts";
 import { headRunStates } from "./workflow-runs.ts";
 
-export interface CancelConfirmer {
-  /** Pure check: true while `cancelId` has already been observed on `head` in an accepted snapshot. */
-  isActive(
-    head: Pick<LandingRevision, "context" | "headRefOid">,
-    cancelId: string
-  ): boolean;
-  /** Pure check: true once `cancelId` has persisted on `head` for the confirmation window across accepted snapshots. */
-  isConfirmed(
-    head: Pick<LandingRevision, "context" | "headRefOid">,
-    cancelId: string
-  ): boolean;
-  /** Commit the active confirmation IDs of an accepted snapshot, clearing any that are no longer active. */
-  observe(
-    head: Pick<LandingRevision, "context" | "headRefOid">,
-    activeCancelIds: ReadonlySet<string>
-  ): void;
-}
-
-const alwaysConfirmsCancel: CancelConfirmer = {
-  isActive: () => false,
-  isConfirmed: () => true,
-  observe: () => {},
+export type HeadChecks = CheckRead & {
+  readonly queuedWithoutRuns: readonly SuiteApp[];
+  readonly unfollowedCancelIds: ReadonlySet<CancelId>;
+  readonly replacedCancels: readonly Check[];
 };
 
 // No check read shows a suite with no runs, such as a fork workflow waiting for
@@ -41,13 +28,7 @@ export async function resolveHeadChecks(
   facts: Pick<LandingRevision, "context" | "headRefOid">,
   expectedApps: readonly string[] = [],
   confirmCancel: CancelConfirmer = alwaysConfirmsCancel
-): Promise<
-  CheckRead & {
-    readonly queuedWithoutRuns: readonly SuiteApp[];
-    readonly unfollowedCancelIds: ReadonlySet<string>;
-    readonly replacedCancels: readonly Check[];
-  }
-> {
+): Promise<HeadChecks> {
   const { read, unfollowedCancelIds, replacedCancels, allReplaced } =
     await withoutReplacedCancels(
       reader,
@@ -160,11 +141,11 @@ async function withoutReplacedCancels(
   confirmCancel: CancelConfirmer
 ): Promise<{
   readonly read: CheckRead;
-  readonly unfollowedCancelIds: ReadonlySet<string>;
+  readonly unfollowedCancelIds: ReadonlySet<CancelId>;
   readonly replacedCancels: readonly Check[];
   readonly allReplaced: boolean;
 }> {
-  const unfollowedCancelIds = new Set<string>();
+  const unfollowedCancelIds = new Set<CancelId>();
   const replacedCancels: Check[] = [];
   if (
     read.kind !== "reported" ||
@@ -200,7 +181,7 @@ async function withoutReplacedCancels(
             description: "cancelled while its workflow is still running",
           },
         ];
-      const cancelId = `unfollowed:${runId}:${attempt}`;
+      const cancelId: CancelId = `unfollowed:${runId}:${attempt}`;
       unfollowedCancelIds.add(cancelId);
       if (!confirmCancel.isConfirmed(facts, cancelId))
         return [

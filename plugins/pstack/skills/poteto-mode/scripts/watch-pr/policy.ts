@@ -1,4 +1,11 @@
-import { resolveHeadChecks, type CancelConfirmer } from "./head-checks.ts";
+import {
+  alwaysConfirmsCancel,
+  cancelConfirmer,
+  readCancelLag,
+  type CancelConfirmer,
+  type CancelLag,
+} from "./cancel-confirm.ts";
+import { resolveHeadChecks } from "./head-checks.ts";
 import { landingRevision } from "./landing.ts";
 import {
   ChecksUnavailable,
@@ -92,55 +99,6 @@ export function noChecksConfirmer(
   };
 }
 const neverConfirms: NoChecksConfirmer = () => false;
-export type { CancelConfirmer };
-// GitHub's actions/runs?head_sha= listing can lag several seconds behind a new
-// cancel-in-progress replacement run (#718). Hold an unfollowed cancelled run
-// pending across polls for this window before failing the watch on it.
-export const CANCEL_CONFIRM_SECONDS = 15;
-export function cancelConfirmer(
-  clock: Pick<WatchClock, "now">
-): CancelConfirmer {
-  const firstSeen = new Map<
-    T.PrNumber,
-    { readonly headRefOid: string; readonly entries: Map<string, number> }
-  >();
-  return {
-    isActive(head, cancelId) {
-      const prior = firstSeen.get(head.context.number);
-      return (
-        prior?.headRefOid === head.headRefOid && prior.entries.has(cancelId)
-      );
-    },
-    isConfirmed(head, cancelId) {
-      const prior = firstSeen.get(head.context.number);
-      if (prior?.headRefOid !== head.headRefOid) return false;
-      const seenAt = prior.entries.get(cancelId);
-      return (
-        seenAt !== undefined && clock.now() - seenAt >= CANCEL_CONFIRM_SECONDS
-      );
-    },
-    observe(head, activeCancelIds) {
-      if (activeCancelIds.size === 0) {
-        firstSeen.delete(head.context.number);
-        return;
-      }
-      const now = clock.now();
-      const prior = firstSeen.get(head.context.number);
-      const entries = new Map<string, number>();
-      for (const cancelId of activeCancelIds) {
-        const seenAt =
-          prior?.headRefOid === head.headRefOid
-            ? prior.entries.get(cancelId)
-            : undefined;
-        entries.set(cancelId, seenAt ?? now);
-      }
-      firstSeen.set(head.context.number, {
-        headRefOid: head.headRefOid,
-        entries,
-      });
-    },
-  };
-}
 async function noChecksCi(
   reader: T.GitHubReader,
   facts: OpenFacts,
@@ -233,14 +191,10 @@ export async function readSnapshot(args: {
       retryable: true,
       detail: `GitHub reports head ${facts.headRefOid}, not the expected head ${args.expectedHead}`,
     });
+  const confirmCancel = args.confirmCancel ?? alwaysConfirmsCancel;
   const [threads, checks] = await Promise.all([
     resolveReviewThreads(args.reader, args.context),
-    resolveHeadChecks(
-      args.reader,
-      facts,
-      args.expectedApps,
-      args.confirmCancel
-    ),
+    resolveHeadChecks(args.reader, facts, args.expectedApps, confirmCancel),
   ]);
   const failed = nonEmpty(
     checks.checks.filter(
@@ -252,8 +206,8 @@ export async function readSnapshot(args: {
       (check): check is T.PendingCheck => check.kind === "pending"
     )
   );
-  const observedCancelIds = new Set(checks.unfollowedCancelIds);
   let ci: T.CiState;
+  let cancelLag: CancelLag | null = null;
   if (checks.kind === "no-checks")
     ci = await noChecksCi(
       args.reader,
@@ -281,6 +235,17 @@ export async function readSnapshot(args: {
       all: checks.checks,
       hadPreviousPassingCi: merge.hadPreviousPassingCi,
     };
+    if (failed === null)
+      cancelLag = await readCancelLag({
+        reader: args.reader,
+        facts,
+        checks,
+        pending,
+        github: merge.github,
+        hadPreviousPassingCi: merge.hadPreviousPassingCi,
+        confirmCancel,
+        expectedApps: args.expectedApps,
+      });
     if (failed !== null)
       ci = {
         ...base,
@@ -289,85 +254,8 @@ export async function readSnapshot(args: {
         pending: pending ?? [],
         github: merge.github,
       };
-    else if (
-      pending !== null &&
-      merge.github.kind === "refused" &&
-      merge.github.headRollupState === "FAILURE" &&
-      pending.some((check) => check.reportedState === "CANCELLED")
-    ) {
-      // A held-pending cancelled check can itself make the rollup FAILURE,
-      // but check zero-run suites before deferring so an independent approval
-      // gate or startup_failure is not masked behind a stuck follower.
-      const suites = await args.reader.unsettledSuites(
-        facts.context,
-        facts.headRefOid,
-        checks.kind,
-        args.expectedApps ?? []
-      );
-      const suiteFailed = nonEmpty(
-        suites.checks.filter(
-          (check): check is T.FailedCheck & T.SuiteCheck =>
-            check.kind === "failed"
-        )
-      );
-      ci =
-        suiteFailed !== null
-          ? {
-              ...base,
-              all: [...checks.checks, ...suites.checks],
-              kind: "ci-failing",
-              failed: suiteFailed,
-              pending,
-              github: merge.github,
-            }
-          : { ...base, kind: "ci-pending", failed: [], pending };
-    } else if (
-      pending === null &&
-      merge.github.kind === "refused" &&
-      merge.github.headRollupState === "FAILURE" &&
-      (checks.replacedCancels.length > 0 ||
-        args.confirmCancel?.isActive(facts, "replaced-rollup") === true)
-    ) {
-      // A replaced cancel dropped beside an unrelated passing check can still
-      // lag in GitHub's commit rollup even after the cancelled row disappears
-      // from gh pr checks. Confirm across polls before failing as
-      // ci-github-rejected (suites were already read by resolveHeadChecks).
-      observedCancelIds.add("replaced-rollup");
-      const waiting =
-        args.confirmCancel !== undefined &&
-        !args.confirmCancel.isConfirmed(facts, "replaced-rollup")
-          ? (nonEmpty(
-              checks.replacedCancels.map(
-                (check): T.PendingCheck => ({
-                  ...check,
-                  kind: "pending",
-                  description:
-                    "cancelled check replaced; waiting for commit rollup to update",
-                })
-              )
-            ) ?? [
-              {
-                kind: "pending" as const,
-                name: "commit rollup",
-                reportedState: "CANCELLED",
-                description:
-                  "waiting for commit rollup to update after replaced cancel",
-                link: "",
-                workflow: "",
-              },
-            ])
-          : null;
-      ci =
-        waiting !== null
-          ? { ...base, kind: "ci-pending", failed: [], pending: waiting }
-          : {
-              ...base,
-              kind: "ci-github-rejected",
-              failed: [],
-              pending: [],
-              github: merge.github,
-            };
-    } else if (merge.github.kind === "refused")
+    else if (cancelLag !== null) ci = cancelLag.ci;
+    else if (merge.github.kind === "refused")
       ci = {
         ...base,
         kind: "ci-github-rejected",
@@ -395,7 +283,10 @@ export async function readSnapshot(args: {
       retryable: true,
       detail: `PR changed while collecting ${facts.headRefOid} against ${facts.baseRefName}: ${changed.join(", ")}`,
     });
-  args.confirmCancel?.observe(facts, observedCancelIds);
+  confirmCancel.observe(
+    facts,
+    cancelLag?.activeCancelIds ?? checks.unfollowedCancelIds
+  );
   return {
     kind: "open",
     context: args.context,

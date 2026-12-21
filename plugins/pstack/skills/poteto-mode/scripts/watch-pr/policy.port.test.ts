@@ -1,8 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { CANCEL_CONFIRM_SECONDS, cancelConfirmer } from "./cancel-confirm.ts";
 import { WatchDeadline } from "./deadline.ts";
 import {
-  CANCEL_CONFIRM_SECONDS,
-  cancelConfirmer,
   classifyPr,
   noChecksConfirmer,
   readSnapshot,

@@ -8,10 +8,14 @@ import {
 import { resolveHeadChecks } from "./head-checks.ts";
 import { landingRevision } from "./landing.ts";
 import {
-  ChecksUnavailable,
-  WatcherQueryError,
-  resolveReviewThreads,
-} from "./github.ts";
+  assertExpectedHead,
+  assertUnchanged,
+  mergeabilityUnknown,
+  noChecksCi,
+  noChecksConfirmer,
+  type NoChecksConfirmer,
+} from "./snapshot-guards.ts";
+import { WatcherQueryError, resolveReviewThreads } from "./github.ts";
 import { DeadlineExceeded, type WatchDeadline } from "./deadline.ts";
 import type * as T from "./types.ts";
 import { nonEmpty } from "./types.ts";
@@ -64,107 +68,12 @@ async function mergeAssessment(
     }),
   };
 }
-type OpenFacts = Extract<T.PullRequestFacts, { readonly state: "OPEN" }>;
-function hasMergeConflict(facts: OpenFacts): boolean {
-  return (
-    facts.mergeable === "CONFLICTING" ||
-    facts.mergeStateStatus === "DIRTY" ||
-    facts.mergeStateStatus === "CONFLICTING"
-  );
-}
-export type NoChecksConfirmer = (
-  head: Pick<OpenFacts, "context" | "headRefOid">
-) => boolean;
-// GitHub registers a fresh head's checks seconds after the push, during which
-// every read matches a repository with no CI. Across 67 pushes measured in six
-// repositories the first check appeared within 9 seconds.
-export const NO_CHECKS_CONFIRM_SECONDS = 60;
-export function noChecksConfirmer(
-  clock: Pick<WatchClock, "now">
-): NoChecksConfirmer {
-  const firstSeen = new Map<
-    T.PrNumber,
-    { readonly headRefOid: string; readonly at: number }
-  >();
-  return (head) => {
-    const now = clock.now();
-    const prior = firstSeen.get(head.context.number);
-    if (prior?.headRefOid === head.headRefOid)
-      return now - prior.at >= NO_CHECKS_CONFIRM_SECONDS;
-    firstSeen.set(head.context.number, {
-      headRefOid: head.headRefOid,
-      at: now,
-    });
-    return false;
-  };
-}
-const neverConfirms: NoChecksConfirmer = () => false;
-async function noChecksCi(
-  reader: T.GitHubReader,
-  facts: OpenFacts,
-  queuedWithoutRuns: readonly T.SuiteApp[],
-  confirmNoChecks = neverConfirms
-): Promise<T.CiNone | T.CiUnreported> {
-  const merge = await mergeAssessment(reader, facts);
-  const none = {
-    failed: [],
-    pending: [],
-    hadPreviousPassingCi: false,
-  } as const;
-  if (merge.anyCommitReported || merge.github.kind === "refused") {
-    if (merge.github.headRollupState === null && hasMergeConflict(facts))
-      return {
-        ...none,
-        kind: "ci-unreported",
-        hadPreviousPassingCi: merge.hadPreviousPassingCi,
-      };
-    throw new ChecksUnavailable(
-      `no checks reported on head ${facts.headRefOid}, but a commit on this PR has reported checks`
-    );
-  }
-  return confirmNoChecks(facts)
-    ? { ...none, kind: "ci-none", github: merge.github, queuedWithoutRuns }
-    : { ...none, kind: "ci-unreported" };
-}
 const AUTOMATION_TOKENS = [
   "bugbot",
   "security review",
   "pr review automation",
   "review automation",
 ] as const;
-const VERDICT_FACTS: Record<
-  Exclude<keyof T.PullRequestFacts, "context">,
-  true
-> = {
-  state: true,
-  mergedAt: true,
-  isDraft: true,
-  mergeable: true,
-  mergeStateStatus: true,
-  reviewDecision: true,
-  headRefOid: true,
-  headRefName: true,
-  baseRefName: true,
-  baseRefOid: true,
-};
-const mergeabilityUnknown = (facts: T.PullRequestFacts): boolean =>
-  facts.mergeable === "UNKNOWN" || facts.mergeStateStatus === "UNKNOWN";
-// GitHub may compute either field between reads. Ignore only the field
-// whose original value was unknown.
-const COMPUTED_ON_DEMAND: ReadonlySet<string> = new Set([
-  "mergeable",
-  "mergeStateStatus",
-]);
-const changedFacts = (
-  before: T.PullRequestFacts,
-  after: T.PullRequestFacts
-): string[] =>
-  (Object.keys(VERDICT_FACTS) as (keyof typeof VERDICT_FACTS)[])
-    .filter((fact) => before[fact] !== after[fact])
-    .filter(
-      (fact) => !(before[fact] === "UNKNOWN" && COMPUTED_ON_DEMAND.has(fact))
-    )
-    .map((fact) => `${fact} ${before[fact]} -> ${after[fact]}`);
 export async function readSnapshot(args: {
   readonly reader: T.GitHubReader;
   readonly context: T.PrContext;
@@ -180,17 +89,7 @@ export async function readSnapshot(args: {
     return { kind: "merged", context: args.context, facts };
   if (facts.state === "CLOSED")
     return { kind: "closed", context: args.context, facts };
-  // For about 2 s after a push, GitHub still reports the previous head with
-  // that head's merge state and checks.
-  if (
-    args.expectedHead !== undefined &&
-    !facts.headRefOid.startsWith(args.expectedHead)
-  )
-    throw new WatcherQueryError({
-      kind: "snapshot-changed",
-      retryable: true,
-      detail: `GitHub reports head ${facts.headRefOid}, not the expected head ${args.expectedHead}`,
-    });
+  assertExpectedHead(facts, args.expectedHead);
   const confirmCancel = args.confirmCancel ?? alwaysConfirmsCancel;
   const [threads, checks] = await Promise.all([
     resolveReviewThreads(args.reader, args.context),
@@ -209,8 +108,8 @@ export async function readSnapshot(args: {
   let ci: T.CiState;
   let cancelLag: CancelLag | null = null;
   if (checks.kind === "no-checks")
-    ci = await noChecksCi(
-      args.reader,
+    ci = noChecksCi(
+      await mergeAssessment(args.reader, facts),
       facts,
       checks.queuedWithoutRuns,
       args.confirmNoChecks
@@ -275,14 +174,7 @@ export async function readSnapshot(args: {
         queuedWithoutRuns: checks.queuedWithoutRuns,
       };
   }
-  const factsAfterChecks = await args.reader.pullRequest(args.context);
-  const changed = changedFacts(facts, factsAfterChecks);
-  if (changed.length > 0)
-    throw new WatcherQueryError({
-      kind: "snapshot-changed",
-      retryable: true,
-      detail: `PR changed while collecting ${facts.headRefOid} against ${facts.baseRefName}: ${changed.join(", ")}`,
-    });
+  assertUnchanged(facts, await args.reader.pullRequest(args.context));
   confirmCancel.observe(
     facts,
     cancelLag?.activeCancelIds ?? checks.unfollowedCancelIds
@@ -303,7 +195,10 @@ export async function readSnapshot(args: {
   };
 }
 const conflictBlocker = (row: T.PrSnapshot): T.MergeBlocker | null =>
-  row.kind === "open" && hasMergeConflict(row.facts)
+  row.kind === "open" &&
+  (row.facts.mergeable === "CONFLICTING" ||
+    row.facts.mergeStateStatus === "DIRTY" ||
+    row.facts.mergeStateStatus === "CONFLICTING")
     ? { kind: "merge-conflicts", pr: row.context, facts: row.facts }
     : null;
 function threadBlocker(row: T.PrSnapshot): T.MergeBlocker | null {

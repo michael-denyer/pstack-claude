@@ -3,12 +3,12 @@ import { CANCEL_CONFIRM_SECONDS, cancelConfirmer } from "./cancel-confirm.ts";
 import { WatchDeadline } from "./deadline.ts";
 import {
   classifyPr,
-  noChecksConfirmer,
   readSnapshot,
   runQueued,
   runSimple,
   selectTierMajorStackDecision,
 } from "./policy.ts";
+import { noChecksConfirmer } from "./snapshot-guards.ts";
 import {
   fakeReader,
   failedCheck,

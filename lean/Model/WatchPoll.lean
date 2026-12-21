@@ -5,7 +5,7 @@ Sources, in `plugins/pstack/skills/poteto-mode/scripts/watch-pr/`:
 
 * `policy.ts:397-400`  `queryBackoffSeconds`
 * `policy.ts:507-560`  `pollUntilTerminal`
-* `policy.ts:64-86`    `NO_CHECKS_CONFIRM_SECONDS`, `noChecksConfirmer`
+* `snapshot-guards.ts:20-42`    `NO_CHECKS_CONFIRM_SECONDS`, `noChecksConfirmer`
 * `deadline.ts:9-20`   `WatchDeadline`, `WatchDeadline.remaining`
 * `cli.ts:37-63,122-145,181-192`  the option ranges and the real clock
 
@@ -451,25 +451,25 @@ def stallOutcomes : List StepOutcome :=
 #eval stallOutcomes
 #guard stallOutcomes.length == 2 && stallOutcomes.all fun outcome => outcome == .continue_ || outcome == .sleep 0
 
-/-! ## 3. `noChecksConfirmer`, policy.ts:64-86 -/
+/-! ## 3. `noChecksConfirmer`, snapshot-guards.ts:20-42 -/
 
-/-- policy.ts:67. -/
+/-- snapshot-guards.ts:23. -/
 def NO_CHECKS_CONFIRM_SECONDS : Nat := 60
 
-/-- A value of the `firstSeen` map, policy.ts:71-74. `seenAt` is the field `at`. -/
+/-- A value of the `firstSeen` map, snapshot-guards.ts:27-30. `seenAt` is the field `at`. -/
 structure Sighting where
   headRefOid : Nat
   seenAt : Nat
 deriving Repr, DecidableEq
 
-/-- The `firstSeen` map of policy.ts:71, keyed by PR number. -/
+/-- The `firstSeen` map of snapshot-guards.ts:27, keyed by PR number. -/
 abbrev FirstSeen := Nat → Option Sighting
 
-/-- policy.ts:80-83 `firstSeen.set(pr, sighting)`. -/
+/-- snapshot-guards.ts:36-39 `firstSeen.set(pr, sighting)`. -/
 def firstSeenSet (firstSeen : FirstSeen) (pr : Nat) (sighting : Sighting) : FirstSeen :=
   fun n => if n = pr then some sighting else firstSeen n
 
-/-- One call of the closure, policy.ts:75-85: the map after the call and the
+/-- One call of the closure, snapshot-guards.ts:31-41: the map after the call and the
 result. Truncated `now - prior.seenAt` agrees with JavaScript, where a negative
 difference is also below 60. -/
 def confirm (firstSeen : FirstSeen) (now pr headRefOid : Nat) : FirstSeen × Bool :=
@@ -488,7 +488,7 @@ structure Call where
 deriving Repr, DecidableEq
 
 /-- The map after the calls in `past`, newest first, from the empty map of
-policy.ts:71. -/
+snapshot-guards.ts:27. -/
 def firstSeenAfter : List Call → FirstSeen
   | [] => fun _ => none
   | c :: older => (confirm (firstSeenAfter older) c.now c.pr c.headRefOid).1

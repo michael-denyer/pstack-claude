@@ -5,6 +5,7 @@ import { WatcherQueryError } from "./query-error.ts";
 import type * as T from "./types.ts";
 
 type OpenFacts = Extract<T.PullRequestFacts, { readonly state: "OPEN" }>;
+// conflictBlocker in policy.ts keeps upstream's copy of this test.
 function hasMergeConflict(facts: OpenFacts): boolean {
   return (
     facts.mergeable === "CONFLICTING" ||

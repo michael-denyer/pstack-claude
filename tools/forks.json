@@ -164,7 +164,7 @@
     },
     "plugins/pstack/skills/poteto-mode/scripts/watch-pr/github.test.ts": {
       "kind": "policy",
-      "why": "Adapts upstream's cases to the port's GitHub reader: a `reported` helper that narrows each check read to reported checks, rollup pages tagged `contexts`, the base revision read from `baseRef`, an empty `reviewDecision` rejected like any other unknown enum value, the `missing-field` query failure, `orderStack` taking the default branch and each head's repository in place of `isCrossRepository`, and a reader built with the shared deadline. The port's own cases are in the `*.port.test.ts` file of the module they cover.",
+      "why": "Adapts upstream's cases to the port's GitHub reader: a `reported` helper that narrows each check read to reported checks, rollup pages tagged `contexts`, the base revision read from `baseRef`, an empty `reviewDecision` rejected like any other unknown enum value, the `missing-field` query failure, `orderStack` taking the default branch and each head's repository in place of `isCrossRepository`, and a reader built with the shared deadline. The port's own cases are in the `*.port.test.ts` files.",
       "since": "0.9.24",
       "upstream": "not-proposed"
     },
@@ -176,7 +176,7 @@
     },
     "plugins/pstack/skills/poteto-mode/scripts/watch-pr/policy.test.ts": {
       "kind": "policy",
-      "why": "Adapts upstream's cases to the port's policy: the second facts read in the snapshot plan and the read it adds to each sweep, a stack wait that carries its reason, `evaluateQueue` without a clock reading, and the shared deadline in the poll loop. The port's own cases are in the `*.port.test.ts` file of the module they cover.",
+      "why": "Adapts upstream's cases to the port's policy: the second facts read in the snapshot plan and the read it adds to each sweep, a stack wait that carries its reason, `evaluateQueue` without a clock reading, and the shared deadline in the poll loop. The port's own cases are in the `*.port.test.ts` files.",
       "since": "0.9.24",
       "upstream": "not-proposed"
     },

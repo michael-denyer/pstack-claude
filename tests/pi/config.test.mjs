@@ -42,6 +42,20 @@ test.each(["minimax", "minimax-cn"])("MiniMax aliases stay on %s across Pi catal
   expect(resolveModel("fable", settings, sheet, parent, catalog)).toBe("custom/model");
 });
 
+test.each(["anthropic", "openrouter"])("Claude aliases on a session from %s prefer the 5.6 model when Pi's catalog lists it", (provider) => {
+  const settings = defaultSettings(() => 0);
+  const parent = `${provider}/parent`;
+  const oldCatalog = { find: () => undefined };
+  for (const [alias, preferred, fallback] of [
+    ["opus", "claude-opus-5-6", "claude-opus-5-5"], ["sonnet", "claude-sonnet-5-6", "claude-sonnet-5-5"],
+  ]) {
+    const catalog = { find: (p, id) => p === "anthropic" && id === preferred ? { id } : undefined };
+    expect(resolveModel(alias, settings, undefined, parent, catalog)).toBe(`anthropic/${preferred}`);
+    expect(resolveModel(alias, settings, undefined, parent, oldCatalog)).toBe(`anthropic/${fallback}`);
+    expect(resolveModel(alias, settings, parseSheet(`pi models: ${alias}=custom/model`), parent, catalog)).toBe("custom/model");
+  }
+});
+
 test.each(["openai", "openai-codex"])("OpenAI aliases prefer the 6.2 model in %s when its catalog lists it", (provider) => {
   const settings = defaultSettings(() => 0);
   const parent = `${provider}/parent`;

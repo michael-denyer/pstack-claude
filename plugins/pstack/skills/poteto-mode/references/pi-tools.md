@@ -62,7 +62,7 @@ Skills name models by the Claude aliases in their Models sections. On Pi, pass t
 | `sonnet` | `anthropic/claude-sonnet-5-5` | `openai/gpt-6.1-sol` | `openai-codex/gpt-6.1-sol` | `minimax/MiniMax-M3.1-Flash` | `minimax-cn/MiniMax-M3.1-Flash` |
 | `haiku` | `anthropic/claude-haiku-5-5` | `openai/gpt-6-luna` | `openai-codex/gpt-6-luna` | `minimax/MiniMax-M3.1-Flash` | `minimax-cn/MiniMax-M3.1-Flash` |
 
-On the two OpenAI providers, Pi first looks for the Codex default (`gpt-6.2-sol` for `opus`), worker (`gpt-6.2-sol` for `sonnet`), or strongest model (`gpt-6.2-astra` for `fable`) in the session's model registry. When that model is absent, Pi uses the ID in the table. For the strongest alias (`fable`), both MiniMax providers use `MiniMax-M4` when the session's model registry lists it, and the ID in the table otherwise.
+On the two OpenAI providers, Pi first looks for the Codex default (`gpt-6.2-sol` for `opus`), worker (`gpt-6.2-sol` for `sonnet`), or strongest model (`gpt-6.2-astra` for `fable`) in the session's model registry. When that model is absent, Pi uses the ID in the table. For the strongest alias (`fable`), both MiniMax providers use `MiniMax-M4` when the session's model registry lists it, and the ID in the table otherwise. The `anthropic` column's `opus` runs `anthropic/claude-opus-5-6` and its `sonnet` runs `anthropic/claude-sonnet-5-6` when the session's model registry lists that model, and the ID in the table otherwise.
 
 Pi warns that Anthropic bills Claude used through Pi per token, as extra usage, even on a Claude subscription. Pi shows that warning only in interactive mode, never for the `pi --mode rpc` children the `agent` tool runs.
 

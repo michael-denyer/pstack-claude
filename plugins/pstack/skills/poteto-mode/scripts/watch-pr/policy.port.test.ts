@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { CANCEL_CONFIRM_SECONDS, cancelConfirmer } from "./cancel-confirm.ts";
+import { unsettledSuiteChecks } from "./check-suites.ts";
 import { WatchDeadline } from "./deadline.ts";
 import {
   classifyPr,
@@ -15,11 +16,7 @@ import {
   passingCheck,
   pendingCheck,
 } from "./fakes.test-helper.ts";
-import {
-  mapRollupNode,
-  parseFastCheck,
-  unsettledSuiteChecks,
-} from "./github.ts";
+import { mapRollupNode, parseFastCheck } from "./github.ts";
 import type {
   Check,
   GitHubReader,

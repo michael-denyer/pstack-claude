@@ -7,6 +7,7 @@ import {
   BETWEEN_JOBS_MS,
   betweenJobsCheck,
   parseSuiteRead,
+  unsettledSuiteChecks,
 } from "./check-suites.ts";
 import { WatchDeadline } from "./deadline.ts";
 import {
@@ -23,7 +24,6 @@ import {
   resolveContext,
   resolveReviewThreads,
   runJson,
-  unsettledSuiteChecks,
 } from "./github.ts";
 import { fakeReader } from "./fakes.test-helper.ts";
 import type { PrContext } from "./types.ts";

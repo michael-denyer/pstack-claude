@@ -3,7 +3,7 @@ import { betweenJobsCheck } from "./check-suites.ts";
 import { type CliRuntime, main, parseArgs } from "./cli.ts";
 import { WatchDeadline } from "./deadline.ts";
 import { fakeReader } from "./fakes.test-helper.ts";
-import { unsettledSuiteChecks } from "./github.ts";
+import { unsettledSuiteChecks } from "./check-suites.ts";
 import type { GitHubReader } from "./types.ts";
 
 const silentIo = { stdout: () => {}, stderr: () => {} };

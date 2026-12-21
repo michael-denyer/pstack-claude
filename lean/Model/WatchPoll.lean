@@ -473,12 +473,12 @@ def firstSeenSet (firstSeen : FirstSeen) (pr : Nat) (sighting : Sighting) : Firs
 result. Truncated `now - prior.seenAt` agrees with JavaScript, where a negative
 difference is also below 60. -/
 def confirm (firstSeen : FirstSeen) (now pr headRefOid : Nat) : FirstSeen × Bool :=
-  match firstSeen pr with                                                          -- 76
+  match firstSeen pr with                                                          -- 33
   | some prior =>
-    if prior.headRefOid = headRefOid then                                          -- 77
-      (firstSeen, decide (now - prior.seenAt ≥ NO_CHECKS_CONFIRM_SECONDS))         -- 78
-    else (firstSeenSet firstSeen pr ⟨headRefOid, now⟩, false)                      -- 79-83, head changed
-  | none => (firstSeenSet firstSeen pr ⟨headRefOid, now⟩, false)                   -- 79-83, first sighting
+    if prior.headRefOid = headRefOid then                                          -- 34
+      (firstSeen, decide (now - prior.seenAt ≥ NO_CHECKS_CONFIRM_SECONDS))         -- 35
+    else (firstSeenSet firstSeen pr ⟨headRefOid, now⟩, false)                      -- 36-40, head changed
+  | none => (firstSeenSet firstSeen pr ⟨headRefOid, now⟩, false)                   -- 36-40, first sighting
 
 /-- One call of the closure: the clock reading and the head it was given. -/
 structure Call where

@@ -87,19 +87,14 @@ export async function readCancelLag(args: {
   readonly facts: Head;
   readonly checks: Extract<HeadChecks, { readonly kind: "reported" }>;
   readonly pending: T.NonEmpty<T.PendingCheck> | null;
+  readonly base: Pick<T.CiPending, "source" | "all" | "hadPreviousPassingCi">;
   readonly github: T.GitHubMergeAssessment;
-  readonly hadPreviousPassingCi: boolean;
   readonly confirmCancel: CancelConfirmer;
   readonly expectedApps?: readonly string[];
 }): Promise<CancelLag | null> {
-  const { facts, checks, pending, github, confirmCancel } = args;
+  const { facts, checks, pending, base, github, confirmCancel } = args;
   if (github.kind !== "refused" || github.headRollupState !== "FAILURE")
     return null;
-  const base = {
-    source: checks.source,
-    all: checks.checks,
-    hadPreviousPassingCi: args.hadPreviousPassingCi,
-  };
   if (pending !== null) {
     if (!pending.some((check) => check.reportedState === "CANCELLED"))
       return null;

@@ -140,8 +140,8 @@ export async function readSnapshot(args: {
         facts,
         checks,
         pending,
+        base,
         github: merge.github,
-        hadPreviousPassingCi: merge.hadPreviousPassingCi,
         confirmCancel,
         expectedApps: args.expectedApps,
       });

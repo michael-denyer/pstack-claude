@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const dir = process.env.FAKE_ORCA_DIR;
+const dir = process.env.FAKE_HOST_DIR;
 const argv = process.argv.slice(2);
 const script = existsSync(join(dir, "script.json")) ? JSON.parse(readFileSync(join(dir, "script.json"), "utf8")) : {};
 const [pidFile, workingFile, steerFile, piLog] = ["hc-pid", "hc-working", "hc-steer", "pi.jsonl"].map((name) => join(dir, name));

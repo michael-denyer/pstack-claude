@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/tab-child.ts";
-import { fakeCtx, flag, gitRepo, listAgents, readEntries, restore, resultText, useWorld, waitFor, withEnv } from "./harness.mjs";
+import { entriesIn, fakeCtx, flag, gitRepo, listAgents, readEntries, restore, resultText, useWorld, waitFor, withEnv } from "./harness.mjs";
 
 const setup = useWorld();
 
@@ -15,14 +15,14 @@ describe("pi agent host: orca", () => {
   const interactivePi = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
   const sheet = "pi agent host: orca\n";
   const tabPi = { pi: { command: interactivePi, args: [] } };
-  const inOrca = (w) => ({ ORCA_TERMINAL_HANDLE: "term_parent", ORCA_CLI_COMMAND: fakeOrca, ORCA_WORKTREE_ID: "repo::/path", FAKE_ORCA_DIR: w.agentDir, HC_TERMINAL_ID: undefined });
+  const inOrca = (w) => ({ ORCA_TERMINAL_HANDLE: "term_parent", ORCA_CLI_COMMAND: fakeOrca, ORCA_WORKTREE_ID: "repo::/path", FAKE_HOST_DIR: w.agentDir, HC_TERMINAL_ID: undefined });
   const outsideOrca = (w) => ({ ...inOrca(w), ORCA_TERMINAL_HANDLE: undefined, ORCA_STRUCTURED_SESSION: undefined });
-  const orcaCalls = (w) => (existsSync(join(w.agentDir, "calls.jsonl")) ? readEntries(join(w.agentDir, "calls.jsonl")) : []);
+  const orcaCalls = (w) => entriesIn(w.agentDir, "calls.jsonl");
   const modes = (w) => w.invocations().map((inv) => flag(inv, "--mode"));
   const callsOf = (w, command) => orcaCalls(w).filter((argv) => argv.slice(0, 2).join(" ") === command);
   const worktreeFlags = (w) => callsOf(w, "terminal create").map((argv) => argv.find((a) => a.startsWith("--worktree=")));
-  const created = (w) => (existsSync(join(w.agentDir, "worktrees.jsonl")) ? readEntries(join(w.agentDir, "worktrees.jsonl")) : []);
-  const tabs = (w) => (existsSync(join(w.agentDir, "pi.jsonl")) ? readEntries(join(w.agentDir, "pi.jsonl")) : []);
+  const created = (w) => entriesIn(w.agentDir, "worktrees.jsonl");
+  const tabs = (w) => entriesIn(w.agentDir, "pi.jsonl");
   const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
   const script = (w, value) => writeFileSync(join(w.agentDir, "script.json"), JSON.stringify(value));
   const workspaceOf = (w, id) => join(w.agentDir, "workspaces", `agent-${id}`);

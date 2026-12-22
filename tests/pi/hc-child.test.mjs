@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { HcChild, terminalTermination } from "../../plugins/pstack/pi/hc-child.ts";
 import { envScript } from "../../plugins/pstack/pi/tab-child.ts";
 import { replyIn, sessionFile } from "../../plugins/pstack/pi/transcript.ts";
-import { alive, readEntries, waitFor } from "./harness.mjs";
+import { INTERACTIVE_PI, useFakeHost } from "./fake-host.mjs";
+import { alive, waitFor } from "./harness.mjs";
 
 const entry = (role, content, extra = {}) => JSON.stringify({ type: "message", id: randomUUID().slice(0, 8), message: { role, content, ...extra } });
 const text = (value) => [{ type: "text", text: value }];
@@ -67,33 +68,23 @@ test("the env file sets the parent's variables, quoted for sh, and leaves the te
 
 describe("HcChild on a fake hc", () => {
   const PATH = process.env.PATH;
-  const roots = [];
-  const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
+  const host = useFakeHost();
   afterEach(() => {
     process.env.PATH = PATH;
-    delete process.env.FAKE_ORCA_DIR;
-    for (const root of roots.splice(0)) {
-      for (const { pid } of logged(root, "pi.jsonl")) if (alive(-pid)) process.kill(-pid, "SIGKILL");
-      rmSync(root, { recursive: true });
-    }
   });
 
   function launch(prompt, script = {}) {
-    const root = mkdtempSync(join(tmpdir(), "pstack-hc-"));
-    roots.push(root);
-    const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
-    for (const dir of ["bin", "work", "agents"]) mkdirSync(join(root, dir));
-    symlinkSync(fileURLToPath(new URL("./fake-hc.mjs", import.meta.url)), join(root, "bin", "hc"));
     // hc types the prompt and waits for the reply, so the pi in the terminal only has to stay up.
-    writeFileSync(join(root, "script.json"), JSON.stringify({ startDelay: 600_000, ...script }));
+    const { root, identity, piArgs, pi, log } = host.start({ startDelay: 600_000, ...script });
+    for (const dir of ["bin", "work"]) mkdirSync(join(root, dir));
+    symlinkSync(fileURLToPath(new URL("./fake-hc.mjs", import.meta.url)), join(root, "bin", "hc"));
     process.env.PATH = `${join(root, "bin")}:${PATH}`;
-    process.env.FAKE_ORCA_DIR = root;
     const started = [];
     const envFile = join(identity.sessionDir, "a1.env");
     const options = { cwd: join(root, "work"), env: { PSTACK_PROBE: "it's $HOME" }, envFile, graceMs: 300, transcript: () => sessionFile(identity), onStart: (pid) => started.push(pid) };
-    const child = new HcChild("a1", fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url)), ["--session-id", identity.sessionId, "--session-dir", identity.sessionDir], options, prompt);
-    const calls = (command) => logged(root, "calls.jsonl").filter((argv) => argv[0] === command);
-    return { child, envFile, started, calls, working: () => existsSync(join(root, "hc-working")), pi: () => logged(root, "pi.jsonl") };
+    const child = new HcChild("a1", INTERACTIVE_PI, piArgs, options, prompt);
+    const calls = (command) => log().filter((argv) => argv[0] === command);
+    return { child, envFile, started, calls, working: () => existsSync(join(root, "hc-working")), pi };
   }
 
   test("a run settles on its reply, keeps the environment off argv, and leaves no pi, terminal, or env file", async () => {

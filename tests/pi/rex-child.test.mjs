@@ -1,69 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { placeAfter, RexTerminal, rexSession } from "../../plugins/pstack/pi/rex-child.ts";
-import { SETTLE_POLL_MS, TabChild } from "../../plugins/pstack/pi/tab-child.ts";
 import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
-import { alive, readEntries, waitFor } from "./harness.mjs";
+import { GRACE, useTab } from "./fake-host.mjs";
+import { alive, waitFor } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 
 const FAKE_REX = fileURLToPath(new URL("./fake-rex.mjs", import.meta.url));
-const FAKE_PI = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
-const GRACE = 300;
 const PARENT = "block:parent";
-
-const scratch = [];
-const children = [];
 afterEach(stopRecording);
-afterEach(() => {
-  for (const child of children.splice(0)) child.signal("SIGKILL");
-  for (const dir of scratch.splice(0)) {
-    for (const { pid } of logged(dir, "pi.jsonl")) if (pid) kill(pid);
-    rmSync(dir, { recursive: true });
-  }
-  delete process.env.FAKE_ORCA_DIR;
-});
 
-const kill = (pid) => {
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {}
-};
-const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
-
-function launch(prompt, { script = {}, env = {}, callMs = 10_000, title = "--a title (a0123456789abcdef)", extraOpts = () => ({}) } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pstack-rex-")));
-  scratch.push(root);
-  const cwd = join(root, "work");
-  const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
-  mkdirSync(cwd);
-  mkdirSync(identity.sessionDir);
-  writeFileSync(join(root, "script.json"), JSON.stringify({ pollMs: SETTLE_POLL_MS, ...script }));
-  process.env.FAKE_ORCA_DIR = root;
-  const started = [];
-  const child = new TabChild(
-    new RexTerminal({ cli: FAKE_REX, block: PARENT }, callMs),
-    [FAKE_PI, "--session-id", identity.sessionId, "--session-dir", identity.sessionDir],
-    {
-      title,
-      cwd,
-      env,
-      files: join(identity.sessionDir, "a1"),
-      graceMs: GRACE,
-      transcript: () => sessionFile(identity),
-      onStart: (pid) => started.push(pid),
-      ...extraOpts(identity),
-    },
-    prompt,
-  );
-  children.push(child);
-  const calls = (...command) => logged(root, "calls.jsonl").filter((argv) => command.every((word, i) => argv[i] === word));
-  const leftovers = () => readdirSync(identity.sessionDir).filter((name) => name.startsWith("a1."));
-  return { child, root, cwd, started, calls, leftovers, pi: () => logged(root, "pi.jsonl") };
+const tab = useTab(({ callMs = 10_000 }) => new RexTerminal({ cli: FAKE_REX, block: PARENT }, callMs));
+function launch(prompt, options) {
+  const run = tab.launch(prompt, { title: "--a title (a0123456789abcdef)", ...options });
+  return { ...run, calls: (...command) => run.log().filter((argv) => command.every((word, i) => argv[i] === word)) };
 }
 
 describe("TabChild in a Rex tab", () => {

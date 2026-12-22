@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/tab-child.ts";
-import { flag, readEntries, resultText, useWorld, withEnv } from "./harness.mjs";
+import { entriesIn, flag, readEntries, resultText, useWorld, withEnv } from "./harness.mjs";
 
 const setup = useWorld();
 
@@ -22,8 +22,8 @@ describe("pi agent host: rex", () => {
     }
     return bin;
   };
-  const inRex = (w) => ({ REX_BLOCK: "block:parent", REX_BIN_DIR: rexBin(w), FAKE_ORCA_DIR: w.agentDir, HC_TERMINAL_ID: undefined, ORCA_TERMINAL_HANDLE: undefined, ORCA_STRUCTURED_SESSION: undefined });
-  const rexCalls = (w) => (existsSync(join(w.agentDir, "calls.jsonl")) ? readEntries(join(w.agentDir, "calls.jsonl")) : []);
+  const inRex = (w) => ({ REX_BLOCK: "block:parent", REX_BIN_DIR: rexBin(w), FAKE_HOST_DIR: w.agentDir, HC_TERMINAL_ID: undefined, ORCA_TERMINAL_HANDLE: undefined, ORCA_STRUCTURED_SESSION: undefined });
+  const rexCalls = (w) => entriesIn(w.agentDir, "calls.jsonl");
   const modes = (w) => w.invocations().map((inv) => flag(inv, "--mode"));
 
   test("an agent runs as an interactive pi in a Rex tab named after it, and its record names the host and the pid", async () => {

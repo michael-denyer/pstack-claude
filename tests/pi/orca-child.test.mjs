@@ -1,73 +1,25 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { OrcaTerminal, orcaSession } from "../../plugins/pstack/pi/orca-child.ts";
-import { envScript, SETTLE_POLL_MS, settledRun, TabChild } from "../../plugins/pstack/pi/tab-child.ts";
+import { envScript, settledRun } from "../../plugins/pstack/pi/tab-child.ts";
 import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
-import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
+import { GRACE, useTab } from "./fake-host.mjs";
+import { alive, waitFor, withEnv } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 
 const FAKE_ORCA = fileURLToPath(new URL("./fake-orca.mjs", import.meta.url));
-const FAKE_PI = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
-const GRACE = 300;
 afterEach(stopRecording);
 
-const scratch = [];
-const scratchDir = () => {
-  scratch.push(realpathSync(mkdtempSync(join(tmpdir(), "pstack-orca-"))));
-  return scratch.at(-1);
-};
-const children = [];
-afterEach(() => {
-  for (const child of children.splice(0)) child.signal("SIGKILL");
-  for (const dir of scratch.splice(0)) {
-    for (const { pid } of logged(dir, "pi.jsonl")) if (pid) kill(pid);
-    rmSync(dir, { recursive: true });
-  }
-  delete process.env.FAKE_ORCA_DIR;
-});
-
-const kill = (pid) => {
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {}
-};
-const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
-
-function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", callMs = 10_000, create, repo = false, extraOpts = () => ({}) } = {}) {
-  const root = scratchDir();
-  const cwd = join(root, cwdName);
-  const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
-  mkdirSync(cwd);
-  mkdirSync(identity.sessionDir);
-  if (repo) gitRepo(cwd);
-  writeFileSync(join(root, "script.json"), JSON.stringify({ pollMs: SETTLE_POLL_MS, ...script }));
-  process.env.FAKE_ORCA_DIR = root;
-  const started = [];
-  const child = new TabChild(
-    new OrcaTerminal({ cli: FAKE_ORCA, worktree: { id: "repo-1::/work/tree" } }, callMs, create && { timeoutMs: 60_000, ...create }),
-    [command, "--session-id", identity.sessionId, "--session-dir", identity.sessionDir, ...args],
-    {
-      title: "--a title",
-      cwd,
-      env,
-      files: join(identity.sessionDir, "a1"),
-      graceMs: GRACE,
-      transcript: () => sessionFile(identity),
-      onStart: (pid) => started.push(pid),
-      ...extraOpts(identity),
-    },
-    prompt,
-  );
-  children.push(child);
-  const calls = (command) => logged(root, "calls.jsonl").filter((argv) => argv[1] === command);
-  const leftovers = () => readdirSync(identity.sessionDir).filter((name) => name.startsWith("a1."));
-  return { child, root, cwd, identity, started, calls, leftovers, pi: () => logged(root, "pi.jsonl") };
+const tab = useTab(({ callMs = 10_000, create }) =>
+  new OrcaTerminal({ cli: FAKE_ORCA, worktree: { id: "repo-1::/work/tree" } }, callMs, create && { timeoutMs: 60_000, ...create }));
+const { scratchDir } = tab;
+function launch(prompt, options) {
+  const run = tab.launch(prompt, options);
+  return { ...run, calls: (command) => run.log().filter((argv) => argv[1] === command) };
 }
 
 describe("TabChild in an Orca tab", () => {

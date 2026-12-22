@@ -257,3 +257,6 @@ export async function withEnv(env, fn) {
 }
 
 export const readEntries = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+// The same for a log no fake may have written yet.
+export const entriesIn = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);

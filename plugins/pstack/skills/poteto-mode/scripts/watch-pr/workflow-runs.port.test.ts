@@ -208,11 +208,11 @@ describe("workflow runs identify current startup failures", () => {
     workflowPages: unknown,
     suites: unknown,
     checksRead: "reported" | "no-checks" = "reported"
-  ) =>
-    resolveWorkflowRunChecks(
-      parseWorkflowRunPages(workflowPages, head),
-      parseSuiteRead(suites, head, checksRead)
-    ).checks;
+  ) => {
+    const read = parseSuiteRead(suites, head, checksRead);
+    const headRuns = parseWorkflowRunPages(workflowPages, head);
+    return resolveWorkflowRunChecks(headRuns, read).checks;
+  };
 
   it("blocks on a current startup failure beside reported checks", () => {
     expect(resolve(pages(run()), suitePages())).toMatchObject([

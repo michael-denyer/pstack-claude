@@ -1,6 +1,17 @@
 import { isRecord, missing } from "./query-error.ts";
 import { text } from "./landing.ts";
-import type { CheckRead, SuiteApp, SuiteCheck, SuiteRead } from "./types.ts";
+import type {
+  CheckRead,
+  PrContext,
+  SuiteApp,
+  SuiteCheck,
+  SuiteRead,
+} from "./types.ts";
+import {
+  agentSuiteIds,
+  mergeWorkflowRunChecks,
+  resolveWorkflowRunChecks,
+} from "./workflow-runs.ts";
 
 export interface ActionsSuiteEvidence {
   readonly id: number;
@@ -283,4 +294,55 @@ export function suiteReadOf(parsed: ParsedSuiteRead): SuiteRead {
     checks: parsed.entries.map((entry) => entry.check),
     queuedWithoutRuns: parsed.queuedWithoutRuns,
   };
+}
+
+export async function readUnsettledSuites(args: {
+  /** Every page of a REST list, parsed. `label` names the read in an error. */
+  readonly slurp: (path: string, label?: string) => Promise<unknown>;
+  readonly workflowRunPages: () => Promise<unknown>;
+  readonly now: () => number;
+  readonly context: PrContext;
+  readonly head: string;
+  readonly checksRead: CheckRead["kind"];
+  readonly expectedApps: readonly string[];
+}): Promise<SuiteRead> {
+  const { slurp, workflowRunPages, head } = args;
+  const repo = `repos/${args.context.owner}/${args.context.repo}`;
+  const read = parseSuiteRead(
+    await slurp(
+      `${repo}/commits/${head}/check-suites?per_page=100`,
+      "gh api check-suites"
+    ),
+    head,
+    args.checksRead,
+    args.expectedApps
+  );
+  const betweenJobs: SuiteCheckEntry[] = [];
+  for (const suite of read.runningActionsSuites) {
+    const check = betweenJobsCheck(
+      suite,
+      await slurp(
+        `${repo}/check-suites/${suite.id}/check-runs?filter=latest&per_page=100`
+      ),
+      args.now()
+    );
+    if (check !== null) betweenJobs.push({ suiteId: suite.id, check });
+  }
+  // gh does not list Copilot's code review, whose job starts queued.
+  let workflowPages = betweenJobs.length > 0 ? await workflowRunPages() : null;
+  const agents: ReadonlySet<number | null> =
+    workflowPages === null ? new Set() : agentSuiteIds(workflowPages, head);
+  const parsed = {
+    ...read,
+    entries: [
+      ...read.entries,
+      ...betweenJobs.filter((entry) => !agents.has(entry.suiteId)),
+    ],
+  };
+  if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
+  workflowPages ??= await workflowRunPages();
+  return mergeWorkflowRunChecks(
+    parsed,
+    resolveWorkflowRunChecks(workflowPages, parsed, head)
+  );
 }

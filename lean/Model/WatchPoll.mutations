@@ -72,7 +72,7 @@ mutation backoff arguments swapped
 -         let retryInSeconds := remaining.cap (queryBackoffSeconds o.interval failures)
 +         let retryInSeconds := remaining.cap (queryBackoffSeconds failures o.interval)
 
-# noChecksConfirmer, policy.ts:64-86
+# noChecksConfirmer, snapshot-guards.ts:20-42
 
 mutation confirmation window shortened to 30 seconds
 - def NO_CHECKS_CONFIRM_SECONDS : Nat := 60

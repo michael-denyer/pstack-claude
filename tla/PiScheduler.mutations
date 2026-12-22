@@ -1,8 +1,8 @@
 # Mutations for mutate.py. Each one swaps a piece of PiScheduler.tla for a
 # plausible bug in schedule.ts and names the one property that must fail on
 # it. Each mutation runs on one host where the unmutated spec passes every
-# property it checks, strict unless the bug needs CompactCmd, so a DETECTED
-# line is the mutation's doing.
+# property it checks, strict unless the bug needs CompactCmd or StartGap, so a
+# DETECTED line is the mutation's doing.
 
 mutation scheduleWakeup does not cancel the pending wakeup first
 detects OneWakeup
@@ -56,6 +56,31 @@ detects StartSurvivesRuns
 only strict w=2
 - /\ sealed' = (sealed \/ midRun)
 + /\ sealed' = (sealed \/ running)
+
+# A bug this port had: Pi reads idle while it prepares a prompt, and a /loop typed
+# then did not seal the slot. The run re-armed the loop /loop stop had ended.
+mutation /loop does not see a prompt in transit
+detects NoRearmByCutRun
+only host=gap
+- LET midRun == ~Idle \/ run = "transit" IN
++ LET midRun == ~Idle IN
+
+mutation a due wakeup is delivered beside the prompt in transit that /loop cut off
+detects NoRearmByCutRun
+only host=gap
+-   /\ ~sealed
+-   /\ wtimer' = [wtimer EXCEPT ![w] = "off"]
++   /\ wtimer' = [wtimer EXCEPT ![w] = "off"]
+
+mutation a seal outlasts a prompt that led to no run
+detects FreshRunNotRefused
+only host=gap
+-   /\ ~down /\ run = "transit"
+-   /\ run' = "none" /\ startedBy' = None
+-   /\ IdleUnseals
++   /\ ~down /\ run = "transit"
++   /\ run' = "none" /\ startedBy' = None
++   /\ sealed' = sealed
 
 # A bug this port had: a /loop during a manual compaction sealed the slot
 # against a run that was not there, and the next run was refused.

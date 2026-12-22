@@ -1,7 +1,8 @@
 // A Pi extension for the runtime tests. It registers a scripted model, so no
-// credentials or model calls are needed, and holds Pi inside the hook named by
-// the /hold command until /release, so a test can type into that moment. It
-// reports "held: <hook>" as a notification when Pi gets there.
+// credentials or model calls are needed, and holds Pi inside a hook from
+// "/hold <hook>" until "/release <hook>", so a test can type into that moment. It
+// reports "held: <hook>" as a notification when Pi gets there. "/release input
+// drop" makes the input hook keep the prompt it held, so no run follows.
 //
 // The model calls schedule_wakeup whenever a user or custom message asks for a
 // turn, then answers "done" to the tool's result.
@@ -16,18 +17,23 @@ export default function gated(pi) {
   faux.setResponses(Array.from({ length: 20 }, () => answer));
   pi.registerProvider(faux.provider);
 
-  let held;
-  let release = () => {};
+  const held = new Set();
+  const release = new Map();
   const gate = async (hook, ctx) => {
-    if (held !== hook) return;
-    held = undefined;
-    const released = new Promise((resolve) => (release = resolve));
+    if (!held.delete(hook)) return;
+    const released = new Promise((resolve) => release.set(hook, resolve));
     ctx.ui.notify(`held: ${hook}`);
-    await released;
+    return released;
   };
-  pi.registerCommand("hold", { handler: async (hook) => void (held = hook) });
-  pi.registerCommand("release", { handler: async () => release() });
-  pi.on("before_agent_start", (_event, ctx) => gate("before_agent_start", ctx));
+  pi.registerCommand("hold", { handler: async (hook) => void held.add(hook) });
+  pi.registerCommand("release", {
+    handler: async (args) => {
+      const [hook, how] = args.split(" ");
+      release.get(hook)(how);
+    },
+  });
+  pi.on("input", async (_event, ctx) => ((await gate("input", ctx)) === "drop" ? { action: "handled" } : undefined));
+  pi.on("before_agent_start", async (_event, ctx) => void (await gate("before_agent_start", ctx)));
   pi.on("session_before_compact", async ({ preparation }, ctx) => {
     await gate("session_before_compact", ctx);
     const { firstKeptEntryId, tokensBefore } = preparation;

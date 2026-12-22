@@ -145,6 +145,9 @@ export function selectChecker(env) {
   };
 }
 
+const checkConfig = (constants, checks) =>
+  ["SPECIFICATION Spec", ...constants.map(([name, value]) => `CONSTANT ${name} = ${value}`), ...checks, ""].join("\n");
+
 function runChecker({ checker, moduleFile, cfgFile, cfgBody, scratch, reach = false }) {
   const metaDir = join(scratch, "states");
   rmSync(metaDir, { recursive: true, force: true });
@@ -193,6 +196,12 @@ if (isMain(import.meta.url)) {
   const resolvedReaches = reaches.map((reach) => ({ reach, base: resolveReachBase(reach, runs) }));
   const scratch = mkdtempSync(join(tmpdir(), "pstack-tla-check-"));
   let failures = 0;
+  const report = (ok, res, line) => {
+    console.log(`${ok ? "PASS" : "FAIL"} ${line}`);
+    if (ok) return;
+    failures++;
+    console.error(failureDetail(res));
+  };
 
   try {
     for (const spec of new Set([...runs.map((r) => r.spec), ...reaches.map((r) => r.spec)])) {
@@ -200,24 +209,15 @@ if (isMain(import.meta.url)) {
     }
 
     for (const run of runs) {
-      const lines = ["SPECIFICATION Spec"];
-      for (const [k, v] of run.constants) lines.push(`CONSTANT ${k} = ${v}`);
-      for (const inv of run.invariants) lines.push(`INVARIANT ${inv}`);
-      for (const prop of run.properties) lines.push(`PROPERTY ${prop}`);
-
+      const checks = [...run.invariants.map((name) => `INVARIANT ${name}`), ...run.properties.map((name) => `PROPERTY ${name}`)];
       const res = runChecker({
         checker,
         moduleFile: run.spec,
         cfgFile: "check.cfg",
-        cfgBody: `${lines.join("\n")}\n`,
+        cfgBody: checkConfig(run.constants, checks),
         scratch,
       });
-      const ok = runPassed(run, res);
-      console.log(`${ok ? "PASS" : "FAIL"} [${run.expectFail ? "expected-fail" : "pass"}] ${run.label} (exit ${res.status})`);
-      if (!ok) {
-        failures++;
-        console.error(failureDetail(res));
-      }
+      report(runPassed(run, res), res, `[${run.expectFail ? "expected-fail" : "pass"}] ${run.label} (exit ${res.status})`);
     }
 
     for (const { reach, base } of resolvedReaches) {
@@ -229,24 +229,17 @@ if (isMain(import.meta.url)) {
         `---- MODULE ${wrapperMod} ----\nEXTENDS ${baseMod}\nNot_${reach.pred} == ~(${reach.pred})\n====\n`,
         "utf8",
       );
-      const lines = ["SPECIFICATION Spec"];
-      for (const [k, v] of base.constants) lines.push(`CONSTANT ${k} = ${v}`);
-      lines.push(`INVARIANT Not_${reach.pred}`);
       const res = runChecker({
         checker,
         moduleFile: wrapperFile,
         cfgFile: "reach.cfg",
-        cfgBody: `${lines.join("\n")}\n`,
+        cfgBody: checkConfig(base.constants, [`INVARIANT Not_${reach.pred}`]),
         scratch,
         reach: true,
       });
       // A violation of Not_<pred> proves the reach predicate was reached.
       const ok = !res.error && invariantViolated(res.status, `${res.stdout}\n${res.stderr}`, `Not_${reach.pred}`);
-      console.log(`${ok ? "PASS" : "FAIL"} [reach] ${reach.pred} (${reach.target}, exit ${res.status})`);
-      if (!ok) {
-        failures++;
-        console.error(failureDetail(res));
-      }
+      report(ok, res, `[reach] ${reach.pred} (${reach.target}, exit ${res.status})`);
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });

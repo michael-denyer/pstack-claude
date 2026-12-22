@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,7 +11,7 @@ import {
 import { dirname, join } from "node:path";
 
 import { which } from "./detect.mjs";
-import { stagePlugin, withoutNodeModules } from "./bundle.mjs";
+import { entryExists, stagePlugin, withoutNodeModules } from "./bundle.mjs";
 
 export function describeStep(step) {
   switch (step.kind) {
@@ -54,34 +53,25 @@ function spawnArgv(argv, ctx) {
     : { ok: false, detail: `exit ${result.status ?? result.signal}` };
 }
 
-const exists = (path) => {
-  try {
-    lstatSync(path);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 // Each executor returns { ok, skipped?, detail? }.
 const EXECUTORS = {
   run: (step, ctx) => spawnArgv(step.argv, ctx),
   manual: () => ({ ok: true, manual: true }),
   copy: (step) => {
     const present = { ok: true, skipped: true, detail: `${step.to} already present, see README update steps` };
-    if (exists(step.to)) return present;
+    if (entryExists(step.to)) return present;
     const parent = dirname(step.to);
     mkdirSync(parent, { recursive: true });
     const temp = mkdtempSync(join(parent, ".pstack-copy-"));
     try {
       const plugin = join(temp, "plugin");
       cpSync(step.from, plugin, { recursive: true, filter: withoutNodeModules(step.from) });
-      if (exists(step.to)) return present;
+      if (entryExists(step.to)) return present;
       try {
         renameSync(plugin, step.to);
       } catch (error) {
         // Another installer may have published its complete copy first.
-        if (["EEXIST", "ENOTEMPTY", "EPERM", "ENOTDIR"].includes(error.code) && exists(step.to)) return present;
+        if (["EEXIST", "ENOTEMPTY", "EPERM", "ENOTDIR"].includes(error.code) && entryExists(step.to)) return present;
         throw error;
       }
       return { ok: true };
@@ -101,7 +91,7 @@ const EXECUTORS = {
     const kept = [];
     for (const name of names) {
       const target = join(step.to, name);
-      if (exists(target)) {
+      if (entryExists(target)) {
         kept.push(name);
         continue;
       }

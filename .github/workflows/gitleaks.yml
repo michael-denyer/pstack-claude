@@ -49,8 +49,10 @@ jobs:
       # them when the version changes.
       # git log shows no content for a file that .gitattributes marks -diff, or
       # that holds a NUL byte, so --text makes it show every file as text.
-      # gitleaks skips a file, without an error, when its name or the name it was
-      # renamed from ends in a backslash, so fail on those too.
+      # git log shows only the edits to a renamed file, and gitleaks may have
+      # skipped the old name, such as *.svg. --no-renames shows the whole file.
+      # gitleaks skips a file, without an error, when its name ends in a
+      # backslash, so fail on those too.
       # A commit cannot turn the scan off for itself: gitleaks reads neither its
       # .gitleaks.toml, nor its .gitleaksignore, nor its gitleaks:allow comments.
       # To allow a false positive, extend the config that the step writes.
@@ -69,9 +71,9 @@ jobs:
             exit 1
           }
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            log_opts="--text --diff-merges=first-parent $BASE_SHA..HEAD"
+            log_opts="--text --no-renames --diff-merges=first-parent $BASE_SHA..HEAD"
           else
-            log_opts="--text --diff-merges=first-parent --full-history --all"
+            log_opts="--text --no-renames --diff-merges=first-parent --full-history --all"
           fi
           git_stderr="$RUNNER_TEMP/git-log.stderr"
           status=0
@@ -91,7 +93,7 @@ jobs:
           # shellcheck disable=SC2086
           git log --format= --name-status -z --diff-filter=d $log_opts > "$names"
           if LC_ALL=C tr '\n\0' ' \n' < "$names" | LC_ALL=C grep '\\$'; then
-            fail "gitleaks cannot scan a file whose name, or the name it was renamed from, ends in a backslash"
+            fail "gitleaks cannot scan a file whose name ends in a backslash"
           fi
           config="$RUNNER_TEMP/gitleaks.toml"
           printf '[extend]\nuseDefault = true\n' > "$config"

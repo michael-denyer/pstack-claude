@@ -106,12 +106,12 @@ describe("the secret scan step", () => {
   test("scans the commits after the base", () => {
     const base = commit("a.txt", "one\n");
     commit("b.txt", "two\n");
-    expect(scan(base)).toMatchObject({ passed: true, logOpts: `--text --diff-merges=first-parent ${base}..HEAD`, commands: [] });
+    expect(scan(base)).toMatchObject({ passed: true, logOpts: `--text --no-renames --diff-merges=first-parent ${base}..HEAD`, commands: [] });
   });
 
   test("scans the full history when the base commit is absent", () => {
     commit("a.txt", "one\n");
-    expect(scan("0".repeat(40))).toMatchObject({ passed: true, logOpts: "--text --diff-merges=first-parent --full-history --all" });
+    expect(scan("0".repeat(40))).toMatchObject({ passed: true, logOpts: "--text --no-renames --diff-merges=first-parent --full-history --all" });
   });
 
   test.each(["-diff", "binary"])("shows gitleaks a text file that .gitattributes marks %s", (attribute) => {
@@ -126,6 +126,15 @@ describe("the secret scan step", () => {
   test("shows gitleaks a file that holds a NUL byte", () => {
     const base = commit("a.txt", "one\n");
     commit("data.dat", "\0\ncontent to scan\n");
+    expect(scan(base).shown).toContain("+content to scan");
+  });
+
+  // gitleaks skips some names, such as *.svg, so it may never have read the content under the old name.
+  test("shows gitleaks the whole of a renamed file", () => {
+    commit("image.svg", "content to scan\n");
+    const base = commit("a.txt", "one\n");
+    git("mv", "image.svg", "config.env");
+    git("commit", "-m", "rename");
     expect(scan(base).shown).toContain("+content to scan");
   });
 
@@ -193,18 +202,22 @@ describe("the secret scan step", () => {
       expect(scan(added)).toMatchObject(refused);
     });
 
-    test("fails when the file is renamed to an ordinary name", () => {
-      const base = commit("old\\", lines);
-      git("mv", "old\\", "new.txt");
-      commit("new.txt", `${lines}more\n`);
+    test("fails when an ordinary file is renamed to it", () => {
+      const base = commit("old.txt", lines);
+      git("mv", "old.txt", "new\\");
+      git("commit", "-m", "rename");
       expect(scan(base)).toMatchObject(refused);
     });
 
-    test("passes when the file is only deleted", () => {
-      const base = commit("old\\", lines);
+    test("passes when the file is deleted or renamed to an ordinary name", () => {
+      const added = commit("old\\", lines);
+      git("mv", "old\\", "new.txt");
+      git("commit", "-m", "rename");
+      expect(scan(added)).toMatchObject({ passed: true, commands: [] });
+      const again = commit("old\\", lines);
       git("rm", "old\\");
       git("commit", "-m", "delete");
-      expect(scan(base)).toMatchObject({ passed: true, commands: [] });
+      expect(scan(again)).toMatchObject({ passed: true, commands: [] });
     });
 
     test("passes when the backslash is not at the end", () => {

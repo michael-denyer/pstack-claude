@@ -28,11 +28,12 @@
        whose callback has not started (Node's timer lists).
    A2  schedule_wakeup runs only while a run is active, and the active run is
        the only caller.
-   A3  ctx.isIdle() is false exactly while a run is active or a manual
-       compaction is in progress. Pi's AgentSession.isIdle reads the run-active
-       flag and AgentSession.isCompacting. isCompacting is also true during an
-       automatic compaction, which happens only inside a run, and during a
-       branch summary, which `compacting` stands for too.
+   A3  ctx.isIdle() is false exactly while a run is starting or active, or a
+       manual compaction is in progress. Pi's AgentSession.isIdle reads the
+       run-active flag, which AgentSession._startRun sets first, and
+       AgentSession.isCompacting. isCompacting is also true during an automatic
+       compaction, which happens only inside a run, and during a branch
+       summary, which `compacting` stands for too.
    A4  Every active run ends, and Pi then clears the run and calls the
        agent_settled handler with no timer or input task between the two.
        AgentSession._emitAgentSettled does both. An agent_settled handler of
@@ -48,35 +49,40 @@
        run starts. In real time: the session stays idle for IDLE_RETRY_MS.
        Weak fairness is not enough. The mutation "only weak fairness" in
        PiScheduler.mutations gives the starvation trace.
-   A9  Pi emits agent_start to extensions in the same task chain that sets
-       its run-active flag, and agent_settled follows every run, aborted or
-       failed. So the extension's `running` flag is TRUE exactly while
-       run = "active", and no schedule_wakeup call precedes agent_start.
-       The last clause holds: pi-agent-core's runAgentLoop emits agent_start
-       before any model call.
-       The end of a run holds on 1.8.0. AgentSession._startRun is the only way
-       into a run, and its finally calls _emitAgentSettled. A start that fails
-       in _prepareRun emits neither event. On 1.5.1, A3, A4 and A9 all fail
-       when two prompts reach an idle session in one tick: the second prompt
-       fails, and its finally settles the session while the first run is still
-       active. Pi 1.8.0 fixed that (issue 12186 in earendil-works/pi).
-       The start does not hold on either. _startRun sets the flag and then
-       awaits _prepareRun, which can compact the session and runs the
-       before_agent_start hooks, all before agent_start. An agent_start handler
-       of another extension that Pi calls first, and that waits, makes the
-       window longer. In that window isIdle() is false and `running` is FALSE.
-       A /loop command typed there does not seal the slot, so the run can
-       replace the new loop's start, or re-arm the loop that /loop stop ended.
-       The model reaches the second outcome with StartGap, because /loop stop
-       reads `running` and not isIdle(). No action below covers the first.
+   A9  agent_settled follows every agent_start, aborted or failed, so the
+       extension's `running` flag is TRUE exactly while run = "active". No
+       schedule_wakeup call precedes agent_start: pi-agent-core's runAgentLoop
+       emits it before any model call.
+       AgentSession._startRun is the only way into a run. It sets the
+       run-active flag and then awaits _prepareRun, which can compact the
+       session and runs the before_agent_start hooks, all before agent_start.
+       An agent_start handler of another extension that Pi calls first, and
+       that waits, makes the window longer. The window is run = "starting":
+       isIdle() is false and `running` is FALSE. A start that fails in
+       _prepareRun emits neither event (StartFails). The finally of a run that
+       started calls _emitAgentSettled.
+       On 1.5.1, A3, A4 and A9 all fail when two prompts reach an idle session
+       in one tick: the second prompt fails, and its finally settles the
+       session while the first run is still active. Pi 1.8.0 fixed that (issue
+       12186 in earendil-works/pi).
+   A10 ctx.waitForIdle() resolves when the session is next idle, and the
+       callback that schedule.ts#Scheduler.seal gives it runs before any later
+       task. Pi's interactive, rpc and print modes all bind
+       AgentSession.waitForIdle. An SDK host that binds no command actions gets
+       one that resolves at once. On such a host a seal set before agent_start
+       ends at once, and the run being started can re-arm the loop.
+   A11 No run starts during a manual compaction. Pi does start one there for a
+       message sent with triggerTurn, such as the notice of a pstack agent that
+       ends. When /loop was also typed in that compaction, that run's
+       schedule_wakeup calls are refused until it settles.
 
    Three constants switch on host behaviour that the comments in schedule.ts
    assume away. With all three FALSE every property holds.
    CompactCmd  the user can run /loop while a manual compaction is in
                progress (Pi's InteractiveMode.setupEditorSubmitHandler runs
                an extension command at once then).
-   StartGap    a prompt sent to an idle session becomes an active run in a
-               later task, so isIdle() stays true in between. Pi's
+   StartGap    a prompt sent to an idle session starts its run in a later
+               task, so isIdle() stays true in between. Pi's
                AgentSession.prompt awaits input hooks and an auth check before
                _startRun. AgentSession.sendCustomMessage, which carries what
                the agent's own wakeups send, calls _startRun at once. The
@@ -95,14 +101,14 @@ L == 1..MaxLoops     \* one id per startLoop call
 VARIABLES
   slot, loop, selfPaced, sealed,   \* schedule.ts#Scheduler.wakeup, schedule.ts#Scheduler.loop,
                                    \* schedule.ts#Scheduler.selfPaced, schedule.ts#Scheduler.sealed
-  running,                         \* schedule.ts#Scheduler.running: a run is in flight
+  running,                         \* schedule.ts#Scheduler.running: Pi has emitted agent_start for the run
   wtimer, ltimer,                  \* Node's timers: "off", "armed", or "due" (delay passed, callback not yet run)
   run, compacting, down,           \* the Pi session
   startedBy,                       \* the wakeup whose prompt started the current run, else None
   nextW, nextL, wby, wkind,        \* next free id; who scheduled each wakeup ("cmd": /loop during a run,
                                    \* "compact": /loop during a compaction) and what its prompt is
   fired, cancelled,                \* history: wakeups delivered; wakeups cancelled or replaced
-  cut,                             \* history: the user ran /loop while the current run was in flight
+  cut,                             \* history: the user ran /loop while the current run was starting or active
   quiet,                           \* history: the last /loop was "stop" and no run was in flight
   refusedFresh, startStolen        \* history: a run that was not cut was refused; a run cancelled a /loop start
 
@@ -120,8 +126,9 @@ Init == /\ slot = None /\ loop = None /\ selfPaced = FALSE /\ sealed = FALSE /\ 
         /\ fired = {} /\ cancelled = {}
         /\ cut = FALSE /\ quiet = FALSE /\ refusedFresh = FALSE /\ startStolen = FALSE
 
-Idle == run # "active" /\ ~compacting                  \* ctx.isIdle()
-Started == IF StartGap THEN "transit" ELSE "active"    \* the run state after a prompt on an idle session
+InFlight == run \in {"starting", "active"}              \* Pi's run-active flag
+Idle == ~InFlight /\ ~compacting                       \* ctx.isIdle()
+Started == IF StartGap THEN "transit" ELSE "starting"  \* the run state after a prompt on an idle session
 Pending == IF slot = None THEN {} ELSE {slot}
 StartPending == slot # None /\ wby[slot] # "tool"      \* a /loop start waits in the slot
 LiveW == {w \in W : wtimer[w] # "off"}
@@ -151,26 +158,32 @@ StartLoop == /\ nextL <= MaxLoops
              /\ loop' = nextL /\ nextL' = nextL + 1
 
 \* /loop, a due wakeup or a loop tick sends a prompt to an idle session. With no
-\* gap the run is active at once and Pi emits schedule.ts#agent_start (A9).
-Fire(by) == run' = Started /\ running' = (Started = "active") /\ startedBy' = by
+\* gap Pi starts the run at once.
+Fire(by) == run' = Started /\ startedBy' = by /\ UNCHANGED running
+
+\* The session turns idle with no agent_settled: a start failed or a compaction
+\* ended. ctx.waitForIdle() resolves, which clears the seal if
+\* schedule.ts#Scheduler.seal set it before agent_start. `running` has not
+\* changed since then.
+IdleUnseals == sealed' = (sealed /\ running)
 
 \* The user types /loop stop, /loop <interval> <prompt> ("fixed") or
 \* /loop <prompt> ("dynamic"): schedule.ts#/loop. Each one calls
-\* schedule.ts#Scheduler.stopAll first. The first prompt waits whenever the
-\* session is not idle; the seal needs a run in flight.
+\* schedule.ts#Scheduler.stopAll first. On a busy session it seals the slot
+\* (schedule.ts#Scheduler.seal), and the first prompt waits.
 Cmd(c) ==
   LET midRun == ~Idle IN
   /\ ~down
   /\ compacting => CompactCmd
-  /\ sealed' = (sealed \/ running)                                     \* stopAll(running)
+  /\ sealed' = (sealed \/ midRun)                                      \* stopAll(nextIdle)
   /\ selfPaced' = (c = "dynamic")                                      \* stopAll, then schedule.ts#Scheduler.startSelfPaced
   /\ IF c = "fixed" THEN StartLoop ELSE StopLoop                       \* stopAll, then startLoop
-  /\ IF c # "stop" /\ midRun THEN Arm(IF running THEN "cmd" ELSE "compact", "plain") ELSE Cancel  \* stopAll, then scheduleWakeup
+  /\ IF c # "stop" /\ midRun THEN Arm(IF compacting THEN "compact" ELSE "cmd", "plain") ELSE Cancel  \* stopAll, then scheduleWakeup
   /\ IF c # "stop" /\ ~midRun THEN Fire(None) ELSE UNCHANGED <<run, running, startedBy>>
   \* A start that lands in the StartGap window sends its first prompt into the
   \* run in transit. That run's re-arm may then be the new loop's own, so only
   \* a stop marks the run in transit as cut.
-  /\ cut' = (cut \/ run = "active" \/ (run = "transit" /\ c = "stop"))
+  /\ cut' = (cut \/ InFlight \/ (run = "transit" /\ c = "stop"))
   /\ quiet' = (c = "stop" /\ run = "none")
   /\ UNCHANGED <<compacting, down, fired, refusedFresh, startStolen>>
 
@@ -215,8 +228,7 @@ Retry(w) ==
 \* A due wakeup on an idle session: schedule.ts#Scheduler.scheduleWakeup clears the
 \* handle, then delivers. A "/loop <prompt>" prompt is the self-paced re-arm:
 \* schedule.ts#schedule_wakeup made its delivery run the schedule.ts#/loop code, in
-\* the same task. That code's stopAll(running) seals nothing, because an idle
-\* session has running = FALSE.
+\* the same task. It passes that code no nextIdle, so it seals nothing.
 DeliverFire(w) ==
   /\ ~down /\ wtimer[w] = "due" /\ Idle
   /\ wtimer' = [wtimer EXCEPT ![w] = "off"]
@@ -257,13 +269,26 @@ UserPrompt ==
   /\ quiet' = FALSE
   /\ UNCHANGED <<slotVars, loopVars, selfPaced, sealed, compacting, down, fired, cut, refusedFresh, startStolen>>
 
-\* With StartGap: the prompt in transit becomes the active run and Pi emits
-\* schedule.ts#agent_start.
+\* With StartGap: Pi starts the run of the prompt in transit.
 RunStart ==
   /\ ~down /\ run = "transit"
+  /\ run' = "starting"
+  /\ UNCHANGED <<slotVars, loopVars, selfPaced, sealed, running, compacting, down, startedBy, history>>
+
+\* The started run is prepared and Pi emits schedule.ts#agent_start.
+AgentStart ==
+  /\ ~down /\ run = "starting"
   /\ run' = "active"
   /\ running' = TRUE
   /\ UNCHANGED <<slotVars, loopVars, selfPaced, sealed, compacting, down, startedBy, history>>
+
+\* Preparing the run fails, and Pi emits neither event.
+StartFails ==
+  /\ ~down /\ run = "starting"
+  /\ run' = "none" /\ startedBy' = None
+  /\ IdleUnseals
+  /\ cut' = FALSE
+  /\ UNCHANGED <<slotVars, loopVars, selfPaced, running, compacting, down, fired, quiet, refusedFresh, startStolen>>
 
 \* The run settles and Pi emits schedule.ts#agent_settled.
 RunSettle ==
@@ -283,9 +308,10 @@ CompactStart ==
 CompactEnd ==
   /\ ~down /\ compacting
   /\ compacting' = FALSE
-  /\ UNCHANGED <<slotVars, loopVars, selfPaced, sealed, running, run, down, startedBy, history>>
+  /\ IdleUnseals
+  /\ UNCHANGED <<slotVars, loopVars, selfPaced, running, run, down, startedBy, history>>
 
-\* session_shutdown, handled in index.ts: schedule.ts#Scheduler.stopAll with midRun false.
+\* session_shutdown, handled in index.ts: schedule.ts#Scheduler.stopAll with no nextIdle.
 Shutdown ==
   /\ ~down
   /\ down' = TRUE
@@ -301,12 +327,12 @@ Next == \/ \E c \in {"stop", "fixed", "dynamic"} : Cmd(c)
         \/ ToolStop
         \/ \E w \in W : Expire(w) \/ Retry(w) \/ DeliverFire(w)
         \/ \E l \in L : LExpire(l) \/ TickFire(l) \/ TickDrop(l)
-        \/ UserPrompt \/ RunStart \/ RunSettle
+        \/ UserPrompt \/ RunStart \/ AgentStart \/ StartFails \/ RunSettle
         \/ CompactStart \/ CompactEnd \/ Shutdown \/ Done
 
 \* Runs start and end and compaction ends. No fairness on anything the user or
 \* the agent chooses to do. The two strong conjuncts are assumption A8.
-Fairness == /\ WF_vars(RunStart) /\ WF_vars(RunSettle) /\ WF_vars(CompactEnd)
+Fairness == /\ WF_vars(RunStart) /\ WF_vars(AgentStart) /\ WF_vars(RunSettle) /\ WF_vars(CompactEnd)
             /\ \A w \in W : /\ WF_vars(Retry(w))
                             /\ SF_vars(Idle /\ Expire(w))
                             /\ SF_vars(DeliverFire(w))
@@ -317,7 +343,7 @@ TypeOK ==
   /\ slot \in W \cup {None} /\ loop \in L \cup {None}
   /\ selfPaced \in BOOLEAN /\ sealed \in BOOLEAN /\ running \in BOOLEAN
   /\ wtimer \in [W -> {"off", "armed", "due"}] /\ ltimer \in [L -> {"off", "armed", "due"}]
-  /\ run \in {"none", "transit", "active"} /\ (run = "transit" => StartGap)
+  /\ run \in {"none", "transit", "starting", "active"} /\ (run = "transit" => StartGap)
   /\ running = (run = "active")                                        \* A9
   /\ compacting \in BOOLEAN /\ down \in BOOLEAN
   /\ startedBy \in W \cup {None} /\ (run = "none" => startedBy = None)
@@ -335,8 +361,8 @@ TimersOwned == LiveW = Pending /\ LiveL = (IF loop = None THEN {} ELSE {loop})
 NoCancelledDelivery == fired \cap cancelled = {}
 \* (3) A run the user cut off with /loop never has a wakeup of its own pending.
 NoRearmByCutRun == cut => (slot = None \/ wby[slot] = "cmd")
-\* (3) sealed is set only against a run that /loop cut off, and is clear once that run settles...
-SealedOnlyAgainstCutRun == sealed => (run = "active" /\ cut)
+\* (3) sealed is set only against a run that /loop cut off or during a compaction, and is clear once the session is idle...
+SealedOnlyAgainstCutRun == sealed => (compacting \/ (InFlight /\ cut))
 \* ...so a run that started after the /loop command is never refused.
 FreshRunNotRefused == ~refusedFresh
 \* The /loop start that waits in the slot is cancelled only by /loop or shutdown, never by a run.
@@ -360,6 +386,8 @@ ParkedWakeup == \E w \in W : wtimer[w] = "due" /\ ~Idle            \* a due wake
 DueWhileIdle == \E w \in W : wtimer[w] = "due" /\ Idle             \* a stop can land before the callback
 TickWhileBusy == \E l \in L : ltimer[l] = "due" /\ ~Idle           \* a tick about to be dropped
 StartBehindCutRun == sealed /\ cut /\ StartPending                 \* a /loop start waits behind the run it cut
+SealedBeforeAgentStart == run = "starting" /\ sealed /\ ~running  \* /loop cut a run off before its agent_start
+SealedCompaction == compacting /\ sealed                          \* /loop sealed the slot with no run in flight
 LoopAndWakeup == loop # None /\ slot # None                        \* the interval and a wakeup both alive
 SelfPacedRearm == selfPaced /\ slot # None /\ wkind[slot] = "loop" \* the self-paced loop's own re-arm pending
 StoppedAfterDelivery == quiet /\ fired # {}                        \* /loop stop on an idle session that had fired

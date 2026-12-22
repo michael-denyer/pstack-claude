@@ -136,6 +136,37 @@ describe("RexChild", () => {
     await run.child.exited;
   });
 
+  test("a steer with no text, which pi's editor would drop, is refused, not typed", async () => {
+    const run = launch("start", { script: { hang: true } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    expect(await run.child.steer(" \n\t")).toMatchObject({ response: { success: false, error: "the message is empty once pi's editor trims it, so pi would drop it" }, taken: false });
+    expect(run.calls("api")).toEqual([]);
+    run.child.end(GRACE);
+    await run.child.exited;
+  });
+
+  test("a steer too long for one command-line argument is refused, and the run goes on", async () => {
+    const run = launch("start", { script: { awaitSteer: true } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 1);
+    const answer = await run.child.steer("x".repeat(2 * 1024 * 1024));
+    expect(answer.taken).toBe(false);
+    expect(answer.response.error).toContain("put it in a file");
+    expect(await run.child.steer("short")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: short" });
+  }, 15_000);
+
+  test("a steer waiting its turn when the run is ended is not taken, and never pasted", async () => {
+    const run = launch("start", { script: { hang: true, delay: { "api call": 1000 } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    const steers = [run.child.steer("first"), run.child.steer("second")];
+    await waitFor(() => run.calls("api").length === 1);
+    run.child.end(GRACE);
+    const missed = { response: undefined, taken: false };
+    expect(await Promise.all([...steers, run.child.steer("third")])).toEqual([missed, missed, missed]);
+    expect(run.calls("api")).toHaveLength(1);
+    await run.child.exited;
+  }, 15_000);
+
   test("end during a run kills pi and closes the block", async () => {
     const run = launch("start", { script: { hang: true } });
     await waitFor(() => run.pi().length === 2);
@@ -167,6 +198,13 @@ describe("RexChild", () => {
     expect(await run.child.exited).toMatchObject({ settled: false, errorMessage: "session target \"block:parent\" not found" });
     expect(run.pi()).toEqual([]);
     expect(run.leftovers()).toEqual([]);
+  });
+
+  test("a Rex CLI answer that is not JSON, or not the JSON asked for, is the run's error, with the command and the text", async () => {
+    for (const text of ["Rex is still starting", '{"window_id":"window:child"}']) {
+      const run = launch("x", { script: { garbage: { "window new": text } } });
+      expect(await run.child.exited).toMatchObject({ settled: false, errorMessage: `rex window new answered: ${text}` });
+    }
   });
 
   test("a Rex CLI failure after the tab opens still closes the tab", async () => {

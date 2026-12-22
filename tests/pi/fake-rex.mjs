@@ -23,6 +23,10 @@ appendFileSync(join(dir, "calls.jsonl"), `${JSON.stringify(argv)}\n`);
 const command = argv.slice(0, 2).join(" ");
 if (script.fail?.[command]) fail(script.fail[command]);
 if (script.delay?.[command]) await new Promise((resolve) => setTimeout(resolve, script.delay[command]));
+if (script.garbage?.[command]) {
+  console.log(script.garbage[command]);
+  process.exit(0);
+}
 
 if (command === "window new") {
   const run = argv.slice(argv.indexOf("--") + 1);

@@ -47,6 +47,15 @@ test("a steer answered after the run settled was not taken", async () => {
   await child.exited;
 });
 
+test("an assistant message whose errorMessage is not a string still gives its text, unlike one in a transcript", async () => {
+  const lines = [
+    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "kept" }], stopReason: "stop", errorMessage: null } },
+    { type: "agent_settled" },
+  ].map((e) => `${JSON.stringify(e)}\n`).join("");
+  const child = scripted(`process.stdout.write(${JSON.stringify(lines)}); process.stdin.resume(); process.stdin.on("end", () => process.exit(0))`);
+  expect(await child.exited).toMatchObject({ settled: true, finalText: "kept", errorMessage: "" });
+});
+
 test("a multibyte character split across two stdout chunks reaches the final text intact", async () => {
   const lines = [
     { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "café ok" }], stopReason: "stop" } },

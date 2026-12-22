@@ -177,9 +177,9 @@ export function registerSchedule(pi: ExtensionAPI, scheduler: Scheduler, oneShot
         throw new Error("schedule_wakeup needs delaySeconds and prompt unless stop is true.");
       }
       if (scheduler.sealed) {
-        ctx.ui.notify("A wakeup this run asked for was not scheduled: /loop ended or replaced the loop while it ran.", "warning");
+        ctx.ui.notify("A wakeup this run asked for was not scheduled: a /loop command ended or replaced the loop.", "warning");
         return {
-          content: [{ type: "text", text: "Not scheduled: the user ended or replaced the loop with a /loop command during this run. Do not schedule another wakeup in this run." }],
+          content: [{ type: "text", text: "Not scheduled: the user ended or replaced the loop with a /loop command. Do not schedule another wakeup in this run." }],
           details: { refused: true },
         };
       }

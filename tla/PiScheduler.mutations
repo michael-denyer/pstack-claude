@@ -65,12 +65,6 @@ only host=compact
 - IdleUnseals == sealed' = (sealed /\ running)
 + IdleUnseals == sealed' = sealed
 
-mutation a seal outlasts the compaction, so the loop started in it cannot re-arm
-detects reach:CompactionLoopRearmed
-only host=compact
-- IdleUnseals == sealed' = (sealed /\ running)
-+ IdleUnseals == sealed' = sealed
-
 mutation a seal outlasts a start that fails
 detects FreshRunNotRefused
 only strict w=2

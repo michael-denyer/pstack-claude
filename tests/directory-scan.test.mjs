@@ -81,14 +81,23 @@ describe("each file the scan verified", () => {
   });
 });
 
+// The whole Pi extension is within the files the scanner reads, so moving a
+// function between its files can bring a file read beside a local named key.
+const shipped = (pattern) =>
+  execFileSync("git", ["ls-files", pattern], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+
+test("no Pi extension file both reads files and names something key", () => {
+  const readers = shipped("pi/*.ts").filter((file) => readFileSync(join(root, file), "utf8").includes("readFileSync"));
+  expect(readers).toContain("pi/child.ts");
+  expect(readers.flatMap((file) => offending(readFileSync(join(root, file), "utf8"), KEY).map((line) => `${file}:${line}`))).toEqual([]);
+});
+
 // The scan's download-and-run screen also reads skill text and the printable
 // bytes of images. It flagged `eval` written as code in a reference file, while
 // the word eval in plain prose passed. It flagged the 1254-pixel icon in three
 // encodes of about 900 KB, whatever their bytes held, and passed the icon at
 // 512 pixels and 192,542 bytes, so the screen trips on the volume of image
 // bytes. A PNG stays within the size a scan has passed.
-const shipped = (pattern) =>
-  execFileSync("git", ["ls-files", pattern], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
 const CODE_EVAL = /`#?eval`/;
 const PNG_BYTE_CEILING = 200_000;
 

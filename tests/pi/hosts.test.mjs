@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { HOSTS } from "../../plugins/pstack/pi/hosts.ts";
 import { agentEntry, flag, gitRepo, listAgents, readEntries, recordWith, restore, useWorld, waitFor, withEnv } from "./harness.mjs";
 
 // A Rex or Orca agent takes about 2 s to run to its end, and several times that on a busy machine.
@@ -52,6 +53,11 @@ async function resumable(host) {
   const ended = world.pi.entries.at(-1).data;
   return { ...world, id: ended.agent.id, resumed: await restore(world.w, [agentEntry(recordWith(ended, { agent: { host } }))]) };
 }
+
+// Fails for a new host, which then belongs in this list and in each table below.
+test("the tables here name every host, in order of precedence", () => {
+  expect(Object.entries(HOSTS).map(([name, host]) => [name, host.name])).toEqual([...PRECEDENCE, "rpc"].map((name) => [name, name]));
+});
 
 describe("which host an agent starts on", () => {
   for (const [i, host] of [...PRECEDENCE, "rpc"].entries()) {

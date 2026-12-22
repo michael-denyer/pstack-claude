@@ -13,7 +13,7 @@ const exitOf = (proc) => new Promise((r) => proc.on("exit", r));
 
 // A record's pid once another process has it: that one started at another time.
 const reusedBy = (proc) => ({ pid: proc.pid, pidStart: "another time" });
-// The start time as inspect() in agents.ts reads it: from /proc where it exists, else from ps.
+// The start time as inspect() in child.ts reads it: from /proc where it exists, else from ps.
 const startOf = (pid) => {
   if (!fs.existsSync(`/proc/${pid}/stat`)) {
     const ps = childProcess.spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });

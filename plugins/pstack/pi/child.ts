@@ -73,7 +73,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function summarizeArgs(args: unknown): string {
   const fields = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
-  const named = ["command", "pattern", "path", "file_path"].map((key) => fields[key]).find((value) => typeof value === "string");
+  const named = ["command", "pattern", "path", "file_path"].map((name) => fields[name]).find((value) => typeof value === "string");
   return cap(oneLine(named ?? JSON.stringify(args) ?? ""), TOOL_ARGS_CAP);
 }
 

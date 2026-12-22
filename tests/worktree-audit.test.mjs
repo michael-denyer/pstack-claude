@@ -6,11 +6,12 @@ import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
-import { candidates } from "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs";
+import { candidates } from "../plugins/pstack/skills/reflect/scripts/script-lib.mjs";
 
 import { defaultSettings, PSTACK_STATE_DIR } from "../plugins/pstack/pi/config.ts";
 import { audit, classify, defaultTranscriptRoots, duSize, lastChats, pathSpellings, symlinkTargets } from "../plugins/pstack/skills/poteto-mode/scripts/worktree-audit.mjs";
 import { removeDuring } from "./remove-during.mjs";
+import { scratch } from "./scratch.mjs";
 
 // Every runtime directory at its default under home, whatever this shell has set.
 const noEnv = { claudeConfigDir: "", codexHome: "", piAgentDir: "", copilotHome: "" };
@@ -118,11 +119,9 @@ describe("classify", () => {
   }
 });
 
-const fixtures = [];
 const locked = [];
 afterEach(() => {
   for (const path of locked.splice(0)) chmodSync(path, 0o755);
-  for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 const git = (...args) =>
@@ -139,8 +138,7 @@ function commit(worktree, message, content = `${message}\n`) {
 function createFixture({ trunk = "main", cloneArgs = [] } = {}) {
   // git reports resolved worktree paths; macOS tmpdir() sits behind the /var symlink.
   // Windows git reports long names where realpathSync keeps 8.3 ones like RUNNER~1.
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "worktree-audit-test-")));
-  fixtures.push(root);
+  const root = realpathSync.native(scratch("worktree-audit-test-"));
   const seed = join(root, "seed");
   git("init", `--initial-branch=${trunk}`, seed);
   commit(seed, "base");
@@ -524,8 +522,7 @@ test.skipIf(noChmod)("an inaccessible default transcript root keeps a recently u
 
 describe("lastChats matches a path as JSONL spells it, never a sibling's prefix", () => {
   const scan = (path, cwd, spellings = [path]) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "worktree-audit-chats-")));
-    fixtures.push(root);
+    const root = realpathSync(scratch("worktree-audit-chats-"));
     mkdirSync(join(root, "2026/10/05"), { recursive: true });
     writeFileSync(join(root, "2026/10/05/rollout.jsonl"), `${JSON.stringify({ cwd })}\n`);
     return lastChats([root], new Map([[path, spellings]])).has(path);
@@ -590,15 +587,13 @@ describe("lastChats matches a path as JSONL spells it, never a sibling's prefix"
 
 describe("pathSpellings", () => {
   test("a worktree whose directory is gone keeps git's spelling", () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "worktree-audit-gone-")));
-    fixtures.push(root);
+    const root = realpathSync(scratch("worktree-audit-gone-"));
     expect(pathSpellings(join(root, "missing/worktree"))).toEqual([join(root, "missing/worktree")]);
   });
 
   describe.skipIf(noSymlinks)("a worktree under a symlinked ancestor", () => {
     const layout = () => {
-      const root = realpathSync(mkdtempSync(join(tmpdir(), "worktree-audit-links-")));
-      fixtures.push(root);
+      const root = realpathSync(scratch("worktree-audit-links-"));
       mkdirSync(join(root, "real/worktree"), { recursive: true });
       symlinkSync(join(root, "real"), join(root, "link"));
       return root;
@@ -801,8 +796,7 @@ describe("default transcripts roots", () => {
 });
 
 test.skipIf(noNode)("a transcript removed after it was listed drops out of the chat scan (skipped without node)", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "worktree-audit-test-")));
-  fixtures.push(dir);
+  const dir = realpathSync(scratch("worktree-audit-test-"));
   const chat = (name, mtimeSeconds) => {
     const path = join(dir, name);
     writeFileSync(path, `${JSON.stringify({ cwd: "/x/wt" })}\n`);
@@ -1012,8 +1006,7 @@ describe("a branch with several PR records", () => {
 });
 
 test("the CLI exits 1 outside a git repo", () => {
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), "worktree-audit-outside-")));
-  fixtures.push(outside);
+  const outside = realpathSync(scratch("worktree-audit-outside-"));
   const result = spawnSync("node", [script, outside, outside], { encoding: "utf8" });
   expect(result.status).toBe(1);
   expect(result.stderr).toBe("not in a git repo; pass a repo path\n");

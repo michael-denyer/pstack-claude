@@ -27,45 +27,58 @@ const sessionStartHooks = (source) => (Array.isArray(source.hooks) ? source.hook
 // it holds none of those either.
 const POWERSHELL_POLYGLOT = /^set \w+ "\\" ; (?:[^"\\`$&|<>^%]|\$(?![({]))+ ; exit \$LASTEXITCODE # \\"" ; (?:[^"#&|<>^%]|"[^"]*")+ # >NUL 2>NUL & \S/;
 
+// Each form a row can declare in `windowsHook`. `lacks` names what a hook source
+// needs to be of that form, and `command` reads the command a session starts
+// with. A form with no `command` gives Windows no command of its own.
 export const WINDOWS_HOOK_FORMS = {
-  commandWindows: onEveryCommand("commandWindows"),
-  powershell: onEveryCommand("powershell"),
-  "powershell-argv": (text) => {
-    const hooks = JSON.parse(text).capabilities?.hooks ?? [];
-    return hooks.some(startsPowerShell) ? [] : ["has no hook whose argv starts powershell.exe"];
+  commandWindows: {
+    lacks: onEveryCommand("commandWindows"),
+    command: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.commandWindows,
   },
-  polyglot: (text) => {
-    const commands = Object.values(JSON.parse(text)).flatMap((group) => Object.values(group).flat()).map((hook) => hook.command);
-    if (!commands.length) return ["has no command hook"];
-    return commands.filter((command) => !/ # 2>NUL \|\| \S/.test(command ?? "")).map((command) => `has no cmd.exe half after "# 2>NUL ||" in: ${command}`);
+  powershell: {
+    lacks: onEveryCommand("powershell"),
+    command: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.powershell,
   },
-  "powershell-polyglot": (text) => {
-    const commands = sessionStartHooks(Bun.TOML.parse(text)).map((hook) => hook.command);
-    if (!commands.length) return ["has no session_start hook"];
-    return commands
-      .filter((command) => !POWERSHELL_POLYGLOT.test(command ?? ""))
-      .map((command) => `has no PowerShell half free of sh expansions and cmd.exe operators that exits before the sh half, then a cmd.exe half after "# >NUL 2>NUL &", in: ${command}`);
+  "powershell-argv": {
+    lacks: (text) => {
+      const hooks = JSON.parse(text).capabilities?.hooks ?? [];
+      return hooks.some(startsPowerShell) ? [] : ["has no hook whose argv starts powershell.exe"];
+    },
+    command: (source) => source.capabilities?.hooks?.find(startsPowerShell)?.command,
   },
-  module: (_, { file }) => (/\.(?:[cm]?js|ts)$/.test(file) ? [] : ["is not a JavaScript or TypeScript module"]),
-  none: () => [],
-  unknown: (text) => (/commandWindows|powershell|2>NUL/i.test(text) ? ["carries a Windows form, so its Windows hook is no longer unknown"] : []),
+  polyglot: {
+    lacks: (text) => {
+      const commands = Object.values(JSON.parse(text)).flatMap((group) => Object.values(group).flat()).map((hook) => hook.command);
+      if (!commands.length) return ["has no command hook"];
+      return commands.filter((command) => !/ # 2>NUL \|\| \S/.test(command ?? "")).map((command) => `has no cmd.exe half after "# 2>NUL ||" in: ${command}`);
+    },
+    command: (source) => Object.values(source).find((group) => group?.SessionStart)?.SessionStart[0]?.command,
+  },
+  "powershell-polyglot": {
+    lacks: (text) => {
+      const commands = sessionStartHooks(Bun.TOML.parse(text)).map((hook) => hook.command);
+      if (!commands.length) return ["has no session_start hook"];
+      return commands
+        .filter((command) => !POWERSHELL_POLYGLOT.test(command ?? ""))
+        .map((command) => `has no PowerShell half free of sh expansions and cmd.exe operators that exits before the sh half, then a cmd.exe half after "# >NUL 2>NUL &", in: ${command}`);
+    },
+    command: (source) => sessionStartHooks(source)[0]?.command,
+  },
+  module: { lacks: (_, { file }) => (/\.(?:[cm]?js|ts)$/.test(file) ? [] : ["is not a JavaScript or TypeScript module"]) },
+  none: { lacks: () => [] },
+  unknown: {
+    lacks: (text) => (/commandWindows|powershell|2>NUL/i.test(text) ? ["carries a Windows form, so its Windows hook is no longer unknown"] : []),
+  },
 };
 
-const WINDOWS_STARTS = {
-  commandWindows: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.commandWindows,
-  powershell: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.powershell,
-  "powershell-argv": (source) => source.capabilities?.hooks?.find(startsPowerShell)?.command,
-  polyglot: (source) => Object.values(source).find((group) => group?.SessionStart)?.SessionStart[0]?.command,
-  "powershell-polyglot": (source) => sessionStartHooks(source)[0]?.command,
-};
-export const WINDOWS_COMMAND_FORMS = Object.keys(WINDOWS_STARTS);
+export const WINDOWS_COMMAND_FORMS = Object.keys(WINDOWS_HOOK_FORMS).filter((form) => WINDOWS_HOOK_FORMS[form].command);
 
 const parseHookSource = (file, text) => (file.endsWith(".toml") ? Bun.TOML.parse(text) : JSON.parse(text));
 
 export function windowsSessionStart(subject, read) {
   const { form, file } = subject.windowsHook;
-  if (!Object.hasOwn(WINDOWS_STARTS, form)) throw new Error(`${subject.name} declares windowsHook form "${form}", which has no command to run`);
-  const command = WINDOWS_STARTS[form](parseHookSource(file, read(`${PLUGIN}/${file}`)));
+  if (!WINDOWS_COMMAND_FORMS.includes(form)) throw new Error(`${subject.name} declares windowsHook form "${form}", which has no command to run`);
+  const command = WINDOWS_HOOK_FORMS[form].command(parseHookSource(file, read(`${PLUGIN}/${file}`)));
   const words = [command].flat();
   if (!words.length || words.some((word) => typeof word !== "string" || !word.trim())) {
     throw new Error(`${PLUGIN}/${file} has no SessionStart command for the "${form}" form`);
@@ -141,7 +154,7 @@ export function obligationFaults(subject, { read, exists }) {
       const file = `${PLUGIN}/${hook.file}`;
       if (!exists(file)) fail("windowsHook", `names ${file}, which does not exist`);
       else {
-        const lacks = WINDOWS_HOOK_FORMS[hook.form](read(file), hook);
+        const lacks = WINDOWS_HOOK_FORMS[hook.form].lacks(read(file), hook);
         for (const lack of lacks) fail("windowsHook", `declares "${hook.form}", but ${file} ${lack}`);
         if (!lacks.length && WINDOWS_COMMAND_FORMS.includes(hook.form)) {
           try {

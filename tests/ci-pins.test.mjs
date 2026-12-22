@@ -6,10 +6,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const workflowsDir = join(repoRoot, ".github", "workflows");
-const workflowFiles = readdirSync(workflowsDir)
-  .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"))
-  .sort();
+// The workflows and the scripts they run, as paths under .github.
+const ciFiles = ["workflows", "scripts"].flatMap((folder) =>
+  readdirSync(join(repoRoot, ".github", folder))
+    .filter((name) => /\.(?:ya?ml|sh)$/.test(name))
+    .sort()
+    .map((name) => `${folder}/${name}`),
+);
+const readCi = (name) => readFileSync(join(repoRoot, ".github", name), "utf8");
 
 function insecureCurlDownloads(text) {
   const joined = text.replace(/\\\r?\n/g, " ");
@@ -25,7 +29,7 @@ function insecureCurlDownloads(text) {
 }
 
 test("gitleaks.yml and .pre-commit-config.yaml pin the same gitleaks version", () => {
-  const workflow = readFileSync(join(workflowsDir, "gitleaks.yml"), "utf8");
+  const workflow = readCi("workflows/gitleaks.yml");
   const preCommit = readFileSync(join(repoRoot, ".pre-commit-config.yaml"), "utf8");
   const workflowVersion = workflow.match(/gitleaks_([0-9]+\.[0-9]+\.[0-9]+)_linux_x64\.tar\.gz/)?.[1];
   const preCommitVersion = preCommit.match(/gitleaks\/gitleaks[\s\S]*?rev:\s*[0-9a-f]{40}\s*#\s*v([0-9]+\.[0-9]+\.[0-9]+)/)?.[1];
@@ -33,11 +37,10 @@ test("gitleaks.yml and .pre-commit-config.yaml pin the same gitleaks version", (
   expect(preCommitVersion).toBe(workflowVersion);
 });
 
-test("every curl --location download in workflows pins HTTPS and TLS 1.2+", () => {
+test("every curl --location download in workflows and their scripts pins HTTPS and TLS 1.2+", () => {
   const missing = [];
-  for (const name of workflowFiles) {
-    const text = readFileSync(join(workflowsDir, name), "utf8");
-    for (const cmd of insecureCurlDownloads(text)) {
+  for (const name of ciFiles) {
+    for (const cmd of insecureCurlDownloads(readCi(name))) {
       missing.push(`${name}: ${cmd}`);
     }
   }
@@ -49,11 +52,10 @@ test("insecureCurlDownloads catches multiline curl with --location on a continua
   expect(insecureCurlDownloads(sample)).toEqual(["curl --fail --location https://example.com/archive.tgz"]);
 });
 
-test("every Docker workspace mount in workflows is read-only", () => {
+test("every Docker workspace mount in workflows and their scripts is read-only", () => {
   const writable = [];
-  for (const name of workflowFiles) {
-    const text = readFileSync(join(workflowsDir, name), "utf8");
-    for (const match of text.matchAll(/-v\s+"?\$GITHUB_WORKSPACE:([^"\s]+)"?/g)) {
+  for (const name of ciFiles) {
+    for (const match of readCi(name).matchAll(/-v\s+"?\$GITHUB_WORKSPACE:([^"\s]+)"?/g)) {
       if (!match[1].endsWith(":ro")) {
         writable.push(`${name}: ${match[0]}`);
       }

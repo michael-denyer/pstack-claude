@@ -1,27 +1,26 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+
+import { scratch } from './scratch.mjs';
 
 const cli = fileURLToPath(new URL('../plugins/pstack/skills/poteto-mode/scripts/resume.mjs', import.meta.url));
 function fixture(body) {
   // resume.mjs reports resolved paths; macOS tmpdir() sits behind the /var symlink.
-  const project = realpathSync(mkdtempSync(join(tmpdir(), 'resume-project-')));
+  const project = realpathSync(scratch('resume-project-'));
   const git = (...args) => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const run = (...args) => {
     const result = spawnSync('node', [cli, ...args, '--project', project], { encoding: 'utf8' });
     return { status: result.status, value: JSON.parse(result.stdout) };
   };
-  try {
-    git('init', '-b', 'main');
-    git('config', 'user.name', 'Fixture');
-    git('config', 'user.email', 'fixture@example.invalid');
-    git('commit', '--allow-empty', '-m', 'Initial');
-    body({ project, run, git });
-  } finally { rmSync(project, { recursive: true, force: true }); }
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('commit', '--allow-empty', '-m', 'Initial');
+  body({ project, run, git });
 }
 function note(run, text = '1. Who owns retries?\n2. What survives restart?\n') {
   const { value } = run('begin');

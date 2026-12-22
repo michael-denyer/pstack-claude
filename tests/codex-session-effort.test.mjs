@@ -1,14 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { scratch } from "./scratch.mjs";
+
 const cli = fileURLToPath(new URL("../plugins/pstack/skills/poteto-mode/scripts/codex-session-effort.mjs", import.meta.url));
-const made = [];
-afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const row = (type, payload) => JSON.stringify({ type, payload }) + "\n";
 const meta = (id = "current") => row("session_meta", { id });
 const start = (turn_id) => row("event_msg", { type: "task_started", turn_id });
@@ -16,8 +15,7 @@ const context = (turn_id, effort) => row("turn_context", { turn_id, effort, mode
 const complete = (turn_id) => row("event_msg", { type: "task_complete", turn_id });
 
 function fixture() {
-  const home = mkdtempSync(join(tmpdir(), "pstack-codex-effort-"));
-  made.push(home);
+  const home = scratch("pstack-codex-effort-");
   const sessions = join(home, "sessions/2026/10/30");
   mkdirSync(sessions, { recursive: true });
   const file = (id = "current", directory = sessions) => join(directory, `rollout-2026-10-30-${id}.jsonl`);

@@ -42,7 +42,7 @@ beforeEach(() => {
   // This gitleaks records what it is asked to scan and what git log shows it, and never finds a leak.
   writeFileSync(
     join(dir, "bin/gitleaks"),
-    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\ngit log -p -U0 --diff-merges=first-parent > "$SHOWN" 2> /dev/null\nexit 0\n',
+    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN" 2> /dev/null\nexit 0\n',
     { mode: 0o755 },
   );
   git("init", "--initial-branch=main");
@@ -93,6 +93,12 @@ describe("the secret scan step", () => {
     const run = scan(base);
     expect(run.passed).toBe(true);
     expect(run.shown).toContain("+content to scan");
+  });
+
+  test("shows gitleaks a file that holds a NUL byte", () => {
+    const base = commit("a.txt", "one\n");
+    commit("data.dat", "\0\ncontent to scan\n");
+    expect(scan(base).shown).toContain("+content to scan");
   });
 
   test("fails when git log warns about a malformed .gitattributes line", () => {

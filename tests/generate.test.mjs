@@ -1004,6 +1004,17 @@ describe("plan, changes, apply", () => {
     ]);
   });
 
+  test("problems reports a bare dispatch of one agent beside another agent it cannot read", () => {
+    const root = repoCopy();
+    const agent = "plugins/pstack/agents/comment-sicko.md";
+    writeFileSync(join(root, agent), readFileSync(join(root, agent), "utf8").replace(/^name: .*$/m, "name: sicko"));
+    append(root, "plugins/pstack/skills/unslop/SKILL.md", '\nsubagent_type: "poteto-agent"\n');
+    expect(problems(root)).toEqual([
+      expect.stringContaining("./agents/comment-sicko.md: "),
+      expect.stringContaining("skills/unslop/SKILL.md:"),
+    ]);
+  });
+
   test.each(["", "2026"])("problems reports an agent whose description is not text: %p", (value) => {
     const root = repoCopy();
     const agent = "plugins/pstack/agents/comment-sicko.md";

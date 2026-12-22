@@ -9,9 +9,10 @@ import { PLUGIN } from "./plugin.mjs";
 // Every agent the plugin ships, sorted by file name. Claude Code registers the
 // agents/ directory by default, so plugin.json carries no "agents" list. Its
 // loader tolerates frontmatter that strict YAML rejects, so an agent file can
-// load locally and still be unreadable to another parser. Throws naming every
-// unusable file, so each agent returned has text fields and its file's name.
-export function pluginAgents(pluginRoot) {
+// load locally and still be unreadable to another parser. Each agent returned
+// has text fields and its file's name. `fail` gets one message naming every
+// other file, and throws unless the caller wants the readable agents anyway.
+export function pluginAgents(pluginRoot, fail = (message) => { throw new Error(message); }) {
   const dir = join(pluginRoot, "agents");
   if (!existsSync(dir)) return [];
   const agents = [];
@@ -28,6 +29,6 @@ export function pluginAgents(pluginRoot) {
       failures.push(`./agents/${entry}: ${err.message}`);
     }
   }
-  if (failures.length) throw new Error(`agent frontmatter is not readable YAML:\n${failures.join("\n")}`);
+  if (failures.length) fail(`agent frontmatter is not readable YAML:\n${failures.join("\n")}`);
   return agents;
 }

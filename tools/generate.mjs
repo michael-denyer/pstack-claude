@@ -1147,8 +1147,7 @@ export function problems(root, models) {
   // still verify them, and every host checks that the hook paths exist.
   const checkExecutable = process.platform !== "win32";
   for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
-  const agents = attempt(() => pluginAgents(pluginRoot)) ?? [];
-  attempt(() => validatePluginLayout(pluginRoot, agents));
+  attempt(() => validatePluginLayout(pluginRoot, pluginAgents(pluginRoot, (message) => failures.push(message))));
   const hooksFiles = [
     { file: "hooks/hooks.json" },
     ...packages.flatMap(({ runtime, manifest }) =>

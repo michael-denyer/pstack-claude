@@ -2,7 +2,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { applyRegions, loadModels } from "../tools/generate.mjs";
+import { applyRegions } from "../tools/generate.mjs";
+import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 
 const file = ".github/ISSUE_TEMPLATE/bug_report.yml";

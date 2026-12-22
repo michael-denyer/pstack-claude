@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { agentSkills } from "../tools/generate.mjs";
+import { agentSkills } from "../tools/plugin-layout.mjs";
 import { markdownFiles } from "../tools/validate-skills.mjs";
 
 const skillsDir = fileURLToPath(new URL("../plugins/pstack/skills", import.meta.url));

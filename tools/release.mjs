@@ -30,8 +30,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { markdownBlocks, versionHeadings } from "./generate.mjs";
-import { parseFrontmatter } from "./markdown.mjs";
+import { markdownBlocks, parseFrontmatter, versionHeadings } from "./markdown.mjs";
 import { isMain } from "./plugin.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");

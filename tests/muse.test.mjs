@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { agentSkills, loadModels } from "../tools/generate.mjs";
+import { loadModels } from "../tools/models.mjs";
+import { agentSkills } from "../tools/plugin-layout.mjs";
 import { PLUGIN } from "../tools/plugin.mjs";
 import { museModelNamesSection, RUNTIMES, stampMuseManifest } from "../tools/runtimes.mjs";
 

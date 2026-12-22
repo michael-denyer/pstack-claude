@@ -8,8 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { agentSkills, validatePluginLayout } from "../tools/generate.mjs";
-import { pluginAgents } from "../tools/plugin-layout.mjs";
+import { agentSkills, pluginAgents, validatePluginLayout } from "../tools/plugin-layout.mjs";
 
 const shippedAgents = pluginAgents(fileURLToPath(new URL("../plugins/pstack", import.meta.url))).map(({ name }) => name);
 

@@ -14,14 +14,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  agentSkills,
-  PORTABLE_ASSETS,
-  plan,
-  problems,
-  publicSkills,
-  resolveModels,
-} from "../tools/generate.mjs";
+import { plan, PORTABLE_ASSETS, problems } from "../tools/generate.mjs";
+import { resolveModels } from "../tools/models.mjs";
+import { agentSkills, publicSkills } from "../tools/plugin-layout.mjs";
 import { codexModelNamesSection } from "../tools/runtimes.mjs";
 import { validateProsePaths, validateSkillsTree, walk } from "../tools/validate-skills.mjs";
 

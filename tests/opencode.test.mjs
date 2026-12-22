@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
-import { loadModels, noteSkills } from "../tools/generate.mjs";
+import { noteSkills } from "../tools/generate.mjs";
+import { loadModels } from "../tools/models.mjs";
 import { openCodeModelNamesSection, roleSkills, RUNTIMES, validateOpenCodePackage } from "../tools/runtimes.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 

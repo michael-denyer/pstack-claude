@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadModels, vibeDescription } from "../tools/generate.mjs";
+import { vibeDescription } from "../tools/generate.mjs";
+import { loadModels } from "../tools/models.mjs";
 import { roleSkills, RUNTIMES, vibeModelNamesSection } from "../tools/runtimes.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));

@@ -75,8 +75,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { deriveSkill, isObject, loadLeadLines, loadModels } from "./generate.mjs";
-import { isMain, repoRelative } from "./plugin.mjs";
+import { deriveSkill, loadLeadLines } from "./generate.mjs";
+import { loadModels } from "./models.mjs";
+import { isMain, isObject, repoRelative } from "./plugin.mjs";
 import { walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");

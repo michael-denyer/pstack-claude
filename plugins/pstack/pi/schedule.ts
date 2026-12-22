@@ -35,13 +35,13 @@ export class Scheduler {
   // A self-paced loop has no timer of its own while its iteration runs, so
   // this is what /loop stop finds then.
   private selfPaced = false;
-  // Set by a /loop command that ends or replaces the loop while a run is in
-  // flight, until that run settles. A schedule_wakeup call names no loop, so
-  // nothing tells that run's re-arm of the old loop from any other wakeup. It
-  // is refused them all, or the loop the user just ended would come back.
+  // Set by a /loop command that ends or replaces the loop while the session is
+  // busy, until it is idle. A schedule_wakeup call names no loop, so nothing
+  // tells the re-arm of the old loop by the run in flight from any other
+  // wakeup. It is refused them all, or the loop the user just ended would come
+  // back.
   sealed = false;
-  // A run is in flight: set by agent_start, cleared by agent_settled. Not
-  // ctx.isIdle(), which is also false during a manual compaction.
+  // Pi has emitted agent_start, so agent_settled will follow.
   running = false;
 
   scheduleWakeup(seconds: number, deliver: () => void, ctx: ExtensionContext): void {
@@ -84,14 +84,24 @@ export class Scheduler {
     this.selfPaced = true;
   }
 
-  // Ends the loop and the pending wakeup. midRun says a run is in flight,
-  // which seals the wakeup slot against it.
-  stopAll(midRun = false): boolean {
+  // Ends the loop and the pending wakeup. A busy session passes nextIdle, and
+  // the wakeup slot is sealed until then.
+  stopAll(nextIdle?: Promise<void>): boolean {
     const wakeup = this.cancelWakeup();
     const selfPaced = this.selfPaced;
     this.selfPaced = false;
-    if (midRun) this.sealed = true;
+    if (nextIdle) this.seal(nextIdle);
     return this.stopLoop() || wakeup || selfPaced;
+  }
+
+  private seal(nextIdle: Promise<void>): void {
+    this.sealed = true;
+    // Busy before agent_start is a run Pi is still starting or a manual
+    // compaction, and Pi does not say which. No agent_settled follows the
+    // compaction, or a start that fails. Once agent_start has come, only
+    // agent_settled counts: a host that binds no command actions gets a
+    // waitForIdle that resolves at once.
+    if (!this.running) void nextIdle.then(() => (this.sealed = false));
   }
 }
 
@@ -200,18 +210,16 @@ export function registerSchedule(pi: ExtensionAPI, scheduler: Scheduler, oneShot
     scheduler.sealed = false;
   });
 
-  async function runLoop(args: string, ctx: ExtensionContext, send: Send): Promise<void> {
+  // nextIdle is given when the session is busy. A due wakeup gives none, since it is delivered only to an idle session.
+  async function runLoop(args: string, ctx: ExtensionContext, send: Send, nextIdle?: Promise<void>): Promise<void> {
     const cmd = parseLoop(args);
-    // Also true during a manual compaction, which no run is behind: the first
-    // prompt then waits for idle, but only a run in flight seals the slot.
-    const midRun = !ctx.isIdle();
     // sendUserMessage only starts the run, and a one-shot run disposes the
     // session as soon as the command returns, so there the command waits it out.
     const fire = async (prompt: string) => {
       // The slot is sealed against the run in flight, so the loop's first
       // prompt takes the slot and runs once that run has settled. Its own
       // re-arm then comes from a later run and is not refused.
-      if (midRun) {
+      if (nextIdle) {
         scheduler.scheduleWakeup(0, () => send(prompt), ctx);
         ctx.ui.notify("The loop starts once the session is idle.", "info");
         return;
@@ -230,18 +238,18 @@ export function registerSchedule(pi: ExtensionAPI, scheduler: Scheduler, oneShot
         ctx.ui.notify(`${cmd.reason ? `${cmd.reason} ` : ""}Usage: /loop [interval like 5m or 1h] <prompt>, or /loop stop`, "info");
         return;
       case "stop":
-        ctx.ui.notify(scheduler.stopAll(scheduler.running) ? "Loop stopped." : "No loop was running.", "info");
+        ctx.ui.notify(scheduler.stopAll(nextIdle) ? "Loop stopped." : "No loop was running.", "info");
         return;
       case "fixed": {
         const seconds = Math.max(MIN_DELAY_S, cmd.seconds);
-        scheduler.stopAll(scheduler.running);
+        scheduler.stopAll(nextIdle);
         scheduler.startLoop(seconds, () => send(cmd.prompt), ctx);
         ctx.ui.notify(`Looping every ${seconds}s. /loop stop ends it.`, "info");
         await fire(cmd.prompt);
         return;
       }
       case "dynamic":
-        scheduler.stopAll(scheduler.running);
+        scheduler.stopAll(nextIdle);
         scheduler.startSelfPaced();
         await fire(dynamicPrompt(cmd.prompt));
     }
@@ -249,6 +257,6 @@ export function registerSchedule(pi: ExtensionAPI, scheduler: Scheduler, oneShot
 
   pi.registerCommand("loop", {
     description: "Run a prompt on an interval (/loop 5m <prompt>), self-paced (/loop <prompt>), or stop (/loop stop)",
-    handler: (args, ctx) => runLoop(args, ctx, sendAsUser),
+    handler: (args, ctx) => runLoop(args, ctx, sendAsUser, ctx.isIdle() ? undefined : ctx.waitForIdle()),
   });
 }

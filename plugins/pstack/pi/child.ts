@@ -8,7 +8,7 @@ import { Value } from "typebox/value";
 
 import type { Activity, AgentChild, ChildExit, Fate, HostPolicy, SteerOutcome } from "./agent-child.ts";
 import type { RunningRecord } from "./agents.ts";
-import { alive, signalGroup, terminateGroup } from "./process.ts";
+import { alive, signalGroup, startError, terminateGroup } from "./process.ts";
 import { readMessage } from "./transcript.ts";
 
 const STDERR_CAP = 8 * 1024;
@@ -77,7 +77,11 @@ export class PiChild implements AgentChild {
   constructor(command: string, args: string[], opts: { cwd: string; env?: NodeJS.ProcessEnv; exitGraceMs: number; onActivity?: () => void }, prompt: string) {
     this.exitGraceMs = opts.exitGraceMs;
     this.onActivity = opts.onActivity;
-    this.proc = spawn(command, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    try {
+      this.proc = spawn(command, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    } catch (e) {
+      throw startError(e, command, opts.cwd);
+    }
     this.pid = this.proc.pid;
     this.proc.stdin.on("error", () => {});
     const stdout = lineSplitter((line) => this.onLine(line));

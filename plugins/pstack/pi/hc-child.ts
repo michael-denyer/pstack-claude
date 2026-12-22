@@ -7,7 +7,7 @@ import { Value } from "typebox/value";
 
 import type { AgentChild, ChildExit, HostPolicy, SteerOutcome } from "./agent-child.ts";
 import { inspect, terminalHeldByParent } from "./child.ts";
-import { alive, signalGroup, terminateGroup } from "./process.ts";
+import { alive, signalGroup, startError, terminateGroup } from "./process.ts";
 import { envScript } from "./tab-child.ts";
 import { replyIn, sizeOf } from "./transcript.ts";
 
@@ -203,10 +203,12 @@ function answer<T extends TSchema>(schema: T, args: string[], stdout: string): S
   return result;
 }
 
-function quiet(args: string[]): Promise<unknown> {
-  return execHc("hc", args).catch(() => undefined);
+async function quiet(args: string[]): Promise<void> {
+  try {
+    await execHc("hc", args);
+  } catch {}
 }
 
 function hcError(e: unknown): string {
-  return (e as { stderr?: string }).stderr?.trim() || (e as Error).message;
+  return (e as { stderr?: string }).stderr?.trim() || startError(e, "hc").message;
 }

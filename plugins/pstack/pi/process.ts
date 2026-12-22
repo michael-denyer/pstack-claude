@@ -1,6 +1,12 @@
 // How often terminateGroup checks whether the group's leader is gone.
 const EXIT_POLL_MS = 50;
 
+// Node throws ENOTDIR from the spawn call itself, and its message names no path.
+export function startError(e: unknown, command: string, cwd?: string): Error {
+  if ((e as NodeJS.ErrnoException).code !== "ENOTDIR") return e as Error;
+  return new Error(`cannot start ${command}${cwd === undefined ? "" : ` in ${cwd}`}: not a directory (ENOTDIR)`);
+}
+
 // A process, or with a negative pid its whole group. EPERM means it exists
 // under another user.
 export function alive(pid: number): boolean {

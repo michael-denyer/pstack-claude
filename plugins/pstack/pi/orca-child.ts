@@ -1,13 +1,9 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import type { HostCheckout, SteerOutcome } from "./agent-child.ts";
-import { askCli } from "./host-cli.ts";
+import { askCli, callCli } from "./host-cli.ts";
 import { shellQuote, type TabOpening, type TabTerminal } from "./tab-child.ts";
-
-const execFileAsync = promisify(execFile);
 
 const createResult = Type.Object({ result: Type.Object({ terminal: Type.Object({ handle: Type.String(), processId: Type.Number() }) }) });
 const worktreeResult = Type.Object({ result: Type.Object({ worktree: Type.Object({ id: Type.String(), path: Type.String(), branch: Type.String() }) }) });
@@ -33,7 +29,7 @@ export function orcaSession(root: string, env: NodeJS.ProcessEnv = process.env, 
 
 export async function opensTabs(session: OrcaSession, callMs: number): Promise<boolean> {
   if ("id" in session.worktree) return true;
-  return execFileAsync(session.cli, ["worktree", "show", `--worktree=${selector(session.worktree)}`, "--json"], { timeout: callMs }).then(
+  return callCli("orca", session.cli, ["worktree", "show", `--worktree=${selector(session.worktree)}`, "--json"], { timeout: callMs }).then(
     () => true,
     () => false,
   );
@@ -88,7 +84,7 @@ export class OrcaTerminal implements TabTerminal {
 
   // No --repo: Orca takes the repo from the workspace the CLI's directory is in.
   private async createWorkspace({ name, timeoutMs, onWorktree }: OrcaWorkspace, { cwd, isEnding }: TabOpening): Promise<{ worktree: OrcaSession["worktree"]; cwd: string }> {
-    const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: this.callMs }).catch((e: { stderr?: string; message: string }) => {
+    const stdout = await callCli("git", "git", ["rev-parse", "HEAD"], { cwd, timeout: this.callMs }).catch((e: { stderr?: string; message: string }) => {
       throw new Error(`git rev-parse HEAD, for the commit of the Orca workspace, failed: ${e.stderr?.trim() || e.message}`);
     });
     if (isEnding()) throw new Error("stopped before its tab opened");

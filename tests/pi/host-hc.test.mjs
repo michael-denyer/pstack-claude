@@ -58,4 +58,16 @@ describe("pi agent host: hc", () => {
       expect(sends()).toEqual(["start", "first"]);
     });
   }, 15_000);
+
+  test("an agent whose hc cannot be started ends as failed", async () => {
+    const { w, pi, ctx } = setup({ sheet: "pi agent host: hc\n" });
+    const bin = join(w.agentDir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "a-file"), "");
+    // Bun throws from the call itself for this, as node does when PATH has no hc and its last entry is a file.
+    writeFileSync(join(bin, "hc"), `#!${join(bin, "a-file", "sh")}\n`, { mode: 0o755 });
+    const result = await withEnv({ HC_TERMINAL_ID: "t-parent", PATH: `${bin}:${process.env.PATH}` }, () => pi.call("agent", { description: "no hc", prompt: "x" }, ctx));
+    expect(result.details.status).toBe("failed");
+    expect(pi.entries.at(-1).data).toMatchObject({ status: "failed", finalText: "cannot start hc: not a directory (ENOTDIR)" });
+  });
 });

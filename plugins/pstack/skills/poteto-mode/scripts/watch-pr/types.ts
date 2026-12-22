@@ -1,4 +1,5 @@
 import type { LandingRevision } from "./landing.ts";
+import type { HeadRuns } from "./workflow-runs.ts";
 declare const prNumberBrand: unique symbol;
 export type PrNumber = number & { readonly [prNumberBrand]: "PrNumber" };
 export type NonEmpty<T> = readonly [T, ...T[]];
@@ -490,8 +491,7 @@ export interface GitHubReader {
     checksRead: CheckRead["kind"],
     expectedApps: readonly string[]
   ): Promise<SuiteRead>;
-  /** The pages of the head's Actions workflow runs, as REST lists them. */
-  workflowRunPages(context: PrContext, head: string): Promise<unknown>;
+  workflowRunPages(context: PrContext, head: string): Promise<HeadRuns>;
 }
 export interface PollingOptions {
   readonly interval: number;

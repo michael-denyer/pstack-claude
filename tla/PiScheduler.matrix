@@ -52,7 +52,7 @@ check INVARIANTS TypeOK NoRearmByCutRun SealedOnlyAgainstCutRun FreshRunNotRefus
 reach CompactionLoopRearmed | host=compact
 run host=compact holds w=3 l=2 | MaxWakeups=3 MaxLoops=2 CompactCmd=TRUE StartGap=FALSE StartRace=FALSE
 
-# A gap between fire() and the run becoming active.
+# A gap between sending a prompt and the run becoming active.
 spec PiScheduler.tla
 check INVARIANTS TypeOK SealedOnlyAgainstCutRun FreshRunNotRefused StartSurvivesRuns
 reach StoppedLoopRearmed | host=gap

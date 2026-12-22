@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { parseSuiteRead } from "./check-suites.ts";
 import {
   compareRuns,
+  parseWorkflowRunPages,
   resolveWorkflowRunChecks,
   type RunOrderKey,
 } from "./workflow-runs.ts";
@@ -207,12 +208,11 @@ describe("workflow runs identify current startup failures", () => {
     workflowPages: unknown,
     suites: unknown,
     checksRead: "reported" | "no-checks" = "reported"
-  ) =>
-    resolveWorkflowRunChecks(
-      workflowPages,
-      parseSuiteRead(suites, head, checksRead),
-      head
-    ).checks;
+  ) => {
+    const read = parseSuiteRead(suites, head, checksRead);
+    const headRuns = parseWorkflowRunPages(workflowPages, head);
+    return resolveWorkflowRunChecks(headRuns, read).checks;
+  };
 
   it("blocks on a current startup failure beside reported checks", () => {
     expect(resolve(pages(run()), suitePages())).toMatchObject([
@@ -460,8 +460,10 @@ describe("workflow runs identify current startup failures", () => {
       },
     ];
     expect(
-      resolveWorkflowRunChecks(pages(...grafanaRuns), parsed, grafanaHead)
-        .checks
+      resolveWorkflowRunChecks(
+        parseWorkflowRunPages(pages(...grafanaRuns), grafanaHead),
+        parsed
+      ).checks
     ).toEqual([]);
   });
 

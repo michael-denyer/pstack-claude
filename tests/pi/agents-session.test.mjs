@@ -13,7 +13,7 @@ const exitOf = (proc) => new Promise((r) => proc.on("exit", r));
 
 // A record's pid once another process has it: that one started at another time.
 const reusedBy = (proc) => ({ pid: proc.pid, pidStart: "another time" });
-// The start time as inspect() in agents.ts reads it: from /proc where it exists, else from ps.
+// The start time as inspect() in child.ts reads it: from /proc where it exists, else from ps.
 const startOf = (pid) => {
   if (!fs.existsSync(`/proc/${pid}/stat`)) {
     const ps = childProcess.spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
@@ -286,7 +286,7 @@ describe("registry", () => {
     expect(alive(reusedParent.pid)).toBe(true);
   });
 
-  for (const host of ["hc", "orca"]) test(`a restored ${host} agent is left to its live launching pi, and once that pi is gone its terminal's program is ended`, async () => {
+  for (const host of ["hc", "orca", "rex"]) test(`a restored ${host} agent is left to its live launching pi, and once that pi is gone its terminal's program is ended`, async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 30000 }] } });
     await pi.call("agent", { description: "terminal", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");
@@ -306,7 +306,7 @@ describe("registry", () => {
     expect((await listAgents(resumed, ctx))[0].status).toBe("stopped");
   });
 
-  for (const host of ["hc", "orca"]) test(`a restored ${host} agent whose launching pi's pid now belongs to another process is stopped, and its terminal's program is ended`, async () => {
+  for (const host of ["hc", "orca", "rex"]) test(`a restored ${host} agent whose launching pi's pid now belongs to another process is stopped, and its terminal's program is ended`, async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 30000 }] } });
     await pi.call("agent", { description: "terminal", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");
@@ -319,7 +319,7 @@ describe("registry", () => {
     expect(alive(stranger.pid)).toBe(true);
   });
 
-  for (const host of ["hc", "orca"]) test(`a restored ${host} agent is left running when only its launching pi cannot be inspected`, async () => {
+  for (const host of ["hc", "orca", "rex"]) test(`a restored ${host} agent is left running when only its launching pi cannot be inspected`, async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 30000 }] } });
     await pi.call("agent", { description: "terminal", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");

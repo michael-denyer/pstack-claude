@@ -161,8 +161,7 @@ async function withoutReplacedCancels(
       allReplaced: false,
     };
   const { replaced, unfinished, attempts } = headRunStates(
-    await reader.workflowRunPages(facts.context, facts.headRefOid),
-    facts.headRefOid
+    await reader.workflowRunPages(facts.context, facts.headRefOid)
   );
   const checks = nonEmpty(
     read.checks.flatMap((check): Check[] => {

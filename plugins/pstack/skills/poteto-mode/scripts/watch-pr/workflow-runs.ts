@@ -1,5 +1,11 @@
 import type { ParsedSuiteRead } from "./check-suites.ts";
-import { isRecord, missing, optionalString, string } from "./query-error.ts";
+import {
+  list,
+  missing,
+  optionalString,
+  record,
+  string,
+} from "./query-error.ts";
 import type { SuiteCheck, SuiteRead } from "./types.ts";
 
 interface WorkflowRun {
@@ -185,13 +191,9 @@ export function parseWorkflowRunPages(pages: unknown, head: string): HeadRuns {
     missing("workflow run pages", pages);
   const runs: WorkflowRun[] = [];
   for (const page of pages) {
-    if (!isRecord(page)) missing("workflow_runs", page);
-    if (!("workflow_runs" in page)) missing("workflow_runs");
-    if (!Array.isArray(page.workflow_runs))
-      missing("workflow_runs", page.workflow_runs);
-    for (const value of page.workflow_runs) {
-      if (!isRecord(value)) missing("workflow run", value);
-      const run = parseWorkflowRun(value);
+    const rows = record(page, "workflow_runs").workflow_runs;
+    for (const value of list(rows, "workflow_runs")) {
+      const run = parseWorkflowRun(record(value, "workflow run"));
       if (run.headSha !== head)
         missing(
           "workflow run.head_sha must match the queried head",
@@ -212,10 +214,10 @@ export interface HeadRunStates {
   readonly attempts: ReadonlyMap<number, number>;
 }
 
-// The runs on `head` whose outcome a later run of the same workflow and event
-// decides, or may still decide. resolveWorkflowRunChecks also counts a run
-// still in progress as superseding, and hides a cancelled suite beside an
-// earlier success; this does neither.
+// The runs whose outcome a later run of the same workflow and event decides, or
+// may still decide. resolveWorkflowRunChecks also counts a run still in progress
+// as superseding, and hides a cancelled suite beside an earlier success; this
+// does neither.
 export function headRunStates(headRuns: HeadRuns): HeadRunStates {
   const runs = headRuns.toSorted(compareRuns);
   const replaced = new Set<number>();
@@ -241,8 +243,8 @@ export function headRunStates(headRuns: HeadRuns): HeadRunStates {
   return { replaced, unfinished, attempts };
 }
 
-// The suites on `head` of an agent's workflow, such as Copilot's code review,
-// which gh pr checks leaves out. A run with no path is not an agent's.
+// The suites of an agent's workflow, such as Copilot's code review, which gh pr
+// checks leaves out. A run with no path is not an agent's.
 export function agentSuiteIds(headRuns: HeadRuns): ReadonlySet<number> {
   return new Set(
     headRuns

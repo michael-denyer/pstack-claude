@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, assistantText, type ChildExit, signalGroup, terminateGroup } from "./child.ts";
+import { alive, assistantText, type ChildExit, type HostPolicy, inspect, signalGroup, terminalHeldByParent, terminateGroup } from "./child.ts";
 
 const execHc = promisify(execFile);
 const SCREEN_LINES = "30";
@@ -191,7 +191,7 @@ export function replyOf(entries: unknown[]): Pick<ChildExit, "finalText" | "erro
   return reply;
 }
 
-export function pidOfTerminal(name: string): number | undefined {
+function pidOfTerminal(name: string): number | undefined {
   const args = ["get", "--json", name];
   try {
     return answer(getResult, args, execFileSync("hc", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: GET_TIMEOUT_MS })).pid ?? undefined;
@@ -199,6 +199,15 @@ export function pidOfTerminal(name: string): number | undefined {
     return undefined;
   }
 }
+
+export const hcPolicy: HostPolicy = {
+  ...terminalHeldByParent,
+  identify(record) {
+    if (record.pid !== undefined) return record;
+    const pid = pidOfTerminal(record.agent.id);
+    return pid === undefined ? record : { ...record, pid, pidStart: inspect(pid)?.start };
+  },
+};
 
 async function hc<T extends TSchema>(schema: T, args: string[]): Promise<Static<T>> {
   const { stdout } = await execHc("hc", args);

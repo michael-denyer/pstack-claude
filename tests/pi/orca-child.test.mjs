@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
-import { envScript } from "../../plugins/pstack/pi/hc-child.ts";
 import { DEFAULT_CALL_TIMEOUT_MS, DEFAULT_CREATE_TIMEOUT_MS, OrcaChild, orcaSession, SETTLE_POLL_MS, settledRun, withOrcaTimeouts } from "../../plugins/pstack/pi/orca-child.ts";
+import { envScript } from "../../plugins/pstack/pi/tab-child.ts";
+import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 

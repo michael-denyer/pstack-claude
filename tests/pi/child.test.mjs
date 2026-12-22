@@ -3,7 +3,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 
-import { PiChild, terminateGroup } from "../../plugins/pstack/pi/child.ts";
+import { PiChild } from "../../plugins/pstack/pi/child.ts";
+import { terminateGroup } from "../../plugins/pstack/pi/process.ts";
 import { alive, sleep } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 

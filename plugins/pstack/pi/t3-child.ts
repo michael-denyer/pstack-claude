@@ -3,7 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit, type HostCheckout, type HostPolicy } from "./child.ts";
+import type { ChildExit, HostCheckout, HostPolicy } from "./agent-child.ts";
+import { alive } from "./process.ts";
 
 const PROTOCOL = "2025-06-18";
 const WAIT_MS = 30_000;

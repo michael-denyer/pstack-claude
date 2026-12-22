@@ -6,8 +6,9 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
-import { envScript, HcChild, replyIn, terminalTermination } from "../../plugins/pstack/pi/hc-child.ts";
+import { HcChild, terminalTermination } from "../../plugins/pstack/pi/hc-child.ts";
+import { envScript } from "../../plugins/pstack/pi/tab-child.ts";
+import { replyIn, sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { alive, readEntries, waitFor } from "./harness.mjs";
 
 const entry = (role, content, extra = {}) => JSON.stringify({ type: "message", id: randomUUID().slice(0, 8), message: { role, content, ...extra } });

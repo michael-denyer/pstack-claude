@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
-import { alive } from "../../plugins/pstack/pi/child.ts";
 import { OrcaChild } from "../../plugins/pstack/pi/orca-child.ts";
+import { alive } from "../../plugins/pstack/pi/process.ts";
+import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { readEntries, withEnv } from "./harness.mjs";
 
 const LIVE = process.env.PSTACK_PI_ORCA_LIVE === "1";

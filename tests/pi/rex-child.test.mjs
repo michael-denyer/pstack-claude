@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
 import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/orca-child.ts";
 import { placeAfter, RexChild, rexSession } from "../../plugins/pstack/pi/rex-child.ts";
+import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { alive, readEntries, waitFor } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 

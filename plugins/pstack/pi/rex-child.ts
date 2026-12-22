@@ -4,8 +4,8 @@ import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit, signalGroup, terminateGroup } from "./child.ts";
-import { sizeOf } from "./hc-child.ts";
+import type { ChildExit } from "./agent-child.ts";
+import { alive, signalGroup, terminateGroup } from "./process.ts";
 import {
   driveTabRun,
   E2BIG_STEER_ERROR,
@@ -17,6 +17,7 @@ import {
   waitProcessExit,
   writeLaunchScript,
 } from "./tab-child.ts";
+import { sizeOf } from "./transcript.ts";
 
 const execFileAsync = promisify(execFile);
 const CALL_TIMEOUT_MS = 10_000;

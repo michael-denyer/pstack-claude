@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
@@ -7,11 +7,13 @@ import { Value } from "typebox/value";
 
 import { noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } from "./agent-text.ts";
 import type { AgentParams } from "./agent-tools.ts";
-import { type Activity, type AgentChild, type ChildExit, inspect } from "./child.ts";
+import type { Activity, ChildExit } from "./agent-child.ts";
+import { type AgentChild, inspect } from "./child.ts";
 import { hostNamed, HOSTS, launchOn } from "./hosts.ts";
 import { T3_ENV_REMOVED } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
 import { AGENTS_ENTRY, checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
+import { sessionFile } from "./transcript.ts";
 import { ensureWorktree, planWorktree, settleWorktree, type Worktree, worktreeSchema } from "./worktree.ts";
 
 const STATUS_KEY = "pstack-agents";
@@ -126,17 +128,6 @@ function saveOutput(identity: AgentIdentity, text: string): Pick<EndedRecord, "f
     return { finalText: capped, outputFile };
   } catch (e) {
     return { finalText: `${capped}\n\n(full output not saved: ${(e as Error).message})` };
-  }
-}
-
-// Pi names the file <timestamp>_<session id>.jsonl, reopens it on a resume,
-// and writes it only once the first message is in.
-export function sessionFile({ sessionDir, sessionId }: AgentIdentity): string | undefined {
-  try {
-    const name = readdirSync(sessionDir).find((n) => n.endsWith(`_${sessionId}.jsonl`));
-    return name && join(sessionDir, name);
-  } catch {
-    return undefined;
   }
 }
 

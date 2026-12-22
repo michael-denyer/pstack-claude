@@ -3,14 +3,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit } from "./child.ts";
+import type { ChildExit } from "./agent-child.ts";
 import { AGENTS_ENTRY, NOTICE_TYPE } from "./config.ts";
-import { envScript, jsonLines, replyOf } from "./hc-child.ts";
+import { alive } from "./process.ts";
+import { jsonLines, replyOf } from "./transcript.ts";
 
 export const SETTLE_POLL_MS = 500;
 export const TAB_RUN_FLAG = "pstack-tab-run";
 export const TAB_SETTLED_ENTRY = "pstack-tab-settled";
 const CLOSE_POLL_MS = 200;
+const TERMINAL_VARS = new Set(["COLORTERM", "TERM", "TERM_PROGRAM", "PWD", "OLDPWD", "SHLVL", "_"]);
+const READONLY_VARS = new Set(["BASHOPTS", "BASH_VERSINFO", "EUID", "PPID", "SHELLOPTS", "UID"]);
 export const E2BIG_STEER_ERROR = "the message is longer than one command-line argument can be; put it in a file and name the file";
 
 const messageEntry = Type.Object({
@@ -85,6 +88,13 @@ export interface LaunchFiles {
 
 export function shellQuote(text: string): string {
   return `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+export function envScript(env: NodeJS.ProcessEnv, terminalPrefix: string): string {
+  return Object.entries(env)
+    .filter(([name, value]) => value !== undefined && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !name.startsWith(terminalPrefix) && !TERMINAL_VARS.has(name) && !READONLY_VARS.has(name))
+    .map(([name, value]) => `export ${name}='${(value ?? "").replaceAll("'", "'\\''")}'\n`)
+    .join("");
 }
 
 export function prepareLaunchFiles(base: string, env: Record<string, string | undefined>, stripPrefix: string, prompt: string): LaunchFiles {

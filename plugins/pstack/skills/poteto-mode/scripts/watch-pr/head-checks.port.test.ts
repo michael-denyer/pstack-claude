@@ -3,7 +3,19 @@ import { failedCheck, fakeReader, pendingCheck } from "./fakes.test-helper.ts";
 import { parseFastCheck } from "./github.ts";
 import { context } from "./policy.port.test-helper.ts";
 import { classifyPr, readSnapshot } from "./policy.ts";
+import { restWorkflowRun } from "./rest-fixtures.test-helper.ts";
 import type { Check, NonEmpty } from "./types.ts";
+
+const runsOf =
+  (workflow: { workflow_id: number; head_sha: string; name: string }) =>
+  (id: number, suite: number, createdAt: string, conclusion: string | null) =>
+    restWorkflowRun({
+      ...workflow,
+      id,
+      check_suite_id: suite,
+      conclusion,
+      created_at: createdAt,
+    });
 
 // grafana/grafana PR 139612 at 8c63a54b, read on 2026-12-03: gh pr checks
 // listed a Bundle size job cancelled before its matrix expanded, so no job of
@@ -29,20 +41,9 @@ describe("a cancelled check from a run a later run replaced", () => {
     link: jobLink(47139247402, 144371788751),
     workflow: "Bundle size",
   } as const;
-  const run = (
-    id: number,
-    suite: number,
-    createdAt: string,
-    conclusion: string | null
-  ) => ({
-    id,
+  const run = runsOf({
     workflow_id: 342766777,
-    check_suite_id: suite,
-    event: "pull_request",
     head_sha: head,
-    status: conclusion === null ? "in_progress" : "completed",
-    conclusion,
-    created_at: createdAt,
     name: "Bundle size",
   });
   const first = run(
@@ -190,20 +191,9 @@ describe("a cancelled check a later, unfinished run follows", () => {
     link: "https://github.com/grafana/grafana/actions/runs/48202091121/job/147956700246",
     workflow: "PR Checks",
   });
-  const run = (
-    id: number,
-    suite: number,
-    createdAt: string,
-    conclusion: string | null
-  ) => ({
-    id,
+  const run = runsOf({
     workflow_id: 16241122,
-    check_suite_id: suite,
-    event: "pull_request",
     head_sha: head,
-    status: conclusion === null ? "in_progress" : "completed",
-    conclusion,
-    created_at: createdAt,
     name: "PR Checks",
   });
   const cancelledRun = run(

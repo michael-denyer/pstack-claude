@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { parseSuiteRead, unsettledSuiteChecks } from "./check-suites.ts";
+import {
+  parseSuiteRead,
+  readUnsettledSuites,
+  unsettledSuiteChecks,
+} from "./check-suites.ts";
+import { parsePrNumber } from "./types.ts";
+import { parseWorkflowRunPages } from "./workflow-runs.ts";
 
 describe("check suites no check read shows", () => {
   const head = "a66c327af02be3cd643c1f0a163ee00967fbc6c0";
@@ -264,5 +270,60 @@ describe("check suites no check read shows", () => {
       [pages(suite({ conclusion: null })), /conclusion of a completed suite/],
     ] as const)
       expect(() => checksOf(value, head, "no-checks")).toThrow(detail);
+  });
+});
+
+describe("a suite read whose workflow-run answer is malformed", () => {
+  const head = "a66c327af02be3cd643c1f0a163ee00967fbc6c0";
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const app = { slug: "github-actions", name: "GitHub Actions" };
+  const read = (suite: Record<string, unknown>, runsAnswer: unknown) =>
+    readUnsettledSuites({
+      slurp: async (path) =>
+        path.includes("/check-runs")
+          ? [
+              {
+                check_runs: [
+                  { status: "queued", started_at: "2026-12-09T11:59:55Z" },
+                ],
+              },
+            ]
+          : [{ check_suites: [{ head_sha: head, app, ...suite }] }],
+      workflowRunPages: async () => parseWorkflowRunPages(runsAnswer, head),
+      now: () => now,
+      context: { owner: "owner", repo: "repo", number: parsePrNumber(42) },
+      head,
+      checksRead: "reported",
+      expectedApps: [],
+    });
+
+  it("fails the read of a running suite instead of leaving the runs out", async () => {
+    const running = { id: 30, status: "queued", latest_check_runs_count: 1 };
+    expect((await read(running, [{ workflow_runs: [] }])).checks).toMatchObject(
+      [{ kind: "pending", reportedState: "QUEUED" }]
+    );
+    for (const answer of [null, [], [null], [{ workflow_runs: null }]])
+      await expect(read(running, answer)).rejects.toMatchObject({
+        failure: { kind: "missing-field", retryable: true },
+      });
+  });
+
+  it("names the runs when a startup-failed suite has no id either", async () => {
+    const startupFailure = {
+      id: null,
+      status: "completed",
+      conclusion: "startup_failure",
+      latest_check_runs_count: 0,
+    };
+    const detailOf = (runsAnswer: unknown) =>
+      read(startupFailure, runsAnswer).catch((error) => error.failure);
+    expect(await detailOf([{ workflow_runs: [] }])).toMatchObject({
+      detail: "invalid check suite.id: null",
+      retryable: true,
+    });
+    expect(await detailOf([{ workflow_runs: null }])).toMatchObject({
+      detail: "invalid workflow_runs: null",
+      retryable: true,
+    });
   });
 });

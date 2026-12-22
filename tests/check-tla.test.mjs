@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { registerSchedule, Scheduler } from "../plugins/pstack/pi/schedule.ts";
 import { failureDetail, invariantViolated, parseMatrix, resolveReachBase, runPassed, selectChecker, verifyFindingOutput } from "../tools/check-tla.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -109,6 +110,37 @@ test("parseMatrix parses tla/PiScheduler.matrix and every reach target resolves 
   for (const reach of reaches) {
     expect(() => resolveReachBase(reach, runs)).not.toThrow();
   }
+});
+
+// What PiScheduler.tla can cite as schedule.ts#name: Scheduler members, and what registerSchedule registers.
+function scheduleNames() {
+  const names = new Set();
+  const scheduler = new Scheduler();
+  registerSchedule(
+    {
+      on: (event) => names.add(event),
+      registerTool: (tool) => names.add(tool.name),
+      registerCommand: (name) => names.add(`/${name}`),
+    },
+    scheduler,
+    {},
+  );
+  for (const member of [...Object.keys(scheduler), ...Object.getOwnPropertyNames(Scheduler.prototype)]) {
+    names.add(`Scheduler.${member}`);
+  }
+  return names;
+}
+
+test("PiScheduler cites schedule.ts by names that still exist, never by line number", () => {
+  const model = ["tla", "matrix", "mutations"]
+    .map((extension) => readFileSync(join(repoRoot, "tla", `PiScheduler.${extension}`), "utf8"))
+    .join("\n");
+  const cited = [...model.matchAll(/schedule\.ts#(\/?\w+(?:\.\w+)?)/g)].map((match) => match[1]);
+  expect(cited).not.toEqual([]);
+  const names = scheduleNames();
+  expect(cited.filter((name) => !names.has(name))).toEqual([]);
+  // "schedule.ts:62", and the bare ":67" that can follow it.
+  expect(model.match(/^.*(?:\.[jt]s|[\s(]):\d.*$/gm)).toBeNull();
 });
 
 test("parseMatrix rejects an empty or comment-only matrix", () => {

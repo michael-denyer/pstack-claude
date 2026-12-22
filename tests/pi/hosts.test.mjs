@@ -1,13 +1,15 @@
 // The rules every agent host has to answer: which one wins, who makes a worktree
 // agent's checkout, what an empty prompt does, and where a resume outside the host
 // runs. A new host joins each table here.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { agentEntry, flag, gitRepo, listAgents, readEntries, recordWith, restore, useWorld, waitFor, withEnv } from "./harness.mjs";
 
+// A Rex or Orca agent takes about 2 s to run to its end, and several times that on a busy machine.
+setDefaultTimeout(20_000);
 const setup = useWorld();
 const fixture = (name) => fileURLToPath(new URL(`./${name}.mjs`, import.meta.url));
 const tabPi = { pi: { command: fixture("fake-interactive-pi"), args: [] } };
@@ -80,7 +82,7 @@ describe("which host an agent starts on", () => {
         const listed = listAgents(pi, ctx);
         await started;
         expect((await listed).map((agent) => agent.description)).toEqual(["a"]);
-        await waitFor(() => pi.entries.at(-1).data.status !== "running");
+        await waitFor(() => pi.entries.at(-1).data.status !== "running", 15_000);
       });
     });
   }

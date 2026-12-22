@@ -2,12 +2,12 @@
 // agent's checkout, what an empty prompt does, and where a resume outside the host
 // runs. A new host joins each table here.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { HOSTS } from "../../plugins/pstack/pi/hosts.ts";
-import { agentEntry, flag, gitRepo, listAgents, readEntries, recordWith, restore, useWorld, waitFor, withEnv } from "./harness.mjs";
+import { agentEntry, entriesIn, flag, gitRepo, listAgents, recordWith, restore, useWorld, waitFor, withEnv } from "./harness.mjs";
 
 // A Rex or Orca agent takes about 2 s to run to its end, and several times that on a busy machine.
 setDefaultTimeout(20_000);
@@ -34,10 +34,10 @@ function inside(w, hosts) {
     rex: { REX_BLOCK: "block:parent", REX_BIN_DIR: bin },
     orca: { ORCA_TERMINAL_HANDLE: "term_parent", ORCA_CLI_COMMAND: fixture("fake-orca"), ORCA_WORKTREE_ID: "repo::/path" },
   };
-  return Object.assign({ ...OUTSIDE, PATH: `${bin}:${process.env.PATH}`, FAKE_ORCA_DIR: w.agentDir }, ...hosts.map((host) => variables[host]));
+  return Object.assign({ ...OUTSIDE, PATH: `${bin}:${process.env.PATH}`, FAKE_HOST_DIR: w.agentDir }, ...hosts.map((host) => variables[host]));
 }
 
-const hostCalls = (w) => (existsSync(join(w.agentDir, "calls.jsonl")) ? readEntries(join(w.agentDir, "calls.jsonl")) : []);
+const hostCalls = (w) => entriesIn(w.agentDir, "calls.jsonl");
 const setupFor = (host, sheet) => setup({ sheet, settings: host === "rex" || host === "orca" ? tabPi : {} });
 
 // The first record of a new agent, whether or not its fake host then runs it to the end.

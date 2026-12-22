@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
@@ -7,11 +7,13 @@ import { Value } from "typebox/value";
 
 import { noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } from "./agent-text.ts";
 import type { AgentParams } from "./agent-tools.ts";
-import { type Activity, type AgentChild, type ChildExit, inspect } from "./child.ts";
+import type { Activity, AgentChild, ChildExit } from "./agent-child.ts";
+import { inspect } from "./child.ts";
 import { hostNamed, HOSTS, launchOn } from "./hosts.ts";
 import { T3_ENV_REMOVED } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
 import { AGENTS_ENTRY, checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
+import { sessionFile } from "./transcript.ts";
 import { ensureWorktree, planWorktree, settleWorktree, type Worktree, worktreeSchema } from "./worktree.ts";
 
 const STATUS_KEY = "pstack-agents";
@@ -129,17 +131,6 @@ function saveOutput(identity: AgentIdentity, text: string): Pick<EndedRecord, "f
   }
 }
 
-// Pi names the file <timestamp>_<session id>.jsonl, reopens it on a resume,
-// and writes it only once the first message is in.
-export function sessionFile({ sessionDir, sessionId }: AgentIdentity): string | undefined {
-  try {
-    const name = readdirSync(sessionDir).find((n) => n.endsWith(`_${sessionId}.jsonl`));
-    return name && join(sessionDir, name);
-  } catch {
-    return undefined;
-  }
-}
-
 function settle(worktree: Worktree): { kept: boolean; note: string } {
   try {
     return { kept: settleWorktree(worktree), note: "" };
@@ -215,7 +206,7 @@ export class AgentRunner {
     let host = hostNamed("rpc");
     for (const candidate of Object.values(HOSTS)) {
       if (!sheet?.agentHosts.has(candidate.name)) continue;
-      const available = candidate.available(ctx.cwd);
+      const available = candidate.available(ctx.cwd, this.settings);
       // Awaited only when the host has to ask, so any other agent is registered before the next call of its batch runs.
       if (typeof available === "boolean" ? available : await available) {
         host = candidate;
@@ -412,9 +403,9 @@ export class AgentRunner {
     // is read again after every wait and the launch follows the last read.
     for (let state = this.agents.get(id); state?.kind === "local"; state = this.agents.get(id)) {
       const { run } = state;
-      const { response, taken } = await run.child.steer(message);
-      if (taken) return { record: this.find(id).record, running: true };
-      if (response && !response.success) throw new Error(`Agent ${id} did not take the message: ${response.error}`);
+      const steer = await run.child.steer(message);
+      if (steer.kind === "taken") return { record: this.find(id).record, running: true };
+      if (steer.kind === "refused") throw new Error(`Agent ${id} did not take the message: ${steer.error}`);
       await run.done;
       if (run.ending) throw new Error(`Agent ${id} was stopped before it read the message; it was not delivered.`);
     }

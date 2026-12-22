@@ -3,7 +3,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 
-import { PiChild, terminateGroup } from "../../plugins/pstack/pi/child.ts";
+import { PiChild } from "../../plugins/pstack/pi/child.ts";
+import { terminateGroup } from "../../plugins/pstack/pi/process.ts";
 import { alive, sleep } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 
@@ -37,14 +38,23 @@ const steerAndSettle = (order) =>
 
 test("a steer answered before the run settles was taken, even when the settle follows in the same chunk", async () => {
   const child = scripted(steerAndSettle("before"));
-  expect((await child.steer("m")).taken).toBe(true);
+  expect((await child.steer("m")).kind).toBe("taken");
   await child.exited;
 });
 
 test("a steer answered after the run settled was not taken", async () => {
   const child = scripted(steerAndSettle("after"));
-  expect((await child.steer("m")).taken).toBe(false);
+  expect((await child.steer("m")).kind).toBe("missed");
   await child.exited;
+});
+
+test("an assistant message whose errorMessage is not a string still gives its text, unlike one in a transcript", async () => {
+  const lines = [
+    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "kept" }], stopReason: "stop", errorMessage: null } },
+    { type: "agent_settled" },
+  ].map((e) => `${JSON.stringify(e)}\n`).join("");
+  const child = scripted(`process.stdout.write(${JSON.stringify(lines)}); process.stdin.resume(); process.stdin.on("end", () => process.exit(0))`);
+  expect(await child.exited).toMatchObject({ settled: true, finalText: "kept", errorMessage: "" });
 });
 
 test("a multibyte character split across two stdout chunks reaches the final text intact", async () => {

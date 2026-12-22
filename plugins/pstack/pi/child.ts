@@ -6,12 +6,13 @@ import type { RpcCommand } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
+import type { Activity, AgentChild, ChildExit, Fate, HostPolicy, SteerOutcome } from "./agent-child.ts";
 import type { RunningRecord } from "./agents.ts";
+import { alive, signalGroup, terminateGroup } from "./process.ts";
+import { readMessage } from "./transcript.ts";
 
 const STDERR_CAP = 8 * 1024;
 const CLOSE_AFTER_EXIT_MS = 2000;
-// How often terminateGroup checks whether the group's leader is gone.
-const EXIT_POLL_MS = 50;
 
 // What this reader takes from pi's stdout. The stream is pi's, but a line, or
 // the part of one a field comes from, is checked against these before the
@@ -25,7 +26,6 @@ const assistantEndLine = Type.Object({
   type: Type.Literal("message_end"),
   message: Type.Object({ role: Type.Literal("assistant"), content: Type.Array(Type.Unknown()), stopReason: Type.Optional(Type.Unknown()) }),
 });
-const textPart = Type.Object({ type: Type.Literal("text"), text: Type.String() });
 const failedMessage = Type.Object({ errorMessage: Type.String() });
 const settledLine = Type.Object({ type: Type.Literal("agent_settled") });
 const toolStartLine = Type.Object({ type: Type.Literal("tool_execution_start"), toolCallId: Type.String(), toolName: Type.String(), args: Type.Unknown() });
@@ -36,34 +36,6 @@ const dialogLine = Type.Object({
   id: Type.String(),
   method: Type.Union([Type.Literal("select"), Type.Literal("confirm"), Type.Literal("input"), Type.Literal("editor")]),
 });
-
-export interface ChildExit {
-  exitCode: number | null;
-  // Whether the run reached agent_settled, which is when its work was done.
-  settled: boolean;
-  finalText: string;
-  // "" when the run ended cleanly.
-  errorMessage: string;
-  stderr: string;
-  interruption?: string;
-}
-
-export interface HostCheckout {
-  id?: string;
-  path: string;
-  branch?: string;
-}
-
-// What a running child is doing, last event wins. It lives only in this
-// process's memory: nothing appends it to the session or sends it as a message,
-// and the model sees it only in a list_agents result.
-export interface Activity {
-  // The tool call in flight, or the last one once it ended.
-  tool?: { name: string; args: string; running: boolean };
-  said?: string;
-  // ISO time of the last activity event.
-  at: string;
-}
 
 const TOOL_ARGS_CAP = 80;
 const SAID_CAP = 120;
@@ -77,21 +49,13 @@ function summarizeArgs(args: unknown): string {
   return cap(oneLine(named ?? JSON.stringify(args) ?? ""), TOOL_ARGS_CAP);
 }
 
-export function assistantText(content: unknown[]): string {
-  return content
-    .filter((part) => Value.Check(textPart, part))
-    .map((part) => part.text)
-    .join("\n")
-    .trim();
-}
-
 // One `pi --mode rpc` process: the parent's only handle on its stdin and the
 // only reader of its stdout. The prompt goes in as a command, so argv never
 // caps it and a leading @ is never a file. A rejected prompt, or one an
 // extension command consumed, starts no run and so brings no agent_settled;
 // stdin closes at once then, and otherwise at the first agent_settled, after
 // which pi exits on its own.
-export class PiChild {
+export class PiChild implements AgentChild {
   readonly pid: number | undefined;
   readonly exited: Promise<ChildExit>;
   private readonly proc: ChildProcessByStdio<Writable, Readable, Readable>;
@@ -181,11 +145,14 @@ export class PiChild {
 
   // Pi answers a steer it reads after settling with "queued" and never runs
   // it, since it exits on EOF. So a steer was taken into the run only when the
-  // run had not settled as its response was read, which is when `taken` is
+  // run had not settled as its response was read, which is when the outcome is
   // decided: the settle can follow in the same chunk of output.
-  steer(message: string): Promise<{ response: Answer | undefined; taken: boolean }> {
+  steer(message: string): Promise<SteerOutcome> {
     return new Promise((resolve) =>
-      this.send({ type: "steer", message }, (response) => resolve({ response, taken: response?.success === true && !this.settled })),
+      this.send({ type: "steer", message }, (response) => {
+        if (response && !response.success) resolve({ kind: "refused", error: response.error });
+        else resolve({ kind: response && !this.settled ? "taken" : "missed" });
+      }),
     );
   }
 
@@ -246,16 +213,13 @@ export class PiChild {
       this.pending.get(parsed.id)?.(Value.Check(responseSchema, parsed) ? parsed : malformed);
       this.pending.delete(parsed.id);
     } else if (Value.Check(assistantEndLine, parsed)) {
-      // A tool-call-only message is normal mid-run and the next text clears
-      // the note; a run that ends on one has no answer, only earlier text.
       const { message } = parsed;
-      const text = assistantText(message.content);
+      const { text, errorMessage } = readMessage({ ...message, errorMessage: Value.Check(failedMessage, message) ? message.errorMessage : undefined });
       if (text) {
         this.finalText = text;
         this.note({ said: cap(oneLine(text.split("\n")[0]), SAID_CAP) });
       }
-      if (Value.Check(failedMessage, message)) this.errorMessage = message.errorMessage;
-      else this.errorMessage = text ? "" : `(the last assistant message had no text; stop reason: ${String(message.stopReason)})`;
+      this.errorMessage = errorMessage;
     } else if (Value.Check(toolStartLine, parsed)) {
       this.toolCallId = parsed.toolCallId;
       this.note({ tool: { name: parsed.toolName, args: summarizeArgs(parsed.args), running: true } });
@@ -270,15 +234,6 @@ export class PiChild {
     }
   }
 }
-
-export type AgentChild = Pick<PiChild, "pid" | "exited" | "activity" | "steer" | "end" | "signal">;
-
-// What became of a restored running record's run, as its host reports it:
-// - kept: another live pi holds it;
-// - orphan: it is the record's run, and no live pi holds it;
-// - unknown: something runs, and the host cannot tell whether it is the agent's;
-// - gone: nothing of the run is left.
-export type Fate = "kept" | "orphan" | "unknown" | "gone";
 
 // Splits pi's stdout into lines on LF only: a Unicode line separator is valid
 // inside a JSON string.
@@ -300,56 +255,15 @@ export function lineSplitter(onLine: (line: string) => void): { write(chunk: Buf
   };
 }
 
-// A process, or with a negative pid its whole group. EPERM means it exists
-// under another user.
-export function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-export function signalGroup(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal);
-  } catch {}
-}
-
-// SIGTERM to the group now, SIGKILL if `ours` still holds after the grace
-// period. `ours` guards both signals, since a reused pid is not ours to signal.
-// Resolves when the signal attempt ends, or earlier once the leader is gone,
-// so no timer outlives it: a poll watches for that, and a caller whose `ours`
-// fails once its run's `exited` settles passes it to end the wait at once. A
-// restored orphan can retry if either identity check was unavailable during
-// this attempt.
-export function terminateGroup(pid: number, ours: () => boolean, graceMs: number, exited?: Promise<unknown>): Promise<void> {
-  if (!ours()) return Promise.resolve();
-  signalGroup(pid, "SIGTERM");
-  return new Promise((resolve) => {
-    const end = () => {
-      clearTimeout(timer);
-      clearInterval(poll);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      if (ours()) signalGroup(pid, "SIGKILL");
-      end();
-    }, graceMs).unref();
-    const poll = setInterval(() => !alive(pid) && end(), EXIT_POLL_MS).unref();
-    const settled = () => !ours() && end();
-    void exited?.then(settled, settled);
-  });
-}
-
 // What the system records about a live process, or undefined when it cannot
 // say. Neither value is the process's to change, unlike its arguments: pi sets
 // its title, and ps then shows that in their place. Linux keeps both in /proc,
 // the start as clock ticks since boot. ps works its start time out from the
 // wall clock there, so a clock change moves it, and ps is asked only where
 // /proc is missing, with the locale and time zone pinned so the text is the
-// same on every read.
+// same on every read. It is here and not in process.ts because the plugin
+// directory's scan has passed a whole-environment spread in this file, and a new
+// file with one would need a probe scan first.
 export function inspect(pid: number): { parentPid: number; start: string } | undefined {
   let stat = "";
   try {
@@ -362,15 +276,6 @@ export function inspect(pid: number): { parentPid: number; start: string } | und
   const ps = spawnSync("ps", ["-o", "ppid=", "-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
   const m = ps.status === 0 ? /^\s*(\d+)\s+(\S.*\S)\s*$/.exec(ps.stdout) : null;
   return m ? { parentPid: Number(m[1]), start: m[2] } : undefined;
-}
-
-// How a restored session finds out what became of a run, and ends one nobody holds.
-export interface HostPolicy {
-  // Fills in what the record lacks, before the first look at it.
-  identify?(record: RunningRecord): RunningRecord;
-  fate(record: RunningRecord): Fate;
-  reap(record: RunningRecord, killGraceMs: number): Promise<Fate>;
-  notEnded(record: RunningRecord): string;
 }
 
 // A process host's run is the process the record names by pid and start time. An

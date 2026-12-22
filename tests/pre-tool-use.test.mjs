@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { scratch } from "./scratch.mjs";
+
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
 const preToolUse = JSON.parse(readFileSync(join(pluginRoot, "hooks/copilot-hooks.json"), "utf8")).hooks.PreToolUse;
 const command = preToolUse[0].hooks[0].command;
@@ -49,16 +51,12 @@ describe("PreToolUse hook", () => {
   // VS Code's agents window runs a plugin from its own copy, which can lose the
   // execute bit; a failing PreToolUse hook makes VS Code skip the tool call.
   test("runs from a plugin copy whose hook script is not executable", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-noexec-"));
-    try {
-      cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
-      cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
-      chmodSync(join(root, "hooks/pre-tool-use.sh"), 0o644);
-      const own = join(root, "hooks/json.awk");
-      expect(run(claudeInput("Read", own), { COPILOT_PLUGIN_ROOT: root })).toEqual({ status: 0, out: allow, err: "" });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = scratch("pstack-noexec-");
+    cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
+    cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
+    chmodSync(join(root, "hooks/pre-tool-use.sh"), 0o644);
+    const own = join(root, "hooks/json.awk");
+    expect(run(claudeInput("Read", own), { COPILOT_PLUGIN_ROOT: root })).toEqual({ status: 0, out: allow, err: "" });
   });
 
   test("keeps literal dotted keys separate from nested hook arguments", () => {
@@ -92,16 +90,12 @@ describe("PreToolUse hook", () => {
   });
 
   test("approves through the real path when the root is a symlink", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pstack-ptu-"));
-    try {
-      const link = join(dir, "pstack");
-      symlinkSync(pluginRoot, link);
-      const env = { COPILOT_PLUGIN_ROOT: link };
-      expect(run(claudeInput("Read", join(link, "skills/how/SKILL.md")), env).out).toBe(allow);
-      expect(run(claudeInput("Read", join(realpathSync(pluginRoot), "skills/how/SKILL.md")), env).out).toBe(allow);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = scratch("pstack-ptu-");
+    const link = join(dir, "pstack");
+    symlinkSync(pluginRoot, link);
+    const env = { COPILOT_PLUGIN_ROOT: link };
+    expect(run(claudeInput("Read", join(link, "skills/how/SKILL.md")), env).out).toBe(allow);
+    expect(run(claudeInput("Read", join(realpathSync(pluginRoot), "skills/how/SKILL.md")), env).out).toBe(allow);
   });
 
   const silent = {
@@ -125,33 +119,25 @@ describe("PreToolUse hook", () => {
 
   // Copilot denies the call when the hook exits non-zero.
   test("exits 0 with no decision and reports the error when awk fails", () => {
-    const bin = mkdtempSync(join(tmpdir(), "pstack-ptu-bin-"));
-    try {
-      writeFileSync(join(bin, "awk"), "#!/bin/sh\necho 'awk: broken' >&2\nexit 2\n", { mode: 0o755 });
-      const r = spawnSync("sh", ["-c", command], {
-        input: claudeInput("Read", playbook),
-        env: { PATH: `${bin}:${process.env.PATH}`, COPILOT_PLUGIN_ROOT: pluginRoot },
-        encoding: "utf8",
-      });
-      expect({ status: r.status, out: r.stdout, err: r.stderr }).toEqual({ status: 0, out: "", err: "awk: broken\n" });
-    } finally {
-      rmSync(bin, { recursive: true, force: true });
-    }
+    const bin = scratch("pstack-ptu-bin-");
+    writeFileSync(join(bin, "awk"), "#!/bin/sh\necho 'awk: broken' >&2\nexit 2\n", { mode: 0o755 });
+    const r = spawnSync("sh", ["-c", command], {
+      input: claudeInput("Read", playbook),
+      env: { PATH: `${bin}:${process.env.PATH}`, COPILOT_PLUGIN_ROOT: pluginRoot },
+      encoding: "utf8",
+    });
+    expect({ status: r.status, out: r.stdout, err: r.stderr }).toEqual({ status: 0, out: "", err: "awk: broken\n" });
   });
 
   test("drops a decision from an awk run that fails", () => {
-    const bin = mkdtempSync(join(tmpdir(), "pstack-ptu-bin-"));
-    try {
-      writeFileSync(join(bin, "awk"), `#!/bin/sh\nprintf '%s\\n' '${allow.trim()}'\nexit 2\n`, { mode: 0o755 });
-      const r = spawnSync("sh", ["-c", command], {
-        input: claudeInput("Read", playbook),
-        env: { PATH: `${bin}:${process.env.PATH}`, COPILOT_PLUGIN_ROOT: pluginRoot },
-        encoding: "utf8",
-      });
-      expect({ status: r.status, out: r.stdout }).toEqual({ status: 0, out: "" });
-    } finally {
-      rmSync(bin, { recursive: true, force: true });
-    }
+    const bin = scratch("pstack-ptu-bin-");
+    writeFileSync(join(bin, "awk"), `#!/bin/sh\nprintf '%s\\n' '${allow.trim()}'\nexit 2\n`, { mode: 0o755 });
+    const r = spawnSync("sh", ["-c", command], {
+      input: claudeInput("Read", playbook),
+      env: { PATH: `${bin}:${process.env.PATH}`, COPILOT_PLUGIN_ROOT: pluginRoot },
+      encoding: "utf8",
+    });
+    expect({ status: r.status, out: r.stdout }).toEqual({ status: 0, out: "" });
   });
 });
 
@@ -319,16 +305,12 @@ describe("PreToolUse vendored script runs", () => {
   }
 
   test("approves through the real path when the root is a symlink", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pstack-ptu-"));
-    try {
-      const link = join(dir, "pstack");
-      symlinkSync(pluginRoot, link);
-      const e = { ...env, COPILOT_PLUGIN_ROOT: link };
-      expect(run(bash(`node ${link}/skills/reflect/scripts/find-transcript.mjs ${workspace} prompt`), e).out).toBe(allow);
-      expect(run(bash(`node ${realpathSync(pluginRoot)}/skills/reflect/scripts/find-transcript.mjs ${workspace} prompt`), e).out).toBe(allow);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = scratch("pstack-ptu-");
+    const link = join(dir, "pstack");
+    symlinkSync(pluginRoot, link);
+    const e = { ...env, COPILOT_PLUGIN_ROOT: link };
+    expect(run(bash(`node ${link}/skills/reflect/scripts/find-transcript.mjs ${workspace} prompt`), e).out).toBe(allow);
+    expect(run(bash(`node ${realpathSync(pluginRoot)}/skills/reflect/scripts/find-transcript.mjs ${workspace} prompt`), e).out).toBe(allow);
   });
 
   const refused = {

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { scratch } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const PLUGINS = "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/";
@@ -42,19 +43,15 @@ function linesMatching(pattern, root = repoRoot) {
 }
 
 test("the scan includes tracked and untracked source, but not ignored session backups", () => {
-  const root = mkdtempSync(join(tmpdir(), "pstack-config-scan-"));
-  try {
-    execFileSync("git", ["init", "-q", root]);
-    writeFileSync(join(root, ".gitignore"), ".remember/\n");
-    writeFileSync(join(root, "tracked.md"), "bad path\n");
-    execFileSync("git", ["-C", root, "add", "tracked.md"]);
-    writeFileSync(join(root, "new.md"), "bad path\n");
-    mkdirSync(join(root, ".remember"));
-    writeFileSync(join(root, ".remember", "backup.tar"), "bad path\n");
-    expect(linesMatching(/bad path/, root).sort()).toEqual(["new.md:1", "tracked.md:1"]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = scratch("pstack-config-scan-");
+  execFileSync("git", ["init", "-q", root]);
+  writeFileSync(join(root, ".gitignore"), ".remember/\n");
+  writeFileSync(join(root, "tracked.md"), "bad path\n");
+  execFileSync("git", ["-C", root, "add", "tracked.md"]);
+  writeFileSync(join(root, "new.md"), "bad path\n");
+  mkdirSync(join(root, ".remember"));
+  writeFileSync(join(root, ".remember", "backup.tar"), "bad path\n");
+  expect(linesMatching(/bad path/, root).sort()).toEqual(["new.md:1", "tracked.md:1"]);
 });
 
 test("Claude Code's config paths read ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/, and plugins honour CLAUDE_CODE_PLUGIN_CACHE_DIR", () => {

@@ -1,23 +1,18 @@
 // The changelog fragment workflow in tools/release.mjs: the fragment format,
 // the fold a release runs, and the check CI runs on every pull request.
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { assertChangesHeading } from "../tools/generate.mjs";
 import { check, checkPullRequest, fold, foldChangelog, nextVersion, parseFragment, readFragments } from "../tools/release.mjs";
+import { scratch } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const URL_ = "https://github.com/michael-denyer/pstack-claude";
 const CHANGELOG = "# CHANGES\n\nPreamble.\n\n## 0.9.173 - Vibe support\n\nVibe text.\n\n## 0.9.172 - Reflect\n\nReflect text.\n";
-
-const dirs = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
 
 describe("parseFragment", () => {
   test("reads a plain fragment as its paragraphs", () => {
@@ -190,8 +185,7 @@ describe("checkPullRequest", () => {
 // A throwaway repository with the files fold reads, and a stand-in generator
 // that records it ran.
 function scratchRepo() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "release-")));
-  dirs.push(root);
+  const root = realpathSync(scratch("release-"));
   const git = (...args) =>
     execFileSync("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git("init", "--initial-branch=main");
@@ -287,17 +281,13 @@ describe("CI's release check step", () => {
     ["pull_request", "", "tools/release.mjs check HEAD^1 --no-release"],
     ["merge_group", "OWNER", "tools/release.mjs check HEAD^1 --no-release"],
   ])("%s by %s runs %s", (event, association, command) => {
-    const bin = mkdtempSync(join(tmpdir(), "pstack-release-ci-"));
-    try {
-      writeFileSync(join(bin, "bun"), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
-      const result = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
-        env: { PATH: `${bin}:${process.env.PATH}`, EVENT: event, ASSOCIATION: association },
-        encoding: "utf8",
-      });
-      expect({ status: result.status, out: result.stdout.trim(), err: result.stderr }).toEqual({ status: 0, out: command, err: "" });
-    } finally {
-      rmSync(bin, { recursive: true, force: true });
-    }
+    const bin = scratch("pstack-release-ci-");
+    writeFileSync(join(bin, "bun"), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
+    const result = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: { PATH: `${bin}:${process.env.PATH}`, EVENT: event, ASSOCIATION: association },
+      encoding: "utf8",
+    });
+    expect({ status: result.status, out: result.stdout.trim(), err: result.stderr }).toEqual({ status: 0, out: command, err: "" });
   });
 });
 

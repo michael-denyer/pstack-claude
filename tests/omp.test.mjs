@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +8,7 @@ import { validateOmpPackage } from "../tools/harnesses/omp.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 import { modelRefusal } from "../plugins/pstack/omp/model-guard.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
+import { scratch } from "./scratch.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const plugin = join(root, "plugins/pstack");
@@ -97,19 +97,15 @@ describe("OMP extension model guard", () => {
     console.log(JSON.stringify(out));`;
 
   function runGuard(withRegistry) {
-    const home = mkdtempSync(join(tmpdir(), "pstack-omp-model-"));
-    try {
-      mkdirSync(join(home, ".omp"));
-      writeFileSync(join(home, ".omp", "pstack-models.md"), "session hook: off\nbug-fix: anthropic/claude-sonnet-5-5\n");
-      writeFileSync(join(home, "preload.mjs"), preload);
-      writeFileSync(join(home, "run.mjs"), script);
-      const args = withRegistry ? ["--preload", join(home, "preload.mjs"), join(home, "run.mjs")] : [join(home, "run.mjs")];
-      const result = spawnSync(process.execPath, args, { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" });
-      if (result.status !== 0) throw new Error(result.stderr);
-      return JSON.parse(result.stdout);
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    const home = scratch("pstack-omp-model-");
+    mkdirSync(join(home, ".omp"));
+    writeFileSync(join(home, ".omp", "pstack-models.md"), "session hook: off\nbug-fix: anthropic/claude-sonnet-5-5\n");
+    writeFileSync(join(home, "preload.mjs"), preload);
+    writeFileSync(join(home, "run.mjs"), script);
+    const args = withRegistry ? ["--preload", join(home, "preload.mjs"), join(home, "run.mjs")] : [join(home, "run.mjs")];
+    const result = spawnSync(process.execPath, args, { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" });
+    if (result.status !== 0) throw new Error(result.stderr);
+    return JSON.parse(result.stdout);
   }
 
   test("blocks only where omp would accept a per-call model, with the session hook off", () => {
@@ -165,36 +161,32 @@ describe("OMP marketplace plugin", () => {
   });
 
   test("the global session-hook toggle stops main routing but keeps both mappings", () => {
-    const home = mkdtempSync(join(tmpdir(), "pstack-omp-toggle-"));
-    try {
-      mkdirSync(join(home, ".omp"));
-      const sheet = join(home, ".omp", "pstack-models.md");
-      const script = `import pstack from ${JSON.stringify(new URL("../plugins/pstack/omp/index.mjs", import.meta.url).href)};
+    const home = scratch("pstack-omp-toggle-");
+    mkdirSync(join(home, ".omp"));
+    const sheet = join(home, ".omp", "pstack-models.md");
+    const script = `import pstack from ${JSON.stringify(new URL("../plugins/pstack/omp/index.mjs", import.meta.url).href)};
         const handlers = new Map(); pstack({on: (name, fn) => handlers.set(name, fn)});
         const event = {systemPrompt: ["existing instructions"]}; const before = handlers.get("before_agent_start");
         console.log(JSON.stringify({main: before(event, {agent: {kind: "main"}}), sub: before(event, {agent: {kind: "sub"}})}));`;
-      const run = () => {
-        const result = spawnSync(process.execPath, ["-e", script], { env: { ...process.env, HOME: home }, encoding: "utf8" });
-        expect(result.status).toBe(0);
-        return JSON.parse(result.stdout);
-      };
-      expect(run().main.systemPrompt[1]).toContain("<EXTREMELY_IMPORTANT>");
-      for (const { sheet: contents, off } of sheetCasesFor("OMP", "plugins/pstack/omp/index.mjs", "tests/omp.test.mjs")) {
-        rmSync(sheet, { recursive: true, force: true });
-        writeSheet(sheet, contents);
-        const result = run();
-        expect(result.main.systemPrompt[1]).toContain("OMP tool and model mappings");
-        expect(result.main.systemPrompt[1].includes("<EXTREMELY_IMPORTANT>")).toBe(!off);
-        expect(result.sub.systemPrompt[1]).toContain("OMP tool and model mappings");
-      }
+    const run = () => {
+      const result = spawnSync(process.execPath, ["-e", script], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+      expect(result.status).toBe(0);
+      return JSON.parse(result.stdout);
+    };
+    expect(run().main.systemPrompt[1]).toContain("<EXTREMELY_IMPORTANT>");
+    for (const { sheet: contents, off } of sheetCasesFor("OMP", "plugins/pstack/omp/index.mjs", "tests/omp.test.mjs")) {
       rmSync(sheet, { recursive: true, force: true });
-      writeFileSync(sheet, "session hook: on\nsession hook: off\n");
-      expect(run().main.systemPrompt[1]).not.toContain("<EXTREMELY_IMPORTANT>");
-      writeFileSync(sheet, "session hook: on\n");
-      expect(run().main.systemPrompt[1]).toContain("<EXTREMELY_IMPORTANT>");
-    } finally {
-      rmSync(home, { recursive: true, force: true });
+      writeSheet(sheet, contents);
+      const result = run();
+      expect(result.main.systemPrompt[1]).toContain("OMP tool and model mappings");
+      expect(result.main.systemPrompt[1].includes("<EXTREMELY_IMPORTANT>")).toBe(!off);
+      expect(result.sub.systemPrompt[1]).toContain("OMP tool and model mappings");
     }
+    rmSync(sheet, { recursive: true, force: true });
+    writeFileSync(sheet, "session hook: on\nsession hook: off\n");
+    expect(run().main.systemPrompt[1]).not.toContain("<EXTREMELY_IMPORTANT>");
+    writeFileSync(sheet, "session hook: on\n");
+    expect(run().main.systemPrompt[1]).toContain("<EXTREMELY_IMPORTANT>");
   });
 });
 

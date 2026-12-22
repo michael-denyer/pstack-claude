@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { findTranscript, openingPrompt } from "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs";
 import { candidates } from "../plugins/pstack/skills/reflect/scripts/script-lib.mjs";
 import { removeDuring } from "./remove-during.mjs";
+import { scratch } from "./scratch.mjs";
 
 const script = join(import.meta.dir, "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs");
 const scriptLib = join(import.meta.dir, "../plugins/pstack/skills/reflect/scripts/script-lib.mjs");
@@ -18,15 +18,8 @@ const user = (text) => JSON.stringify({ type: "user", message: { role: "user", c
 const userString = (text) => JSON.stringify({ type: "user", message: { role: "user", content: text } });
 const assistant = JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } });
 
-const fixtures = [];
-afterEach(() => {
-  for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 function tempDir() {
-  const dir = mkdtempSync(join(tmpdir(), "reflect-"));
-  fixtures.push(dir);
-  return dir;
+  return scratch("reflect-");
 }
 
 function transcript(dir, rel, lines, mtimeSeconds) {

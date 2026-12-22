@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { withoutNodeModules } from "../installer/lib/bundle.mjs";
 import { which } from "../installer/lib/detect.mjs";
 import { execute } from "../installer/lib/steps.mjs";
 import { HARNESSES } from "../installer/lib/harnesses.mjs";
@@ -609,13 +610,19 @@ describe("open-pstack CLI", () => {
   // file the tarball carries, so NOTICE.md's links to other repository files
   // point at the release's tag instead. The same test executes the packed CLI
   // against throwaway homes for Vibe and Antigravity and checks the final
-  // installed artifacts directly. The staged copies are removed after, or the
-  // CLI tests in later runs would load installer/plugin instead of the source.
+  // installed artifacts directly. It packs a copy of the repository, because
+  // other test files read this checkout while it runs.
   test("the npm tarball resolves every Markdown link and installs Vibe and Antigravity end to end", () => {
-    const installer = join(repoRoot, "installer");
+    const repo = mkdtempSync(join(tmpdir(), "open-pstack-repo-"));
+    const installer = join(repo, "installer");
     const tarball = mkdtempSync(join(tmpdir(), "open-pstack-tarball-"));
     const npmCache = mkdtempSync(join(tmpdir(), "open-pstack-npm-cache-"));
     try {
+      const packed = ["installer/bin", "installer/lib", "installer/scripts", "installer/package.json", "plugins/pstack"];
+      const notices = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "NOTICE.md", "NOTICE-skills.md"];
+      for (const path of [...packed, ...notices]) {
+        cpSync(join(repoRoot, path), join(repo, path), { recursive: true, filter: withoutNodeModules(repoRoot) });
+      }
       const packEnv = { ...process.env, npm_config_cache: npmCache };
       const pack = onWindows
         ? spawnSync("npm pack --dry-run --json --ignore-scripts=false", { cwd: installer, env: packEnv, encoding: "utf8", shell: true })
@@ -647,8 +654,8 @@ describe("open-pstack CLI", () => {
       expect(notice).toContain("`plugins/pstack/.codex-plugin/plugin.json`");
       expect(notice).toContain("`.agents/plugins/marketplace.json`");
       expect(skillsNotice).toContain("`tools/forks.json`");
-      expect(readFileSync(join(repoRoot, "NOTICE.md"), "utf8").includes(pathNote)).toBe(false);
-      expect(readFileSync(join(repoRoot, "NOTICE-skills.md"), "utf8").includes(pathNote)).toBe(false);
+      expect(readFileSync(join(repo, "NOTICE.md"), "utf8").includes(pathNote)).toBe(false);
+      expect(readFileSync(join(repo, "NOTICE-skills.md"), "utf8").includes(pathNote)).toBe(false);
 
       // Run the actual packed CLI into throwaway homes for Vibe (tilde VIBE_HOME,
       // rerun convergence, relative fallback) and Antigravity (agents excluded).
@@ -712,10 +719,7 @@ describe("open-pstack CLI", () => {
       expect(existsSync(join(agyDest, "hooks.json"))).toBe(true);
       expect(existsSync(join(agyDest, "skills", "principle-laziness-protocol", "agents", "openai.yaml"))).toBe(true);
     } finally {
-      rmSync(tarball, { recursive: true, force: true });
-      rmSync(npmCache, { recursive: true, force: true });
-      for (const staged of ["plugin", "LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "NOTICE.md", "NOTICE-skills.md"])
-        rmSync(join(installer, staged), { recursive: true, force: true });
+      for (const dir of [repo, tarball, npmCache]) rmSync(dir, { recursive: true, force: true });
     }
   }, 60000);
 

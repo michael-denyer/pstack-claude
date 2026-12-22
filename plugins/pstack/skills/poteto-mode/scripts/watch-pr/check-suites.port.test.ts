@@ -327,10 +327,11 @@ describe("a suite read whose workflow-run answer is malformed", () => {
         },
         [{ workflow_runs: [] }]
       );
-    await expect(unlisted("2026-12-09T11:59:55Z")).rejects.toMatchObject({
+    // now is 12:00:00, so these sit on and just past the two-minute limit.
+    await expect(unlisted("2026-12-09T11:58:00Z")).rejects.toMatchObject({
       failure: { kind: "missing-field", retryable: true },
     });
-    expect((await unlisted("2026-12-09T11:50:00Z")).checks).toMatchObject([
+    expect((await unlisted("2026-12-09T11:57:59Z")).checks).toMatchObject([
       { kind: "failed", reportedState: "STARTUP_FAILURE" },
     ]);
   });

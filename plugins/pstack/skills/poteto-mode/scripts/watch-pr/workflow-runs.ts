@@ -267,7 +267,9 @@ export const UNLISTED_RUN_GRACE_MS = 120_000;
 // superseding independent of the API's newest-first order: only a later
 // pending run, success, or startup_failure supersedes an earlier run for the
 // same workflow, event, and head. now is the local clock against GitHub's
-// timestamps.
+// timestamps: a clock fast by more than UNLISTED_RUN_GRACE_MS reports an
+// unlisted run without a retry, and a slow one retries that much longer, which
+// can use up the watch's query-error limit.
 export function resolveWorkflowRunChecks(
   headRuns: HeadRuns,
   suites: ParsedSuiteRead,

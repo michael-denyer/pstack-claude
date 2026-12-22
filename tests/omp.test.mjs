@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pstack from "../plugins/pstack/omp/index.mjs";
-import { RUNTIMES, validateOmpPackage } from "../tools/runtimes.mjs";
+import { validateOmpPackage } from "../tools/harnesses/omp.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 import { modelRefusal } from "../plugins/pstack/omp/model-guard.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 

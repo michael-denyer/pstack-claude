@@ -53,6 +53,7 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
+import { obligationFaults, renderWakeUpVerdicts } from "./harnesses/obligations.mjs";
 import { validateHooks } from "./hook-schema.mjs";
 import {
   between,
@@ -81,19 +82,13 @@ import {
   envOptOutPhrase,
   envOptOutSheetOnlyClause,
   OBLIGED,
-  obligationFaults,
   PLATFORM_ADAPTATION_OPEN,
   platformAdaptation,
   registryFaults,
-  renderWakeUpVerdicts,
   RUNTIMES,
   sessionHookRuntimesSentence,
-  vibeAgentToml,
-  vibeDescription,
 } from "./runtimes.mjs";
 import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree } from "./validate-skills.mjs";
-
-export { vibeAgentToml, vibeDescription };
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 

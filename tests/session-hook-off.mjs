@@ -7,7 +7,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { OBLIGED, SESSION_HOOK_OFF_FORMS } from "../tools/runtimes.mjs";
+import { SESSION_HOOK_OFF_FORMS } from "../tools/harnesses/obligations.mjs";
+import { OBLIGED } from "../tools/runtimes.mjs";
 
 const { roles: modelRoles } = JSON.parse(readFileSync(new URL("../plugins/pstack/models.json", import.meta.url), "utf8"));
 

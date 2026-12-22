@@ -37,9 +37,10 @@ import {
   stampVersion,
   strayModelSlugs,
 } from "../tools/generate.mjs";
+import { piModelNamesSection } from "../tools/harnesses/pi.mjs";
 import { fenceUnder, parseFrontmatter } from "../tools/markdown.mjs";
 import { loadModels } from "../tools/models.mjs";
-import { piModelNamesSection, RUNTIMES } from "../tools/runtimes.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 import { walk } from "../tools/validate-skills.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));

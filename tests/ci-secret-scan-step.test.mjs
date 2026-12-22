@@ -39,11 +39,11 @@ beforeEach(() => {
     GIT_COMMITTER_NAME: "t",
     GIT_COMMITTER_EMAIL: "t@example.com",
   };
-  // This gitleaks records what it is asked to scan and what git log shows it, prints git's messages,
-  // and never finds a leak.
+  // This gitleaks records its arguments, a .gitleaksignore that it would read, and what git log shows
+  // it. It prints git's messages and never finds a leak.
   writeFileSync(
     join(dir, "bin/gitleaks"),
-    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN"\nexit 0\n',
+    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\n[ ! -e .gitleaksignore ] || echo .gitleaksignore >> "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN"\nexit 0\n',
     { mode: 0o755 },
   );
   git("init", "--initial-branch=main");
@@ -61,10 +61,19 @@ function scan(base, extra = {}) {
     env: { ...env, BASE_SHA: base, RUNNER_TEMP: dir, SCANNED: scanned, SHOWN: shown, ...extra },
     encoding: "utf8",
   });
-  const logOpts = existsSync(scanned) ? readFileSync(scanned, "utf8").match(/^--log-opts=(.*)$/m)?.[1] : null;
+  const args = existsSync(scanned) ? readFileSync(scanned, "utf8").trim().split("\n") : [];
+  const option = (name) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
   // The runner reads stderr as a stream of its own, which it can handle before the step stops commands.
   expect(stderr).toBe("");
-  return { passed: status === 0, logOpts, shown: existsSync(shown) ? readFileSync(shown, "utf8") : null, output: stdout, commands: commandsIn(stdout) };
+  return {
+    passed: status === 0,
+    args,
+    config: option("config"),
+    logOpts: option("log-opts"),
+    shown: existsSync(shown) ? readFileSync(shown, "utf8") : null,
+    output: stdout,
+    commands: commandsIn(stdout),
+  };
 }
 
 // The commands the Actions runner would act on: `::name::` at the start of a line, or `##[name]` anywhere
@@ -159,14 +168,27 @@ describe("the secret scan step", () => {
     expect(run.output.split(text).length).toBeGreaterThan(2);
   });
 
+  test("does not let a commit turn the scan off for itself", () => {
+    const base = commit("a.txt", "one\n");
+    commit(".gitleaks.toml", "[allowlist]\npaths = ['.*']\n");
+    commit(".gitleaksignore", "a:b:c:1\n");
+    const { passed, args, config } = scan(base);
+    expect(passed).toBe(true);
+    expect(args).toContain("--ignore-gitleaks-allow");
+    expect(args).not.toContain(".gitleaksignore");
+    expect(Bun.TOML.parse(readFileSync(config, "utf8"))).toEqual({ extend: { useDefault: true } });
+  });
+
   describe("with a file name that ends in a backslash", () => {
     const refused = { passed: false, logOpts: null, commands: ["error"] };
     const lines = "line\n".repeat(20);
 
-    test("fails when the file is added or edited", () => {
+    test("fails and names the file when it is added or edited", () => {
       const base = commit("a.txt", "one\n");
       const added = commit("##[warning]\\", lines);
-      expect(scan(base)).toMatchObject(refused);
+      const run = scan(base);
+      expect(run).toMatchObject(refused);
+      expect(run.output).toContain("##[warning]\\\n");
       commit("##[warning]\\", `${lines}more\n`);
       expect(scan(added)).toMatchObject(refused);
     });

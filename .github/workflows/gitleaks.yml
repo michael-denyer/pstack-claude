@@ -51,6 +51,9 @@ jobs:
       # that holds a NUL byte, so --text makes it show every file as text.
       # gitleaks skips a file, without an error, when its name or the name it was
       # renamed from ends in a backslash, so fail on those too.
+      # A commit cannot turn the scan off for itself: gitleaks reads neither its
+      # .gitleaks.toml, nor its .gitleaksignore, nor its gitleaks:allow comments.
+      # To allow a false positive, extend the config that the step writes.
       # git and gitleaks print text from the commits, which the runner could
       # read as workflow commands. stop-commands turns those off for the rest of
       # the step, and the token turns them on again for the step's own error.
@@ -87,7 +90,11 @@ jobs:
           names="$RUNNER_TEMP/git-log.names"
           # shellcheck disable=SC2086
           git log --format= --name-status -z --diff-filter=d $log_opts > "$names"
-          if LC_ALL=C tr '\n\0' ' \n' < "$names" | LC_ALL=C grep '\\$' > /dev/null; then
+          if LC_ALL=C tr '\n\0' ' \n' < "$names" | LC_ALL=C grep '\\$'; then
             fail "gitleaks cannot scan a file whose name, or the name it was renamed from, ends in a backslash"
           fi
-          gitleaks git --redact --no-banner --verbose --log-opts="$log_opts"
+          config="$RUNNER_TEMP/gitleaks.toml"
+          printf '[extend]\nuseDefault = true\n' > "$config"
+          # No option stops gitleaks reading this file.
+          rm -f .gitleaksignore
+          gitleaks git --config="$config" --ignore-gitleaks-allow --redact --no-banner --verbose --log-opts="$log_opts"

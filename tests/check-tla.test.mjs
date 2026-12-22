@@ -106,7 +106,7 @@ test("check-tla fails a run that outgrows the output buffer and goes on to the n
 test("parseMatrix parses tla/PiScheduler.matrix and every reach target resolves uniquely", () => {
   const { runs, reaches } = parseMatrix(readFileSync(join(repoRoot, "tla", "PiScheduler.matrix"), "utf8"));
   expect(runs.length).toBe(15);
-  expect(reaches.length).toBe(11);
+  expect(reaches.length).toBe(13);
   for (const reach of reaches) {
     expect(() => resolveReachBase(reach, runs)).not.toThrow();
   }

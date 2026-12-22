@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { AgentRunner } from "../../plugins/pstack/pi/agents.ts";
 import { findPiPackage } from "../../tools/pi-package.mjs";
 import { useWorld } from "./harness.mjs";
+import { PiRpc, textOf } from "./live-harness.mjs";
 
 const piDir = findPiPackage();
 const noNode = spawnSync("node", ["--version"]).status !== 0;
@@ -39,4 +40,77 @@ describe.skipIf(!piDir || noNode)("installed Pi child startup", () => {
       }
     }, 15000);
   }
+});
+
+// Pi marks a session busy, then runs automatic compaction and the
+// before_agent_start hooks, and only then emits agent_start. /compact also
+// marks it busy, with no run behind it. Only Pi can show that order.
+describe.skipIf(!piDir || noNode)("/loop typed into an installed Pi that is busy with no run started yet", () => {
+  async function withPi(fn) {
+    const { w } = setup();
+    // Keep no recent tokens, so a one-turn session is big enough to compact.
+    writeFileSync(join(w.agentDir, "settings.json"), JSON.stringify({ packages: [join(import.meta.dir, "../..")], compaction: { keepRecentTokens: 0 } }));
+    const session = new PiRpc({
+      cwd: w.cwd,
+      env: { ...process.env, PI_CODING_AGENT_DIR: w.agentDir, PI_OFFLINE: "1" },
+      model: "faux/faux-1",
+      pi: ["node", join(piDir, "dist/cli.js")],
+      args: ["-e", join(import.meta.dir, "gated-extension.mjs"), "--no-session"],
+    });
+    const type = (message) => session.command("prompt", { message, streamingBehavior: "steer" });
+    try {
+      await fn({
+        session,
+        type,
+        held: (hook) => session.until(() => session.events.some((e) => e.method === "notify" && e.message === `held: ${hook}`), 10_000, `Pi to reach ${hook}`),
+        wakeups: () => session.toolResults("schedule_wakeup").map((m) => m.details),
+        userTexts: () => session.messages().filter((m) => m.role === "user").map((m) => textOf(m).split("\n")[0]),
+      });
+    } finally {
+      await session.close();
+    }
+  }
+  const refused = { refused: true };
+  const scheduled = expect.objectContaining({ delaySeconds: 60 });
+
+  test("/loop <prompt> while a run is starting starts once that run settles, and its own run re-arms", async () => {
+    await withPi(async ({ session, type, held, wakeups, userTexts }) => {
+      await type("/hold before_agent_start");
+      await type("/loop old");
+      await held("before_agent_start");
+      await type("/loop new");
+      await type("/release");
+      await session.until(() => wakeups().length === 2, 10_000, "the new loop's first run");
+      expect(userTexts()).toEqual(["old", "new"]);
+      expect(wakeups()).toEqual([refused, scheduled]);
+    });
+  }, 30000);
+
+  test("/loop stop while a run is starting ends the loop, and the next run can schedule a wakeup", async () => {
+    await withPi(async ({ session, type, held, wakeups }) => {
+      await type("/hold before_agent_start");
+      await type("/loop old");
+      await held("before_agent_start");
+      await type("/loop stop");
+      await type("/release");
+      await session.idle(0, 10_000);
+      expect(wakeups()).toEqual([refused]);
+      await session.run("next", 10_000);
+      expect(wakeups()).toEqual([refused, scheduled]);
+    });
+  }, 30000);
+
+  test("/loop stop during /compact does not refuse the next run's wakeup", async () => {
+    await withPi(async ({ session, type, held, wakeups }) => {
+      await session.run("first", 10_000);
+      await type("/hold session_before_compact");
+      const compacted = session.command("compact");
+      await held("session_before_compact");
+      await type("/loop stop");
+      await type("/release");
+      await compacted;
+      await session.run("next", 10_000);
+      expect(wakeups()).toEqual([scheduled, scheduled]);
+    });
+  }, 30000);
 });

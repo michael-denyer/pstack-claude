@@ -11,7 +11,7 @@ type Read = readonly [
 
 const sequences: readonly (readonly [behavior: string, reads: Read[]])[] = [
   [
-    "stays confirmed on every read after the first confirmed one",
+    "stays confirmed on the read after the first confirmed one",
     [
       [0, 1, "A", false],
       [59, 1, "A", false],

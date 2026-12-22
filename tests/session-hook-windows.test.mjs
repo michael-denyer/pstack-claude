@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RUNTIMES, sessionHookOffIn, sheetReadersIn, WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/runtimes.mjs";
+import { WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/harnesses/obligations.mjs";
+import { RUNTIMES, sessionHookOffIn, sheetReadersIn } from "../tools/runtimes.mjs";
 import { everyRoleSheet, sessionHookOffCases } from "./session-hook-off.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 

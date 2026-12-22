@@ -2,10 +2,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 
 import { agentsReport, listing, resultText } from "./agent-text.ts";
-import { type AgentRunner, sessionFile } from "./agents.ts";
+import type { AgentRunner } from "./agents.ts";
 import { loadAgentTypes } from "./agent-files.ts";
 import { type AgentDefinition, GENERAL_PURPOSE, type Settings } from "./config.ts";
 import { isForegroundWait } from "./sleep-wait.ts";
+import { sessionFile } from "./transcript.ts";
 
 // Claude Code's Agent tool lists every agent type, the user's included, with its description.
 const typeLine = ([type, { description }]: [string, AgentDefinition]) => `- ${type === GENERAL_PURPOSE ? `${type} (default)` : type}${description ? `: ${description}` : ""}`;

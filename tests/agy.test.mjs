@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadLeadLines, loadModels, noteSkills, section } from "../tools/generate.mjs";
-import { agyModelNamesSection, roleSkills, RUNTIMES } from "../tools/runtimes.mjs";
+import { loadLeadLines, noteSkills } from "../tools/generate.mjs";
+import { agyModelNamesSection } from "../tools/harnesses/agy.mjs";
+import { roleSkills } from "../tools/harnesses/shared.mjs";
+import { section } from "../tools/markdown.mjs";
+import { loadModels } from "../tools/models.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const codex = RUNTIMES.find((runtime) => runtime.name === "Codex");

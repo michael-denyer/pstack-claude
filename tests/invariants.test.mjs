@@ -5,14 +5,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { agentSkills, pluginAgentPaths, validatePluginLayout } from "../tools/generate.mjs";
+import { agentSkills, pluginAgents, validatePluginLayout } from "../tools/plugin-layout.mjs";
 
-const shippedAgents = pluginAgentPaths(fileURLToPath(new URL("../plugins/pstack", import.meta.url))).map((p) =>
-  basename(p, ".md"),
-);
+const shippedAgents = pluginAgents(fileURLToPath(new URL("../plugins/pstack", import.meta.url))).map(({ name }) => name);
 
 function skill(root, name, front, body = "body\n") {
   mkdirSync(join(root, "skills", name), { recursive: true });
@@ -43,7 +41,7 @@ function plugin(mutate = () => {}) {
 
 const check = (root) => {
   agentSkills(join(root, "skills"));
-  validatePluginLayout(root);
+  validatePluginLayout(root, pluginAgents(root));
 };
 
 describe("static plugin invariants", () => {

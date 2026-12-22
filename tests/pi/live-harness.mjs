@@ -64,8 +64,8 @@ export class PiRpc {
   nextId = 0;
   stderr = "";
 
-  constructor({ cwd, env, model, thinking = "low" }) {
-    this.proc = spawn("pi", ["--mode", "rpc", "--model", model, "--thinking", thinking], {
+  constructor({ cwd, env, model, thinking = "low", pi = ["pi"], args = [] }) {
+    this.proc = spawn(pi[0], [...pi.slice(1), "--mode", "rpc", "--model", model, "--thinking", thinking, ...args], {
       cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = process.env.FAKE_ORCA_DIR;
+const dir = process.env.FAKE_HOST_DIR;
 const argv = process.argv.slice(2);
 const script = existsSync(join(dir, "script.json")) ? JSON.parse(readFileSync(join(dir, "script.json"), "utf8")) : {};
 const windowsFile = join(dir, "rex-windows.json");
@@ -23,6 +23,10 @@ appendFileSync(join(dir, "calls.jsonl"), `${JSON.stringify(argv)}\n`);
 const command = argv.slice(0, 2).join(" ");
 if (script.fail?.[command]) fail(script.fail[command]);
 if (script.delay?.[command]) await new Promise((resolve) => setTimeout(resolve, script.delay[command]));
+if (script.garbage?.[command]) {
+  console.log(script.garbage[command]);
+  process.exit(0);
+}
 
 if (command === "window new") {
   const run = argv.slice(argv.indexOf("--") + 1);

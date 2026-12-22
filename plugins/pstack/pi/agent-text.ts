@@ -4,8 +4,8 @@
 // caller looks up.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import type { Activity } from "./agent-child.ts";
 import type { AgentRecord, EndedRecord } from "./agents.ts";
-import type { Activity } from "./child.ts";
 import { NOTICE_TYPE } from "./config.ts";
 import { hostNamed } from "./hosts.ts";
 

@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import openCode from "../plugins/pstack/opencode/index.js";
-import { MUSE_HOOKS, sessionHookOffIn } from "../tools/runtimes.mjs";
+import { MUSE_HOOKS } from "../tools/harnesses/muse.mjs";
+import { sessionHookOffIn } from "../tools/runtimes.mjs";
 import { fakeCtx, fakePi, pluginRoot, withEnv, world } from "./pi/harness.mjs";
 import { install } from "../plugins/pstack/pi/index.ts";
 import { everyRoleSheet, sessionHookOffCases } from "./session-hook-off.mjs";

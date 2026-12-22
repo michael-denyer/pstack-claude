@@ -68,5 +68,7 @@ export default {
   // hooks file of its own.
   manifest: `${PLUGIN}/.claude-plugin/plugin.json`,
   validate: validateMiniMaxPackage,
+  // No hookSchema, because Claude Code's row already has this file checked.
   hookSources: () => ["hooks/hooks.json"],
+  mandate: "hooks/session-start-minimax.md",
 };

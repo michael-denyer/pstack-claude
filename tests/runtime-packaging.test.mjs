@@ -3,8 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validateHooks } from "../tools/generate.mjs";
-import { AGY_HOOKS, MUSE_HOOKS, validateAgyManifest, validateCodexMarketplace, validateCopilotManifest, validateMuseManifest, validatePiPackage } from "../tools/runtimes.mjs";
+import { AGY_HOOKS, validateAgyManifest } from "../tools/harnesses/agy.mjs";
+import { validateCodexMarketplace } from "../tools/harnesses/codex.mjs";
+import { validateCopilotManifest } from "../tools/harnesses/copilot.mjs";
+import { MUSE_HOOKS, validateMuseManifest } from "../tools/harnesses/muse.mjs";
+import { validatePiPackage } from "../tools/harnesses/pi.mjs";
+import { validateHooks } from "../tools/hook-schema.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 

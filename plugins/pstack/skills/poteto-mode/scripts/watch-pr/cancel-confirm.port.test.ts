@@ -10,6 +10,7 @@ import {
   ticking,
 } from "./policy.port.test-helper.ts";
 import { readSnapshot, runQueued, runSimple } from "./policy.ts";
+import { headRuns, restWorkflowRun } from "./rest-fixtures.test-helper.ts";
 import type { GitHubReader, ProgressVerdict } from "./types.ts";
 
 // Issue #718: remaining cancel-in-progress edge cases beyond #717.
@@ -31,16 +32,15 @@ describe("cancel-in-progress edge cases (#718)", () => {
       id: number;
       created_at: string;
     }
-  ) => ({
-    workflow_id: 16241122,
-    check_suite_id: overrides.id + 1000,
-    event: "pull_request",
-    head_sha: head,
-    status: "completed",
-    conclusion: "cancelled",
-    name: "PR Checks",
-    ...overrides,
-  });
+  ) =>
+    restWorkflowRun({
+      workflow_id: 16241122,
+      check_suite_id: overrides.id + 1000,
+      head_sha: head,
+      conclusion: "cancelled",
+      name: "PR Checks",
+      ...overrides,
+    });
 
   // Case 1: actions/runs listing lags behind the newly created replacement run.
   it("holds an unfollowed cancelled run pending across polls until CANCEL_CONFIRM_SECONDS elapses", async () => {
@@ -105,9 +105,7 @@ describe("cancel-in-progress edge cases (#718)", () => {
           : { kind: "checks", checks: [cancelled, passingCheck("main")] };
       },
       async workflowRunPages() {
-        return poll === 1
-          ? [{ workflow_runs: [alone] }]
-          : [{ workflow_runs: [followerDone, alone] }];
+        return headRuns(head, poll === 1 ? [alone] : [followerDone, alone]);
       },
     };
     const clock = ticking();
@@ -237,9 +235,9 @@ describe("cancel-in-progress edge cases (#718)", () => {
           : { kind: "checks", checks: [cancelled, passingCheck("main")] };
       },
       async workflowRunPages() {
-        if (poll === 1) return [{ workflow_runs: [attempt1] }];
-        if (poll === 2) return [{ workflow_runs: [attempt2] }];
-        return [{ workflow_runs: [followerPassed, attempt2] }];
+        if (poll === 1) return headRuns(head, [attempt1]);
+        if (poll === 2) return headRuns(head, [attempt2]);
+        return headRuns(head, [followerPassed, attempt2]);
       },
     };
     const clock = ticking();

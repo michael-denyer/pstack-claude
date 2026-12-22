@@ -8,74 +8,21 @@
 import { SKILLS } from "./plugin.mjs";
 import { harnessById } from "../installer/lib/harnesses.mjs";
 
-import agy, { AGY_HOOKS, agyModelNamesSection, validateAgyManifest } from "./harnesses/agy.mjs";
+import agy from "./harnesses/agy.mjs";
 import { CLAUDE_CODE } from "./harnesses/claude.mjs";
-import codex, { codexModelNamesSection, validateCodexMarketplace } from "./harnesses/codex.mjs";
-import copilot, { copilotModelNamesSection, validateCopilotManifest } from "./harnesses/copilot.mjs";
-import dsh, { dshModelNamesSection } from "./harnesses/dsh.mjs";
+import codex from "./harnesses/codex.mjs";
+import copilot from "./harnesses/copilot.mjs";
+import dsh from "./harnesses/dsh.mjs";
 import freehand from "./harnesses/freehand.mjs";
-import grok, { grokModelNamesSection, validateGrokPlugin } from "./harnesses/grok.mjs";
-import kimi, { kimiModelNamesSection, validateKimiManifest } from "./harnesses/kimi.mjs";
-import minimax, { MINIMAX_MANIFESTS, minimaxModelNamesSection, validateMiniMaxPackage } from "./harnesses/minimax.mjs";
-import muse, { MUSE_HOOKS, museModelNamesSection, stampMuseManifest, validateMuseManifest } from "./harnesses/muse.mjs";
-import omp, { ompModelNamesSection, validateOmpPackage } from "./harnesses/omp.mjs";
-import opencode, { openCodeModelNamesSection, validateOpenCodePackage } from "./harnesses/opencode.mjs";
-import pi, { piModelNamesSection, validatePiPackage } from "./harnesses/pi.mjs";
-import vibe, { validateVibeBuild, vibeAgentToml, vibeDescription, vibeModelNamesSection } from "./harnesses/vibe.mjs";
-
-import {
-  obligationFaults,
-  registryFaults as checkRegistry,
-  renderWakeUpVerdicts,
-  SESSION_HOOK_OFF_FORMS,
-  WAKE_UP_ANSWERS,
-  WINDOWS_COMMAND_FORMS,
-  WINDOWS_HOOK_FORMS,
-  windowsSessionStart,
-} from "./harnesses/obligations.mjs";
-import { roleSkills, SESSION_START_STATUS } from "./harnesses/shared.mjs";
-
-export {
-  AGY_HOOKS,
-  agyModelNamesSection,
-  CLAUDE_CODE,
-  codexModelNamesSection,
-  copilotModelNamesSection,
-  dshModelNamesSection,
-  grokModelNamesSection,
-  kimiModelNamesSection,
-  MINIMAX_MANIFESTS,
-  minimaxModelNamesSection,
-  MUSE_HOOKS,
-  museModelNamesSection,
-  obligationFaults,
-  ompModelNamesSection,
-  openCodeModelNamesSection,
-  piModelNamesSection,
-  renderWakeUpVerdicts,
-  roleSkills,
-  SESSION_HOOK_OFF_FORMS,
-  SESSION_START_STATUS,
-  stampMuseManifest,
-  validateAgyManifest,
-  validateCodexMarketplace,
-  validateCopilotManifest,
-  validateGrokPlugin,
-  validateKimiManifest,
-  validateMiniMaxPackage,
-  validateMuseManifest,
-  validateOmpPackage,
-  validateOpenCodePackage,
-  validatePiPackage,
-  validateVibeBuild,
-  vibeAgentToml,
-  vibeDescription,
-  vibeModelNamesSection,
-  WAKE_UP_ANSWERS,
-  WINDOWS_COMMAND_FORMS,
-  WINDOWS_HOOK_FORMS,
-  windowsSessionStart,
-};
+import grok from "./harnesses/grok.mjs";
+import kimi from "./harnesses/kimi.mjs";
+import minimax from "./harnesses/minimax.mjs";
+import muse from "./harnesses/muse.mjs";
+import omp from "./harnesses/omp.mjs";
+import opencode from "./harnesses/opencode.mjs";
+import pi from "./harnesses/pi.mjs";
+import vibe from "./harnesses/vibe.mjs";
+import { registryFaults as checkRegistry } from "./harnesses/obligations.mjs";
 
 export const RUNTIMES = [codex, pi, copilot, muse, minimax, agy, omp, kimi, grok, dsh, opencode, vibe, freehand].map((runtime) => ({
   ...runtime,

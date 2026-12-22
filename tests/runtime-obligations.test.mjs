@@ -11,7 +11,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_CODE, declaredUnknowns, OBLIGED, obligationFaults, registryFaults, RUNTIMES, runtimeById, SESSION_HOOK_OFF_FORMS, WAKE_UP_ANSWERS, WINDOWS_HOOK_FORMS } from "../tools/runtimes.mjs";
+import { CLAUDE_CODE } from "../tools/harnesses/claude.mjs";
+import { obligationFaults, SESSION_HOOK_OFF_FORMS, WAKE_UP_ANSWERS, WINDOWS_HOOK_FORMS } from "../tools/harnesses/obligations.mjs";
+import { declaredUnknowns, OBLIGED, registryFaults, RUNTIMES, runtimeById } from "../tools/runtimes.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PLUGIN = "plugins/pstack";

@@ -90,7 +90,8 @@ export default {
   manifest: `${PLUGIN}/.codex-plugin/plugin.json`,
   validate: ({ manifest, read, pathExists }) =>
     validateCodexMarketplace(read(".agents/plugins/marketplace.json"), { expectedName: manifest.name, pathExists }),
-  hooks: (manifest) => [manifest.hooks],
+  hookSources: (manifest) => [manifest.hooks],
+  hookSchema: "claude",
   planFiles({ skills, put }) {
     // #543: Codex ignores user-invocable, so principle leaves reach its catalog
     // unless per-skill policy metadata opts them out of implicit invocation.

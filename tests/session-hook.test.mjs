@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { agentSkills } from "../tools/generate.mjs";
-import { MUSE_HOOKS, SESSION_START_STATUS, sheetReadersIn } from "../tools/runtimes.mjs";
+import { MUSE_HOOKS } from "../tools/harnesses/muse.mjs";
+import { SESSION_START_STATUS } from "../tools/harnesses/shared.mjs";
+import { agentSkills } from "../tools/plugin-layout.mjs";
+import { sheetReadersIn } from "../tools/runtimes.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));

@@ -2,8 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadModels, vibeDescription } from "../tools/generate.mjs";
-import { roleSkills, RUNTIMES, vibeModelNamesSection } from "../tools/runtimes.mjs";
+import { roleSkills } from "../tools/harnesses/shared.mjs";
+import { vibeDescription, vibeModelNamesSection } from "../tools/harnesses/vibe.mjs";
+import { loadModels } from "../tools/models.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const runtime = RUNTIMES.find((row) => row.name === "Vibe");

@@ -3,15 +3,18 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit } from "./child.ts";
+import type { AgentChild, ChildExit, SteerOutcome } from "./agent-child.ts";
 import { AGENTS_ENTRY, NOTICE_TYPE } from "./config.ts";
-import { envScript, jsonLines, replyOf } from "./hc-child.ts";
+import { alive, signalGroup, terminateGroup } from "./process.ts";
+import { entriesFrom, replyOf, sizeOf } from "./transcript.ts";
 
 export const SETTLE_POLL_MS = 500;
 export const TAB_RUN_FLAG = "pstack-tab-run";
 export const TAB_SETTLED_ENTRY = "pstack-tab-settled";
 const CLOSE_POLL_MS = 200;
-export const E2BIG_STEER_ERROR = "the message is longer than one command-line argument can be; put it in a file and name the file";
+const TERMINAL_VARS = new Set(["COLORTERM", "TERM", "TERM_PROGRAM", "PWD", "OLDPWD", "SHLVL", "_"]);
+const READONLY_VARS = new Set(["BASHOPTS", "BASH_VERSINFO", "EUID", "PPID", "SHELLOPTS", "UID"]);
+const E2BIG_STEER_ERROR = "the message is longer than one command-line argument can be; put it in a file and name the file";
 
 const messageEntry = Type.Object({
   type: Type.Literal("message"),
@@ -35,7 +38,7 @@ const settledEntry = Type.Object({
   data: Type.Object({ runId: Type.String(), aborted: Type.Boolean() }),
 });
 
-export const userMessage = (entry: unknown): boolean => Value.Check(messageEntry, entry) && entry.message.role === "user";
+const userMessage = (entry: unknown): boolean => Value.Check(messageEntry, entry) && entry.message.role === "user";
 
 export function settledRun(entries: unknown[], steers: number, host = "Orca", runId?: string): Pick<ChildExit, "interruption"> | undefined {
   const last = entries.filter((entry) => Value.Check(messageEntry, entry) || (Value.Check(noticeEntry, entry) && entry.details.triggerTurn)).at(-1);
@@ -58,25 +61,15 @@ export function settledRun(entries: unknown[], steers: number, host = "Orca", ru
   return [...agents.values()].includes("running") ? undefined : { interruption: undefined };
 }
 
-export interface SteerResult {
-  response: { success: boolean; error?: string } | undefined;
-  taken: boolean;
-}
-
-export function validateTabSteer(message: string, host: string): SteerResult | undefined {
+function validateTabSteer(message: string, host: string): SteerOutcome | undefined {
   if (/^\s*[!/]/.test(message)) {
-    return {
-      response: { success: false, error: `the message starts with ! or /, which pi's editor in the ${host} tab would run as a shell or slash command; reword it` },
-      taken: false,
-    };
+    return { kind: "refused", error: `the message starts with ! or /, which pi's editor in the ${host} tab would run as a shell or slash command; reword it` };
   }
-  if (!message.trim()) {
-    return { response: { success: false, error: "the message is empty once pi's editor trims it, so pi would drop it" }, taken: false };
-  }
+  if (!message.trim()) return { kind: "refused", error: "the message is empty once pi's editor trims it, so pi would drop it" };
   return undefined;
 }
 
-export interface LaunchFiles {
+interface LaunchFiles {
   env: string;
   prompt: string;
   script: string;
@@ -87,7 +80,14 @@ export function shellQuote(text: string): string {
   return `'${text.replaceAll("'", "'\\''")}'`;
 }
 
-export function prepareLaunchFiles(base: string, env: Record<string, string | undefined>, stripPrefix: string, prompt: string): LaunchFiles {
+export function envScript(env: NodeJS.ProcessEnv, terminalPrefix: string): string {
+  return Object.entries(env)
+    .filter(([name, value]) => value !== undefined && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !name.startsWith(terminalPrefix) && !TERMINAL_VARS.has(name) && !READONLY_VARS.has(name))
+    .map(([name, value]) => `export ${name}=${shellQuote(value ?? "")}\n`)
+    .join("");
+}
+
+function prepareLaunchFiles(base: string, env: Record<string, string | undefined>, stripPrefix: string, prompt: string): LaunchFiles {
   const files: LaunchFiles = { env: `${base}.env`, prompt: `${base}.prompt`, script: `${base}.sh`, err: `${base}.err` };
   writeFileSync(files.env, envScript({ ...process.env, ...env }, stripPrefix), { mode: 0o600 });
   // Pi reads an argument that starts with @ as a file, even after --, and one that starts with / as a command.
@@ -95,14 +95,15 @@ export function prepareLaunchFiles(base: string, env: Record<string, string | un
   return files;
 }
 
-export function writeLaunchScript(files: LaunchFiles, cwd: string, argv: string[], runId?: string): void {
+function writeLaunchScript(files: LaunchFiles, cwd: string, argv: string[], runId?: string): string {
   const { env, prompt, script, err } = files;
   if (runId !== undefined) argv = [...argv, `--${TAB_RUN_FLAG}`, runId];
   const launch = `. ${shellQuote(env)} && rm -- ${shellQuote(env)} && p=$(cat ${shellQuote(prompt)}; printf x) && p=\${p%x} && rm -- ${shellQuote(prompt)} && cd ${shellQuote(cwd)} && exec ${argv.map(shellQuote).join(" ")} -- "$p" 2>>${shellQuote(err)}\n`;
   writeFileSync(script, launch, { mode: 0o600 });
+  return script;
 }
 
-export function removeLaunchFiles(files: LaunchFiles): void {
+function removeLaunchFiles(files: LaunchFiles): void {
   for (const file of Object.values(files)) {
     try {
       unlinkSync(file);
@@ -118,57 +119,163 @@ function readText(file: string): string {
   }
 }
 
-export async function waitProcessExit(getPid: () => number | undefined): Promise<void> {
-  for (;;) {
-    const pid = getPid();
-    if (pid === undefined || !alive(pid)) return;
-    await sleep(CLOSE_POLL_MS);
-  }
+export interface TabOptions {
+  runId?: string;
+  title: string;
+  cwd: string;
+  env: Record<string, string | undefined>;
+  files: string;
+  graceMs: number;
+  transcript: () => string | undefined;
+  onStart: (pid: number) => void;
 }
 
-export async function driveTabRun(opts: {
-  host: string;
-  runId?: string;
-  created: Promise<number>;
-  from: number;
-  files: LaunchFiles;
-  transcript: () => string | undefined;
-  onBegin: () => void;
-  getSteers: () => number;
+// What a terminal app opens a run's tab from, and what it reports as it does.
+export interface TabOpening {
+  title: string;
+  cwd: string;
+  // Writes the script that starts pi in `cwd`, and returns its path.
+  writeScript: (cwd: string) => string;
   isEnding: () => boolean;
-  onSettled: (settled: boolean) => void;
-  screen: () => Promise<string>;
-  close: () => Promise<void>;
-  formatError: (e: unknown) => string;
-}): Promise<ChildExit> {
-  const written = () => {
-    const file = opts.transcript();
-    return file ? jsonLines(readFileSync(file).subarray(opts.from).toString("utf8")) : [];
-  };
-  try {
-    const pid = await opts.created;
-    let run: Pick<ChildExit, "interruption"> | undefined;
-    // Pi writes a failed reply before the context edit that drops it for a retry.
-    let seen = -1;
-    while (!run && alive(pid)) {
-      await sleep(SETTLE_POLL_MS);
-      if (!alive(pid)) break;
-      const entries = written();
-      if (entries.some(userMessage)) opts.onBegin();
-      const ready = settledRun(entries, opts.getSteers(), opts.host, opts.runId);
-      run = ready && entries.length === seen ? ready : undefined;
-      seen = ready ? entries.length : -1;
+  // Each is reported as soon as it is known, so a failure from then on still
+  // closes the tab and a stop still reaches pi.
+  onTab: (tab: string) => void;
+  onPid: (pid: number) => void;
+}
+
+// A terminal app that runs an agent's interactive pi in a tab. TabChild keeps the
+// run's state, and passes back the id the app gave the tab.
+export interface TabTerminal {
+  readonly name: string;
+  // The app's own variables, which name the parent's tab, so the child must not get them.
+  readonly envPrefix: string;
+  // Whether each message waits until the one before it has been sent.
+  readonly sendsInTurn: boolean;
+  open(opening: TabOpening): Promise<void>;
+  send(tab: string, message: string): Promise<SteerOutcome>;
+  screen(tab: string): Promise<string>;
+  close(tab: string): Promise<unknown>;
+  errorText(e: unknown): string;
+}
+
+export class TabChild implements AgentChild {
+  readonly exited: Promise<ChildExit>;
+  private readonly terminal: TabTerminal;
+  private readonly opts: TabOptions;
+  private readonly files: LaunchFiles;
+  private begin!: () => void;
+  private readonly begun = new Promise<void>((resolve) => {
+    this.begin = resolve;
+  });
+  private tab?: string;
+  private terminalPid?: number;
+  private steers = 0;
+  private sending: Promise<unknown> = Promise.resolve();
+  private settled = false;
+  private ending = false;
+
+  constructor(terminal: TabTerminal, argv: string[], opts: TabOptions, prompt: string) {
+    this.terminal = terminal;
+    this.opts = opts;
+    this.files = prepareLaunchFiles(opts.files, opts.env, terminal.envPrefix, prompt);
+    this.exited = this.run(argv, sizeOf(opts.transcript()));
+  }
+
+  async steer(message: string): Promise<SteerOutcome> {
+    const invalid = validateTabSteer(message, this.terminal.name);
+    if (invalid) return invalid;
+    if (this.settled || this.ending) return { kind: "missed" };
+    // Counted before the send, so the run cannot settle while the message is on its way.
+    this.steers++;
+    const sent = this.terminal.sendsInTurn ? this.sending.then(() => this.send(message)) : this.send(message);
+    this.sending = sent.catch(() => undefined);
+    const outcome = await sent;
+    if (outcome.kind !== "taken") this.steers--;
+    return outcome;
+  }
+
+  end(graceMs: number): void {
+    this.ending = true;
+    this.stop(graceMs);
+  }
+
+  signal(signal: NodeJS.Signals): void {
+    if (this.terminalPid !== undefined) signalGroup(this.terminalPid, signal);
+    else removeLaunchFiles(this.files);
+  }
+
+  private async send(message: string): Promise<SteerOutcome> {
+    // Pi keeps text typed into the tab before it has started in its editor, unsubmitted.
+    const begun = await Promise.race([this.begun.then(() => true), this.exited.then(() => false)]);
+    if (!begun || this.tab === undefined || this.settled || this.ending) return { kind: "missed" };
+    try {
+      const outcome = await this.terminal.send(this.tab, message);
+      return outcome.kind === "taken" && this.ending ? { kind: "missed" } : outcome;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "E2BIG" ? { kind: "refused", error: E2BIG_STEER_ERROR } : { kind: "missed" };
     }
-    const settled = run !== undefined;
-    opts.onSettled(settled);
-    const entries = written();
-    const stderr = settled || opts.isEnding() ? "" : readText(opts.files.err) || (await opts.screen());
-    await opts.close();
-    return { exitCode: null, settled, ...replyOf(entries), interruption: run?.interruption, stderr };
-  } catch (e) {
-    await opts.close();
-    return { exitCode: null, settled: false, finalText: replyOf(written()).finalText, errorMessage: opts.formatError(e), stderr: "" };
-  } finally {
-    removeLaunchFiles(opts.files);
+  }
+
+  private async run(argv: string[], from: number): Promise<ChildExit> {
+    const { terminal, opts, files } = this;
+    const written = () => entriesFrom(opts.transcript(), from);
+    try {
+      await terminal.open({
+        title: opts.title,
+        cwd: opts.cwd,
+        writeScript: (cwd) => writeLaunchScript(files, cwd, argv, opts.runId),
+        isEnding: () => this.ending,
+        onTab: (tab) => {
+          this.tab = tab;
+        },
+        onPid: (pid) => {
+          this.terminalPid = pid;
+          opts.onStart(pid);
+          if (this.ending) this.stop(opts.graceMs);
+        },
+      });
+      let done: Pick<ChildExit, "interruption"> | undefined;
+      // Pi writes a failed reply before the context edit that drops it for a retry.
+      let seen = -1;
+      while (!done && this.running()) {
+        await sleep(SETTLE_POLL_MS);
+        if (!this.running()) break;
+        const entries = written();
+        if (entries.some(userMessage)) this.begin();
+        const ready = settledRun(entries, this.steers, terminal.name, opts.runId);
+        done = ready && entries.length === seen ? ready : undefined;
+        seen = ready ? entries.length : -1;
+      }
+      this.settled = done !== undefined;
+      const entries = written();
+      const stderr = done || this.ending ? "" : readText(files.err) || (await this.screen());
+      await this.close();
+      return { exitCode: null, settled: this.settled, ...replyOf(entries), interruption: done?.interruption, stderr };
+    } catch (e) {
+      await this.close();
+      return { exitCode: null, settled: false, finalText: replyOf(written()).finalText, errorMessage: terminal.errorText(e), stderr: "" };
+    } finally {
+      removeLaunchFiles(files);
+    }
+  }
+
+  private running(): boolean {
+    return this.terminalPid !== undefined && alive(this.terminalPid);
+  }
+
+  private stop(graceMs: number): void {
+    const pid = this.terminalPid;
+    if (pid !== undefined) void terminateGroup(pid, () => alive(pid), graceMs, this.exited);
+  }
+
+  private async close(): Promise<void> {
+    this.stop(this.opts.graceMs);
+    while (this.running()) await sleep(CLOSE_POLL_MS);
+    // An app may remove the tab itself once pi is gone, and then there is nothing to close.
+    if (this.tab !== undefined) await this.terminal.close(this.tab).catch(() => undefined);
+  }
+
+  private async screen(): Promise<string> {
+    return this.tab === undefined ? "" : this.terminal.screen(this.tab).catch(() => "");
   }
 }

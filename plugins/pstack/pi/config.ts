@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { hasExactSheetLine, isSessionHookOff, readSheetText, splitSheetLines } from "../lib/model-sheet.mjs";
+import { isSessionHookOff, readSheetText, splitSheetLines } from "../lib/model-sheet.mjs";
 
 const PARENT_MODEL_ALIASES = ["inherit-parent", "auto"];
 
@@ -104,8 +104,8 @@ export function parseSheet(text: string): Sheet {
   return {
     text,
     hookOff: isSessionHookOff(lines),
-    askToolOff: hasExactSheetLine(lines, "pi ask tool: off"),
-    agentToolsOff: hasExactSheetLine(lines, "pi agent tools: off"),
+    askToolOff: lines.some((l) => l === "pi ask tool: off"),
+    agentToolsOff: lines.some((l) => l === "pi agent tools: off"),
     agentHosts: new Set(lines.flatMap((l) => /^pi agent host: (\S+)$/.exec(l)?.[1] ?? [])),
     piModels,
   };

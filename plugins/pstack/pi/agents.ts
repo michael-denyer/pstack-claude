@@ -8,7 +8,7 @@ import { Value } from "typebox/value";
 import { noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } from "./agent-text.ts";
 import type { AgentParams } from "./agent-tools.ts";
 import { type Activity, type AgentChild, type ChildExit, inspect } from "./child.ts";
-import { type AgentHost, hostNamed, HOSTS, launchOn } from "./hosts.ts";
+import { hostNamed, HOSTS, launchOn } from "./hosts.ts";
 import { T3_ENV_REMOVED } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
 import { AGENTS_ENTRY, checkEffort, DEPTH_FLAG, GENERAL_PURPOSE, InvalidValueError, PSTACK_STATE_DIR, readSheet, resolveModel, type Settings } from "./config.ts";
@@ -212,8 +212,8 @@ export class AgentRunner {
     const sessionDir = join(state, "agents");
     mkdirSync(sessionDir, { recursive: true });
     const systemPromptFile = def.body ? join(state, "prompts", `${id}.md`) : undefined;
-    let host: AgentHost = hostNamed("rpc");
-    for (const candidate of HOSTS) {
+    let host = hostNamed("rpc");
+    for (const candidate of Object.values(HOSTS)) {
       if (!sheet?.agentHosts.has(candidate.name)) continue;
       const available = candidate.available(ctx.cwd);
       // Awaited only when the host has to ask, so any other agent is registered before the next call of its batch runs.

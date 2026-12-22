@@ -161,13 +161,11 @@ const rpcHost = {
   policy: processHeldByParent,
 } satisfies AgentHost;
 
-const byName: Record<HostName, AgentHost> = { t3: t3Host, hc: hcHost, rex: rexHost, orca: orcaHost, rpc: rpcHost };
-
 // In order of precedence: a new agent starts on the first one its sheet names and its session is inside.
-export const HOSTS: readonly AgentHost[] = Object.values(byName);
+export const HOSTS: Readonly<Record<HostName, AgentHost>> = { t3: t3Host, hc: hcHost, rex: rexHost, orca: orcaHost, rpc: rpcHost };
 
 // A record with no host is an RPC child's, or one an earlier version wrote, which only had those.
-export const hostNamed = (name: HostName = "rpc"): AgentHost => byName[name];
+export const hostNamed = (name: HostName = "rpc"): AgentHost => HOSTS[name];
 
 // Runs the agent on its host, or as an RPC child outside it, and says which one took the run.
 export function launchOn(host: AgentHost, run: HostLaunch): Launched & { host: HostName } {

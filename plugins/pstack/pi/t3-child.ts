@@ -47,7 +47,7 @@ export function t3Session(): T3Session | undefined {
   return endpoint && token ? { endpoint, token } : undefined;
 }
 
-export interface T3Task {
+interface T3Task {
   threadId: string;
   taskId: string;
 }

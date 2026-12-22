@@ -22,11 +22,9 @@ const OUTSIDE = Object.fromEntries(
 // The environment of a Pi running inside each of the hosts at once. Every host's CLI logs its calls to one file.
 function inside(w, hosts) {
   const bin = join(w.agentDir, "bin");
-  if (!existsSync(bin)) {
-    mkdirSync(bin);
-    writeFileSync(join(bin, "hc"), `#!/bin/sh\necho '["hc"]' >> ${JSON.stringify(join(w.agentDir, "calls.jsonl"))}\nexit 1\n`, { mode: 0o755 });
-    writeFileSync(join(bin, "rex"), `#!/bin/sh\nexec ${JSON.stringify(fixture("fake-rex"))} "$@"\n`, { mode: 0o755 });
-  }
+  mkdirSync(bin);
+  writeFileSync(join(bin, "hc"), `#!/bin/sh\necho '["hc"]' >> ${JSON.stringify(join(w.agentDir, "calls.jsonl"))}\nexit 1\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "rex"), `#!/bin/sh\nexec ${JSON.stringify(fixture("fake-rex"))} "$@"\n`, { mode: 0o755 });
   const variables = {
     t3: { T3_MCP_URL: "http://127.0.0.1:1/mcp", T3_MCP_BEARER_TOKEN: "tok" },
     hc: { HC_TERMINAL_ID: "t-test" },
@@ -45,9 +43,9 @@ async function firstRecord({ w, pi, ctx }, hosts, params = {}) {
   return pi.entries[0].data;
 }
 
-// A finished agent recorded on `host`, in a new Pi session that has nothing running.
+// A finished agent recorded on `host`, in a new Pi session that has nothing running and whose sheet names `host`.
 async function resumable(host) {
-  const world = setupFor("rpc");
+  const world = setup({ sheet: sheetOf([host]) });
   await withEnv(OUTSIDE, () => world.pi.call("agent", { description: "e", prompt: "x" }, world.ctx));
   const ended = world.pi.entries.at(-1).data;
   return { ...world, id: ended.agent.id, resumed: await restore(world.w, [agentEntry(recordWith(ended, { agent: { host } }))]) };
@@ -105,7 +103,6 @@ describe("a prompt that is empty once trimmed", () => {
     test(`${host} refuses it at a launch, and at a resume inside or outside the host, before any terminal opens`, async () => {
       const { w, ctx, resumed, id } = await resumable(host);
       const refusal = "The prompt is empty once trimmed";
-      writeFileSync(join(w.agentDir, "pstack-models.md"), sheetOf([host]));
       await withEnv(inside(w, [host]), async () => {
         await expect(resumed.call("agent", { description: "new", prompt: "" }, ctx)).rejects.toThrow(refusal);
         await expect(resumed.call("send_message", { to: id, message: " \n\t" }, ctx)).rejects.toThrow(refusal);

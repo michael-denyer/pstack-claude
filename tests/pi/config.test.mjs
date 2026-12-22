@@ -84,8 +84,8 @@ test("only an exact pi agent tools: off line turns the agent tools off", () => {
 });
 
 test("only exact pi agent host: lines turn on the hc and t3 agent hosts, and both can be on", () => {
-  expect(parseSheet("bug-fix: opus\r\npi agent host: hc\r\n")).toMatchObject({ agentHosts: new Set(["hc"]) });
-  expect(parseSheet("pi agent host: t3\npi agent host: hc\n")).toMatchObject({ agentHosts: new Set(["t3", "hc"]) });
+  expect(parseSheet("bug-fix: opus\r\npi agent host: hc\r\n").agentHosts).toEqual(new Set(["hc"]));
+  expect(parseSheet("pi agent host: t3\npi agent host: hc\n").agentHosts).toEqual(new Set(["t3", "hc"]));
   for (const sheet of ["bug-fix: opus\n", "pi agent host: rpc\n", "pi agent host: hc \n", "pi agent host: T3\n", "agent host: t3\n", "pi agent tools: off\n"]) {
     const { agentHosts } = parseSheet(sheet);
     expect({ sheet, hc: agentHosts.has("hc"), t3: agentHosts.has("t3") }).toEqual({ sheet, hc: false, t3: false });
@@ -94,7 +94,7 @@ test("only exact pi agent host: lines turn on the hc and t3 agent hosts, and bot
 
 test("only an exact pi agent host: orca line runs agents in Orca terminals", () => {
   expect(parseSheet("bug-fix: opus\r\npi agent host: orca\r\n").agentHosts.has("orca")).toBe(true);
-  expect(parseSheet("pi agent host: hc\npi agent host: orca\n")).toMatchObject({ agentHosts: new Set(["hc", "orca"]) });
+  expect(parseSheet("pi agent host: hc\npi agent host: orca\n").agentHosts).toEqual(new Set(["hc", "orca"]));
   for (const sheet of ["bug-fix: opus\n", "pi agent host: hc\n", "pi agent host: orca \n", "agent host: orca\n", "pi agent host: Orca\n"]) {
     expect({ sheet, orca: parseSheet(sheet).agentHosts.has("orca") }).toEqual({ sheet, orca: false });
   }

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { agentSkills } from "../tools/generate.mjs";
+import { agentSkills } from "../tools/plugin-layout.mjs";
 import { MUSE_HOOKS, SESSION_START_STATUS, sheetReadersIn } from "../tools/runtimes.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { agentSkills, publicSkills } from "../tools/generate.mjs";
+import { agentSkills, publicSkills } from "../tools/plugin-layout.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const documentation = ["README.md", "docs/reference.md"]

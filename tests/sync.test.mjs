@@ -16,7 +16,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deriveSkill, loadLeadLines, loadModels } from "../tools/generate.mjs";
+import { deriveSkill, loadLeadLines } from "../tools/generate.mjs";
+import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 import {
   applySubstitutions,
@@ -1656,7 +1657,7 @@ describe("sync CLI", () => {
     const newSha = commit(newText);
 
     const port = join(root, "port");
-    for (const file of ["sync.mjs", "generate.mjs", "markdown.mjs", "plugin.mjs", "plugin-layout.mjs", "runtimes.mjs", "harnesses", "validate-skills.mjs", "substitutions.json"]) {
+    for (const file of ["sync.mjs", "generate.mjs", "hook-schema.mjs", "markdown.mjs", "models.mjs", "plugin.mjs", "plugin-layout.mjs", "runtimes.mjs", "harnesses", "validate-skills.mjs", "substitutions.json"]) {
       cpSync(join(import.meta.dir, "../tools", file), join(port, "tools", file), { recursive: true });
     }
     cpSync(join(import.meta.dir, "../installer/lib/harnesses.mjs"), join(port, "installer/lib/harnesses.mjs"));

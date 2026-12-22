@@ -10,6 +10,7 @@ import {
   ticking,
 } from "./policy.port.test-helper.ts";
 import { readSnapshot, runQueued, runSimple } from "./policy.ts";
+import { headRuns } from "./rest-fixtures.test-helper.ts";
 import type { GitHubReader, ProgressVerdict } from "./types.ts";
 
 // Issue #718: remaining cancel-in-progress edge cases beyond #717.
@@ -105,9 +106,7 @@ describe("cancel-in-progress edge cases (#718)", () => {
           : { kind: "checks", checks: [cancelled, passingCheck("main")] };
       },
       async workflowRunPages() {
-        return poll === 1
-          ? [{ workflow_runs: [alone] }]
-          : [{ workflow_runs: [followerDone, alone] }];
+        return headRuns(head, poll === 1 ? [alone] : [followerDone, alone]);
       },
     };
     const clock = ticking();
@@ -237,9 +236,9 @@ describe("cancel-in-progress edge cases (#718)", () => {
           : { kind: "checks", checks: [cancelled, passingCheck("main")] };
       },
       async workflowRunPages() {
-        if (poll === 1) return [{ workflow_runs: [attempt1] }];
-        if (poll === 2) return [{ workflow_runs: [attempt2] }];
-        return [{ workflow_runs: [followerPassed, attempt2] }];
+        if (poll === 1) return headRuns(head, [attempt1]);
+        if (poll === 2) return headRuns(head, [attempt2]);
+        return headRuns(head, [followerPassed, attempt2]);
       },
     };
     const clock = ticking();

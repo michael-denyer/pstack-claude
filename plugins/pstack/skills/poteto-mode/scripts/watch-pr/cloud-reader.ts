@@ -17,24 +17,14 @@ import {
 import {
   GRAPHQL_REFUSAL,
   isRecord,
+  list,
   missing,
+  record,
+  string,
   WatcherQueryError,
 } from "./query-error.ts";
 import type * as T from "./types.ts";
 import { parsePrNumber } from "./types.ts";
-
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (!isRecord(value)) missing(path, value);
-  return value;
-}
-function list(value: unknown, path: string): readonly unknown[] {
-  if (!Array.isArray(value)) missing(path, value);
-  return value;
-}
-function text(value: unknown, path: string): string {
-  if (typeof value !== "string") missing(path, value);
-  return value;
-}
 
 const refused = (error: unknown): boolean =>
   error instanceof WatcherQueryError &&
@@ -160,7 +150,7 @@ function fastChecks(
   const seen = new Set<string>();
   const checks: FastCheck[] = [];
   for (const run of newest) {
-    const name = text(run.name, "check run.name");
+    const name = string(run.name, "check run.name");
     const suite = record(run.check_suite, "check run.check_suite").id;
     const workflow = workflows.get(suite);
     // GitHub's rollup leaves out Copilot's code review agent
@@ -178,7 +168,7 @@ function fastChecks(
         seen.add(key);
       }
     }
-    const state = text(
+    const state = string(
       run.status === "completed" ? run.conclusion : run.status,
       "check run.conclusion"
     ).toUpperCase();
@@ -192,9 +182,9 @@ function fastChecks(
     });
   }
   for (const status of statuses) {
-    const state = text(status.state, "status.state").toUpperCase();
+    const state = string(status.state, "status.state").toUpperCase();
     checks.push({
-      name: text(status.context, "status.context"),
+      name: string(status.context, "status.context"),
       state,
       bucket: bucketOf(state),
       link: typeof status.target_url === "string" ? status.target_url : "",
@@ -224,7 +214,7 @@ function reviewDecision(reviews: readonly unknown[]): T.ReviewDecision {
   const latest = new Map<string, string>();
   reviews.forEach((value, index) => {
     const review = record(value, `reviews[${index}]`);
-    const state = text(review.state, `reviews[${index}].state`);
+    const state = string(review.state, `reviews[${index}].state`);
     const user =
       review.user === null
         ? null
@@ -234,7 +224,7 @@ function reviewDecision(reviews: readonly unknown[]): T.ReviewDecision {
       !["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(state)
     )
       return;
-    latest.set(text(user.login, `reviews[${index}].user.login`), state);
+    latest.set(string(user.login, `reviews[${index}].user.login`), state);
   });
   const states = [...latest.values()];
   if (states.includes("CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
@@ -314,7 +304,7 @@ export class CloudSessionReader implements T.GitHubReader {
       await this.api(`${this.slug(context)}/pulls/${context.number}`),
       "pull request"
     );
-    return text(
+    return string(
       record(pr.head, "pull request.head").sha,
       "pull request.head.sha"
     );
@@ -395,7 +385,7 @@ export class CloudSessionReader implements T.GitHubReader {
     );
     const head = record(pr.head, "pull request.head");
     const base = record(pr.base, "pull request.base");
-    const baseRefName = text(base.ref, "pull request.base.ref");
+    const baseRefName = string(base.ref, "pull request.base.ref");
     const state =
       pr.merged_at !== null ? "MERGED" : String(pr.state).toUpperCase();
     const open = state === "OPEN";
@@ -457,15 +447,15 @@ export class CloudSessionReader implements T.GitHubReader {
           repo === null
             ? null
             : {
-                owner: text(
+                owner: string(
                   record(repo.owner, `open PRs[${index}].head.repo.owner`)
                     .login,
                   "head.repo.owner.login"
                 ),
-                repo: text(repo.name, `open PRs[${index}].head.repo.name`),
+                repo: string(repo.name, `open PRs[${index}].head.repo.name`),
               },
-        headRefName: text(head.ref, `open PRs[${index}].head.ref`),
-        baseRefName: text(
+        headRefName: string(head.ref, `open PRs[${index}].head.ref`),
+        baseRefName: string(
           record(pr.base, `open PRs[${index}].base`).ref,
           `open PRs[${index}].base.ref`
         ),
@@ -473,7 +463,7 @@ export class CloudSessionReader implements T.GitHubReader {
     });
   }
   async defaultBranch(repository: T.Repository): Promise<string> {
-    return text(
+    return string(
       record(await this.api(this.slug(repository)), "repository")
         .default_branch,
       "repository.default_branch"
@@ -596,7 +586,7 @@ export class CloudSessionReader implements T.GitHubReader {
     );
     const earlier = commits
       .map((value, index) =>
-        text(record(value, `commits[${index}]`).sha, `commits[${index}].sha`)
+        string(record(value, `commits[${index}]`).sha, `commits[${index}].sha`)
       )
       .filter((sha) => sha !== head)
       .slice(-49)

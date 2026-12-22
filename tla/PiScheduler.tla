@@ -22,8 +22,8 @@
    deadlock. It shows as a violation of the liveness property WakeupDelivered.
 
    Assumptions. The code does not guarantee these; the Pi host or Node does.
-   A3, A4 and A9 were read against Pi 1.5.1 and 1.8.0, and neither meets A9
-   in full.
+   A3, A4 and A9 were read against Pi 1.5.1 and 1.8.0. A9 says where each
+   version falls short.
    A1  clearTimeout and clearInterval stop a timer whose delay has passed but
        whose callback has not started (Node's timer lists).
    A2  schedule_wakeup runs only while a run is active, and the active run is
@@ -52,16 +52,23 @@
        its run-active flag, and agent_settled follows every run, aborted or
        failed. So the extension's `running` flag is TRUE exactly while
        run = "active", and no schedule_wakeup call precedes agent_start.
-       The end of a run holds: AgentSession._startRun is the only way into a
-       run, and its finally calls _emitAgentSettled. A start that fails
-       before agent_start emits neither event. The last clause holds:
-       pi-agent-core's runAgentLoop emits agent_start before any model call.
-       The start does not hold. _startRun sets the flag and then awaits
-       _prepareRun, which can compact the session and runs the
-       before_agent_start hooks, all before agent_start. In that window
-       isIdle() is false and `running` is FALSE, and no action below covers
-       it. A /loop command typed there does not seal the slot, so the run can
+       The last clause holds: pi-agent-core's runAgentLoop emits agent_start
+       before any model call.
+       The end of a run holds on 1.8.0. AgentSession._startRun is the only way
+       into a run, and its finally calls _emitAgentSettled. A start that fails
+       in _prepareRun emits neither event. On 1.5.1, A3, A4 and A9 all fail
+       when two prompts reach an idle session in one tick: the second prompt
+       fails, and its finally settles the session while the first run is still
+       active. Pi 1.8.0 fixed that (issue 12186 in earendil-works/pi).
+       The start does not hold on either. _startRun sets the flag and then
+       awaits _prepareRun, which can compact the session and runs the
+       before_agent_start hooks, all before agent_start. An agent_start handler
+       of another extension that Pi calls first, and that waits, makes the
+       window longer. In that window isIdle() is false and `running` is FALSE.
+       A /loop command typed there does not seal the slot, so the run can
        replace the new loop's start, or re-arm the loop that /loop stop ended.
+       The model reaches the second outcome with StartGap, because /loop stop
+       reads `running` and not isIdle(). No action below covers the first.
 
    Three constants switch on host behaviour that the comments in schedule.ts
    assume away. With all three FALSE every property holds.
@@ -72,7 +79,8 @@
                later task, so isIdle() stays true in between. Pi's
                AgentSession.prompt awaits input hooks and an auth check before
                _startRun. AgentSession.sendCustomMessage, which carries what
-               the agent's own wakeups send, calls _startRun at once.
+               the agent's own wakeups send, calls _startRun at once. The
+               model does not tell them apart and gives both the gap.
    StartRace   another run can start while a /loop start waits in the slot:
                the user types a prompt, or an interval tick lands, before the
                wakeup's next retry. *)

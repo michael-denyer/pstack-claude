@@ -47,28 +47,27 @@ jobs:
       # run the same git log first and fail on either. The tolerated lines are
       # copied from listenForStdErr in gitleaks 8.30.1 sources/git.go; check
       # them when the version changes.
+      # git log shows no content for a file that .gitattributes marks -diff, or
+      # that holds a NUL byte, so --text makes it show every file as text.
+      # git and gitleaks print text from the commits, which the runner could
+      # read as workflow commands. stop-commands turns those off until the token.
       - name: Scan new commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          exec 2>&1
+          resume_token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$resume_token"
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            log_opts="--diff-merges=first-parent $BASE_SHA..HEAD"
+            log_opts="--text --diff-merges=first-parent $BASE_SHA..HEAD"
           else
-            log_opts="--diff-merges=first-parent --full-history --all"
+            log_opts="--text --diff-merges=first-parent --full-history --all"
           fi
-          # git log shows no content for a file that .gitattributes marks -diff,
-          # or that holds a NUL byte. This file outranks .gitattributes, and diff
-          # makes git show every file as text.
-          attributes="$(git rev-parse --git-path info/attributes)"
-          mkdir -p "$(dirname "$attributes")"
-          echo '* diff' > "$attributes"
           git_stderr="$RUNNER_TEMP/git-log.stderr"
           status=0
           # shellcheck disable=SC2086 # gitleaks splits --log-opts on spaces too
           git log -p -U0 $log_opts > /dev/null 2> "$git_stderr" || status=$?
-          # The runner reads a command after :: at the start of a line, or after
-          # ##[ anywhere, and a carriage return starts a line.
-          tr '\r' '?' < "$git_stderr" | sed -e 's/##\[/## [/g' -e 's/^/[git] /' >&2
+          cat "$git_stderr"
           if [ "$status" -ne 0 ] || grep -v -F \
               -e 'exhaustive rename detection was skipped' \
               -e 'inexact rename detection was skipped' \
@@ -76,6 +75,7 @@ jobs:
               -e 'See "git help gc" for manual housekeeping' \
               -e 'Auto packing the repository in background for optimum performance' \
               "$git_stderr" > /dev/null; then
+            echo "::$resume_token::"
             echo "::error::git log exited $status or wrote stderr that stops gitleaks scanning"
             exit 1
           fi

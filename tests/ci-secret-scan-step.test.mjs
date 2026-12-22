@@ -39,10 +39,11 @@ beforeEach(() => {
     GIT_COMMITTER_NAME: "t",
     GIT_COMMITTER_EMAIL: "t@example.com",
   };
-  // This gitleaks records what it is asked to scan and what git log shows it, and never finds a leak.
+  // This gitleaks records what it is asked to scan and what git log shows it, prints git's messages,
+  // and never finds a leak.
   writeFileSync(
     join(dir, "bin/gitleaks"),
-    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN" 2> /dev/null\nexit 0\n',
+    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN"\nexit 0\n',
     { mode: 0o755 },
   );
   git("init", "--initial-branch=main");
@@ -61,7 +62,24 @@ function scan(base, extra = {}) {
     encoding: "utf8",
   });
   const logOpts = existsSync(scanned) ? readFileSync(scanned, "utf8").match(/^--log-opts=(.*)$/m)?.[1] : null;
-  return { passed: status === 0, logOpts, shown: existsSync(shown) ? readFileSync(shown, "utf8") : null, stdout, stderr };
+  const output = stdout + stderr;
+  return { passed: status === 0, logOpts, shown: existsSync(shown) ? readFileSync(shown, "utf8") : null, output, commands: commandsIn(output) };
+}
+
+// The commands the Actions runner would act on: `::name::` at the start of a line, or `##[name]` anywhere
+// in one, except between `::stop-commands::<token>` and `::<token>::`.
+function commandsIn(output) {
+  const commands = [];
+  let token = null;
+  for (const line of output.split(/\r\n|\r|\n/)) {
+    const [, name, data] = line.match(/^\s*::([^\s:]+)[^:]*::(.*)/) ?? line.match(/##\[([^\s\]]+)[^\]]*\](.*)/) ?? [];
+    if (!name) continue;
+    if (token) {
+      if (name === token) token = null;
+    } else if (name === "stop-commands") token = data;
+    else commands.push(name);
+  }
+  return commands;
 }
 
 // Puts a git on the path whose log prints `stderr` and exits with `status`.
@@ -78,12 +96,12 @@ describe("the secret scan step", () => {
   test("scans the commits after the base", () => {
     const base = commit("a.txt", "one\n");
     commit("b.txt", "two\n");
-    expect(scan(base)).toMatchObject({ passed: true, logOpts: `--diff-merges=first-parent ${base}..HEAD`, stdout: "", stderr: "" });
+    expect(scan(base)).toMatchObject({ passed: true, logOpts: `--text --diff-merges=first-parent ${base}..HEAD`, commands: [] });
   });
 
   test("scans the full history when the base commit is absent", () => {
     commit("a.txt", "one\n");
-    expect(scan("0".repeat(40))).toMatchObject({ passed: true, logOpts: "--diff-merges=first-parent --full-history --all" });
+    expect(scan("0".repeat(40))).toMatchObject({ passed: true, logOpts: "--text --diff-merges=first-parent --full-history --all" });
   });
 
   test.each(["-diff", "binary"])("shows gitleaks a text file that .gitattributes marks %s", (attribute) => {
@@ -105,19 +123,21 @@ describe("the secret scan step", () => {
     const base = commit("a.txt", "one\n");
     commit(".gitattributes", "* -\n");
     const run = scan(base);
-    expect(run).toMatchObject({ passed: false, logOpts: null });
-    expect(run.stderr).toContain(".gitattributes:1");
-    expect(run.stdout).toContain("::error::git log exited 0");
+    expect(run).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
+    expect(run.output).toContain(".gitattributes:1");
+    expect(run.output).toContain("::error::git log exited 0");
   });
 
   test("fails when git log fails without a message", () => {
     const base = commit("a.txt", "one\n");
-    expect(scan(base, gitLogThat("", 128))).toMatchObject({ passed: false, logOpts: null });
+    expect(scan(base, gitLogThat("", 128))).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
   });
 
   test("passes on a warning that gitleaks tolerates", () => {
     const base = commit("a.txt", "one\n");
-    expect(scan(base, gitLogThat(RENAME_WARNING, 0))).toMatchObject({ passed: true, stderr: `[git] ${RENAME_WARNING}\n` });
+    const run = scan(base, gitLogThat(RENAME_WARNING, 0));
+    expect(run.passed).toBe(true);
+    expect(run.output).toContain(RENAME_WARNING);
   });
 
   test("fails on an unknown warning beside a tolerated one", () => {
@@ -125,12 +145,11 @@ describe("the secret scan step", () => {
     expect(scan(base, gitLogThat(`${RENAME_WARNING}\nerror: something else`, 0))).toMatchObject({ passed: false, logOpts: null });
   });
 
-  test.each([
-    ["::add-mask::x", "[git] ::add-mask::x\n"],
-    ["a ##[warning]x ##[error]y", "[git] a ## [warning]x ## [error]y\n"],
-    ["a\r::warning::x", "[git] a?::warning::x\n"],
-  ])("keeps git's text %j from becoming a workflow command", (text, shown) => {
+  // gitleaks prints a message that it tolerates, so each of these reaches the log twice.
+  test.each(["::add-mask::", "a ##[warning]", "a\r::warning::"])("keeps %j in git's messages from becoming a workflow command", (text) => {
     const base = commit("a.txt", "one\n");
-    expect(scan(base, gitLogThat(text, 0)).stderr).toBe(shown);
+    const run = scan(base, gitLogThat(text + RENAME_WARNING, 0));
+    expect(run).toMatchObject({ passed: true, commands: [] });
+    expect(run.output.split(text)).toHaveLength(3);
   });
 });

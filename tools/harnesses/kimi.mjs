@@ -50,4 +50,5 @@ export default {
   manifest: "kimi.plugin.json",
   validate: ({ manifest, pathExists }) => validateKimiManifest(manifest, { pathExists }),
   hookSources: () => [],
+  mandate: "hooks/kimi-instructions.md",
 };

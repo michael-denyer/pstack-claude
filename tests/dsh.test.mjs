@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { dshModelNamesSection } from "../tools/harnesses/dsh.mjs";
+import { roleSkills } from "../tools/harnesses/shared.mjs";
 import { loadModels } from "../tools/models.mjs";
-import { dshModelNamesSection, roleSkills, RUNTIMES } from "../tools/runtimes.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 
 const runtime = RUNTIMES.find((row) => row.name === "DeepSeek Harness");
 

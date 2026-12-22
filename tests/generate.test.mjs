@@ -37,9 +37,10 @@ import {
   stampVersion,
   strayModelSlugs,
 } from "../tools/generate.mjs";
+import { piModelNamesSection } from "../tools/harnesses/pi.mjs";
 import { fenceUnder, parseFrontmatter } from "../tools/markdown.mjs";
 import { loadModels } from "../tools/models.mjs";
-import { piModelNamesSection, RUNTIMES } from "../tools/runtimes.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 import { walk } from "../tools/validate-skills.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -532,9 +533,15 @@ describe("plan, changes, apply", () => {
     expect(intended.files[file]).toBe(template);
   });
 
-  test("plan rejects a known mandate copy that loses its introductory anchor", () => {
+  test.each([
+    "kimi-instructions.md",
+    "session-start-agy.md",
+    "session-start-minimax.md",
+    "session-start-muse.md",
+    "session-start-opencode.md",
+  ])("plan rejects %s once it loses its introductory anchor", (name) => {
     const root = repoCopy();
-    const file = "plugins/pstack/hooks/session-start-agy.md";
+    const file = `plugins/pstack/hooks/${name}`;
     const path = join(root, file);
     writeFileSync(path, readFileSync(path, "utf8").replace("when a task meets any of these:", "for these tasks:"));
     expect(() => plan(root)).toThrow(`${file}: missing shared routing criteria block to stamp`);
@@ -941,6 +948,13 @@ describe("plan, changes, apply", () => {
       expect.stringContaining(`${manifest}: name "other"`),
       expect.stringContaining("hooks/gone.sh does not exist"),
     ]);
+  });
+
+  test("problems checks the hooks file the Codex manifest names", () => {
+    const root = repoCopy();
+    const hooks = join(root, "plugins/pstack/hooks/codex-hooks.json");
+    writeFileSync(hooks, readFileSync(hooks, "utf8").replaceAll("hooks/session-start.sh", "hooks/gone.sh"));
+    expect(problems(root)).toEqual([expect.stringContaining("hooks/gone.sh does not exist")]);
   });
 
   // #265: 0.9.83 shipped this file, and Codex then loaded no plugin hooks.

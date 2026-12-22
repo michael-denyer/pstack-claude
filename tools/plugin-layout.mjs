@@ -20,8 +20,10 @@ export function pluginAgents(pluginRoot, fail = (message) => { throw new Error(m
   for (const entry of readdirSync(dir).filter((f) => f.endsWith(".md")).sort()) {
     try {
       const { data, body } = parseFrontmatter(readFileSync(join(dir, entry), "utf8"));
-      const { name, description } = data ?? {};
-      if (!name || typeof description !== "string" || !description) throw new Error("frontmatter needs a name and a description");
+      const { name, description: written } = data ?? {};
+      // A folded or literal block ends in a newline.
+      const description = typeof written === "string" ? written.trim() : "";
+      if (!name || !description) throw new Error("frontmatter needs a name and a description");
       const file = basename(entry, ".md");
       if (name !== file) throw new Error(`frontmatter name "${name}" != file name "${file}"`);
       agents.push({ file: `${PLUGIN}/agents/${entry}`, name, description, instructions: body.trim() });

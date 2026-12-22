@@ -980,16 +980,19 @@ describe("plan, changes, apply", () => {
     expect(readFileSync(outside, "utf8")).toBe("original");
   });
 
-  test("a quoted agent description reaches the Vibe subagent document as its YAML value", () => {
+  test.each([
+    ["quoted", '"Quoted: with a colon."', "Quoted: with a colon."],
+    ["folded", ">\n  Folded over\n  two lines.", "Folded over two lines."],
+  ])("a %s agent description reaches the Vibe subagent document as its text", (_, yaml, text) => {
     const root = repoCopy();
     const agent = "plugins/pstack/agents/comment-sicko.md";
     writeFileSync(
       join(root, agent),
-      readFileSync(join(root, agent), "utf8").replace(/^description: .*$/m, 'description: "Quoted: with a colon."'),
+      readFileSync(join(root, agent), "utf8").replace(/^description: .*$/m, `description: ${yaml}`),
     );
     const { files } = plan(root);
     const document = Bun.TOML.parse(files["plugins/pstack/vibe/ai.mistral.vibe/agents/comment-sicko.toml"]);
-    expect(document.description).toBe("Quoted: with a colon.");
+    expect(document.description).toBe(text);
   });
 
   test("problems reports an agent whose frontmatter strict YAML cannot read", () => {

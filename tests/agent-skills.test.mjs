@@ -15,9 +15,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { plan, PORTABLE_ASSETS, problems } from "../tools/generate.mjs";
+import { codexModelNamesSection } from "../tools/harnesses/codex.mjs";
 import { resolveModels } from "../tools/models.mjs";
 import { agentSkills, publicSkills } from "../tools/plugin-layout.mjs";
-import { codexModelNamesSection } from "../tools/runtimes.mjs";
 import { validateProsePaths, validateSkillsTree, walk } from "../tools/validate-skills.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));

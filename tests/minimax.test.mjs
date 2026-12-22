@@ -5,9 +5,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { MINIMAX_MANIFESTS, minimaxModelNamesSection, validateMiniMaxPackage } from "../tools/harnesses/minimax.mjs";
+import { roleSkills } from "../tools/harnesses/shared.mjs";
 import { loadModels } from "../tools/models.mjs";
 import { PLUGIN } from "../tools/plugin.mjs";
-import { MINIMAX_MANIFESTS, minimaxModelNamesSection, roleSkills, RUNTIMES, validateMiniMaxPackage } from "../tools/runtimes.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const minimax = RUNTIMES.find((runtime) => runtime.name === "MiniMax Code");

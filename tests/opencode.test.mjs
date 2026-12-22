@@ -5,8 +5,10 @@ import { dirname, join } from "node:path";
 import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
 import { noteSkills } from "../tools/generate.mjs";
+import { openCodeModelNamesSection, validateOpenCodePackage } from "../tools/harnesses/opencode.mjs";
+import { roleSkills } from "../tools/harnesses/shared.mjs";
 import { loadModels } from "../tools/models.mjs";
-import { openCodeModelNamesSection, roleSkills, RUNTIMES, validateOpenCodePackage } from "../tools/runtimes.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 // OpenCode 2.3.2's agent editor: update creates a missing agent as primary, with

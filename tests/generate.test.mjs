@@ -203,6 +203,9 @@ describe("runtime model names", () => {
       expect(text).toContain(`| \`${alias}\` | ${Object.values(tables).map((t) => `\`${t[alias]}\``).join(" | ")} |`);
     }
     expect(text).toContain("Other providers use the `marker` column.");
+    expect(piModelNamesSection(models)).toContain(
+      "The `anthropic` column's `opus` runs `anthropic/claude-opus-5-6` and its `sonnet` runs `anthropic/claude-sonnet-5-6` when the session's model registry lists that model, and the ID in the table otherwise.",
+    );
     expect(text).toContain("`pi models: ");
   });
 });

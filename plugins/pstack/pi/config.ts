@@ -146,12 +146,13 @@ export function readSheet(agentDir: string, cwd?: string): Sheet | undefined {
 
 // The parts of models.json the extension reads; the generator checks the rest.
 const singleModelTiers = Type.Object({ default: Type.String(), strongest: Type.String(), worker: Type.String() });
+const modelTables = Type.Record(Type.String(), Type.Record(Type.String(), Type.String()));
 const modelsConfig = Type.Object({
   tiers: Type.Optional(singleModelTiers),
   codex: Type.Optional(singleModelTiers),
   available: Type.Array(Type.String()),
   efforts: Type.Array(Type.String()),
-  pi: Type.Object({ fallback: Type.String(), minimaxFlagship: Type.Optional(Type.String()), models: Type.Record(Type.String(), Type.Record(Type.String(), Type.String())) }),
+  pi: Type.Object({ fallback: Type.String(), minimaxFlagship: Type.Optional(Type.String()), preferred: Type.Optional(modelTables), models: modelTables }),
 });
 
 function readModels(modelsFile: string): Static<typeof modelsConfig> {
@@ -199,8 +200,10 @@ export function resolveModel(
     const flagship = models.pi.minimaxFlagship;
     if (flagship && registry.find(provider, flagship)) return `${provider}/${flagship}`;
   }
-  const table = models.pi.models[Object.hasOwn(models.pi.models, provider) ? provider : models.pi.fallback];
-  const id = table[requested];
+  const column = Object.hasOwn(models.pi.models, provider) ? provider : models.pi.fallback;
+  const newer = models.pi.preferred?.[column]?.[requested];
+  if (newer && registry.find(column, newer.slice(column.length + 1))) return newer;
+  const id = models.pi.models[column][requested];
   if (!id) {
     throw new InvalidValueError(`No Pi model mapped for "${requested}": add a "pi models: ${requested}=<provider>/<id>" line to the override sheet.`);
   }

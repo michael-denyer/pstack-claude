@@ -11,7 +11,7 @@ Statuses:
 - `difference`: Pi behaves differently, and the reason column says why no skill depends on it for a correct result.
 - `n/a`: the plugin mentions it but no behavior depends on it.
 
-The Live column records the end-to-end run on real Pi with `PSTACK_PI_LIVE=1` (`tests/pi/live.test.mjs`). A Live value of `n/a` means the live run did not exercise that row. The machine that ran it had only a ChatGPT sign-in on the `openai` provider, so the family names resolved through the shipped `openai` table (X01b). The `anthropic/*` IDs (X01a), the `openai-codex/*` IDs (X01c), and the `minimax/*` and `minimax-cn/*` IDs were never called live; `tests/pi/catalog.test.mjs` checks every table against the model catalog of the installed Pi.
+The Live column records the end-to-end run on real Pi with `PSTACK_PI_LIVE=1` (`tests/pi/live.test.mjs`). A Live value of `n/a` means the live run did not exercise that row. The machine that ran it had only a ChatGPT sign-in on the `openai` provider, so the family names resolved through the shipped `openai` table (X01b). The `anthropic/*` IDs (X01a), the `openai-codex/*` IDs (X01c), and the `minimax/*` and `minimax-cn/*` IDs were never called live; `tests/pi/catalog.test.mjs` checks every `pi.models` table, but not `pi.preferred`, against the model catalog of the installed Pi.
 
 | ID | Claude Code mechanism | On Pi | Status | Evidence | Live |
 | --- | --- | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ The Live column records the end-to-end run on real Pi with `PSTACK_PI_LIVE=1` (`
 | C04 | `claude`/`codex` CLI | Prose only (`claude mcp list`), mapped in the `why` note | mapping | pi-tools.md `why` note | n/a |
 | C05 | `bun` scripts | Same through `bash` | native | pi-tools.md Vendored scripts | n/a |
 | C06 | `node` scripts | Same through `bash` | native | pi-tools.md Vendored scripts | n/a |
-| X01a | Family names `opus`, `fable`, `sonnet`, `haiku` on an Anthropic session or any provider without its own table | The `anthropic` table of `models.json` maps them to `anthropic/*` IDs | extension | `a family name resolves in the table of the parent's provider, and in the fallback table on any other` | n/a |
+| X01a | Family names `opus`, `fable`, `sonnet`, `haiku` on an Anthropic session or any provider without its own table | The `anthropic` table of `models.json` maps them to `anthropic/*` IDs, and `opus` and `sonnet` run the newer `anthropic/*` model that `pi.preferred` names when Pi's registry lists it | extension | `Claude aliases on a session from %s prefer the 5.6 model when Pi's catalog lists it` | n/a |
 | X01b | Family names on a ChatGPT sign-in (`openai`, Pi's Sign in with ChatGPT) | The `openai` table maps them to GPT-6 models of the same tiers as the Codex defaults | extension | `a family name resolves in the table of the parent's provider, and in the fallback table on any other` | VERIFIED |
 | X01c | Family names on the legacy OpenAI Codex sign-in (`openai-codex`) | The `openai-codex` table maps them to the same GPT-6 models | extension | `a family name resolves in the table of the parent's provider, and in the fallback table on any other` | n/a |
 | X02 | Effort levels and `@level` | Same five levels, passed as the `agent` tool's `effort`, which becomes `--thinking` | extension | `the effort parameter passes --thinking to any agent type, keeps a pstack agent's body as a 0600 system prompt file, and no effort runs at the parent's level` | VERIFIED |

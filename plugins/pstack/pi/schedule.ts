@@ -127,12 +127,14 @@ export class Scheduler {
   }
 
   // Ends the loop and the pending wakeup. On a busy session the wakeup slot is
-  // sealed until it is idle.
+  // sealed until it is idle. An idle session has no run to refuse, so there an
+  // earlier seal that has not noticed yet is lifted.
   stopAll(busy?: Busy): boolean {
     const wakeup = this.cancelWakeup();
     const selfPaced = this.selfPaced;
     this.selfPaced = false;
     if (busy) this.seal(busy);
+    else this.sealed = undefined;
     return this.stopLoop() || wakeup || selfPaced;
   }
 

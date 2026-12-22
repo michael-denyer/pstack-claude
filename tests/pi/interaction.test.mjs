@@ -574,6 +574,18 @@ describe("/loop", () => {
     expect(resultText(rearm)).toContain("Wakeup scheduled");
   });
 
+  test("a self-paced loop asked for on an idle session can re-arm, though Pi has not resolved the wait of an earlier /loop stop", async () => {
+    let idle = false;
+    const { pi, ctx, run, ui } = loop({ idle: () => idle, waitForIdle: () => new Promise(() => {}) });
+    await run("stop");
+    idle = true;
+    await run("watch the deploy");
+    expect(pi.userMessages).toHaveLength(1);
+    await pi.emit("agent_start", {}, ctx);
+    const rearm = await pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "/loop watch the deploy" }, { ...ctx, ui });
+    expect(resultText(rearm)).toContain("Wakeup scheduled");
+  });
+
   test("/loop stop during a manual compaction, or a start that fails, does not refuse the next run's wakeup", async () => {
     const session = busySession();
     const { pi, ctx, run, ui } = loop(session.ctx);

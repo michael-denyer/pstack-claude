@@ -39,7 +39,7 @@ describe("pi agent host: hc", () => {
   }, 15_000);
 
   test("a message hc still holds when the run ends resumes the agent, and so does the one behind it", async () => {
-    await withAgent({ replyDelay: 1000, messages: { first: { delay: { steer: 60_000 } } } }, async ({ pi, send }) => {
+    await withAgent({ replyDelay: 1000, messages: { first: { delay: { steer: 60_000 } }, second: { fail: { steer: "turn over" } } } }, async ({ pi, send }) => {
       const sent = await Promise.all([send("first"), send("second")]);
       expect(sent.map(({ details }) => details.running)).toEqual([false, false]);
       await waitFor(() => pi.entries.at(-1).data.finalText === "reply to second");

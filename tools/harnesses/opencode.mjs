@@ -56,4 +56,5 @@ export default {
   manifest: "package.json",
   validate: ({ manifest, pathExists }) => validateOpenCodePackage(manifest, { pathExists }),
   hookSources: (manifest) => [fromRepoRoot(manifest.exports["./server"])],
+  mandate: "hooks/session-start-opencode.md",
 };

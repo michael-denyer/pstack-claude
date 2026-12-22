@@ -53,6 +53,7 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
+import { CLAUDE_CODE } from "./harnesses/claude.mjs";
 import { obligationFaults, renderWakeUpVerdicts } from "./harnesses/obligations.mjs";
 import { validateHooks } from "./hook-schema.mjs";
 import {
@@ -432,14 +433,6 @@ export function strayModelSlugs(file, text, models) {
   return strays;
 }
 
-const requiredHookMandateCopies = [
-  "kimi-instructions.md",
-  "session-start-agy.md",
-  "session-start-minimax.md",
-  "session-start-muse.md",
-  "session-start-opencode.md",
-];
-
 const isRoutingCriteriaIntro = (line) => line.endsWith("when a task meets any of these:");
 
 function routingCriteriaRange(lines, file) {
@@ -514,19 +507,19 @@ export function plan(root, models) {
   }
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
   // Stamp the shared routing criteria and routing paragraph from
-  // session-start-context.md into every Build mandate copy so they never drift.
+  // session-start-context.md into every Build mandate copy so they never drift:
+  // the ones the rows name, and any other file that opens the same way.
   const hookDir = `${PLUGIN}/hooks`;
-  const baseMandate = "session-start-context.md";
-  const baseMandatePath = `${hookDir}/${baseMandate}`;
-  const baseLines = read(baseMandatePath).split("\n");
-  const sharedCriteria = baseLines.slice(...routingCriteriaRange(baseLines, baseMandatePath));
-  const mandateCopies = new Set(requiredHookMandateCopies);
+  const baseMandate = `${hookDir}/session-start-context.md`;
+  const baseLines = read(baseMandate).split("\n");
+  const sharedCriteria = baseLines.slice(...routingCriteriaRange(baseLines, baseMandate));
+  const mandateCopies = new Set(RUNTIMES.filter((runtime) => runtime.mandate).map((runtime) => `${PLUGIN}/${runtime.mandate}`));
   for (const entry of readdirSync(join(root, hookDir)).sort()) {
-    if (entry === baseMandate || mandateCopies.has(entry) || !entry.endsWith(".md")) continue;
-    if (read(`${hookDir}/${entry}`).split("\n").some(isRoutingCriteriaIntro)) mandateCopies.add(entry);
-  }
-  for (const entry of mandateCopies) {
     const rel = `${hookDir}/${entry}`;
+    if (rel === baseMandate || mandateCopies.has(rel) || !entry.endsWith(".md")) continue;
+    if (read(rel).split("\n").some(isRoutingCriteriaIntro)) mandateCopies.add(rel);
+  }
+  for (const rel of mandateCopies) {
     stamp(rel, (text) => {
       const lines = text.split("\n");
       const [start, end] = routingCriteriaRange(lines, rel);
@@ -653,14 +646,12 @@ export function problems(root, models) {
   // Windows stat modes cannot represent the POSIX execute bits; Unix checks
   // still verify them, and every host checks that the hook paths exist.
   const checkExecutable = process.platform !== "win32";
-  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
+  const claude = attempt(() => JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`))) ?? {};
+  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, claude, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
   attempt(() => validatePluginLayout(pluginRoot, pluginAgents(pluginRoot, (message) => failures.push(message))));
-  const hooksFiles = [
-    { file: "hooks/hooks.json" },
-    ...packages.flatMap(({ runtime, manifest }) =>
-      (runtime.hooks?.(manifest) ?? []).map((file) => ({ file, root: runtime.pluginRootVar })),
-    ),
-  ];
+  const hooksFiles = [{ runtime: CLAUDE_CODE }, ...packages]
+    .filter(({ runtime }) => runtime.hookSchema === "claude")
+    .flatMap(({ runtime, manifest }) => runtime.hookSources(manifest).map((file) => ({ file, root: runtime.pluginRootVar })));
   for (const { file, root } of hooksFiles) {
     attempt(() => validateHooks(readFileSync(join(pluginRoot, file), "utf8"), { statOf, file, root, checkExecutable }));
   }

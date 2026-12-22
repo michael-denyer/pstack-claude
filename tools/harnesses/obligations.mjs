@@ -110,8 +110,7 @@ const WAKE_UP_ROW = /`\/?loop`|ScheduleWakeup/;
 function hookSourcesOf(subject, read) {
   try {
     const manifest = subject.manifest === undefined ? undefined : JSON.parse(read(subject.manifest));
-    const files = (subject.hooks ?? subject.hookSources)(manifest);
-    return files.filter((file) => typeof file === "string").map((file) => file.replace(/^\.\//, ""));
+    return subject.hookSources(manifest).filter((file) => typeof file === "string").map((file) => file.replace(/^\.\//, ""));
   } catch {
     return undefined;
   }
@@ -153,7 +152,7 @@ export function obligationFaults(subject, { read, exists }) {
         }
       }
     }
-    if (typeof (subject.hooks ?? subject.hookSources) !== "function") {
+    if (typeof subject.hookSources !== "function") {
       fail("hookSources", `must list the files ${subject.name} loads a hook from, or [] for none`);
     } else {
       const sources = hookSourcesOf(subject, read);

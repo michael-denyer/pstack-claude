@@ -23,8 +23,8 @@ export type HeadChecks = CheckRead & {
 
 // No check read shows a suite with no runs, such as a fork workflow waiting for
 // maintainer approval, so the head's suites are read before its CI counts as
-// clean or absent. They are also read while a cancel is held, which can last as
-// long as the run that may replace it, whatever else is pending.
+// clean or absent. They are also read while a cancel is held, whatever else is
+// pending, since a hold can last as long as the run that may replace it.
 export async function resolveHeadChecks(
   reader: GitHubReader,
   facts: Pick<LandingRevision, "context" | "headRefOid">,

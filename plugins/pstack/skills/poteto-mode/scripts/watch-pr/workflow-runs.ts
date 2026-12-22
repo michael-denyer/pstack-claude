@@ -47,13 +47,6 @@ export interface WorkflowRunResolution {
 }
 
 const STARTUP_FAILURE = "startup_failure";
-
-// GitHub can list a run seconds after its suite, and until then a later run
-// that replaced it may be missing too, so the read is retried. It also stops
-// listing some runs for good: 29 of 679 grafana/grafana heads had a suite that
-// failed to start and no run for it (2026-12-22). Past this age the suite is
-// reported by itself.
-export const UNLISTED_RUN_GRACE_MS = 120_000;
 const KNOWN_COMPLETED_CONCLUSIONS = new Set([
   "success",
   "neutral",
@@ -260,6 +253,13 @@ export function agentSuiteIds(headRuns: HeadRuns): ReadonlySet<number> {
       .map((run) => run.checkSuiteId)
   );
 }
+
+// GitHub can list a run seconds after its suite, and until then a later run
+// that replaced it may be missing too, so the read is retried. It also stops
+// listing some runs for good: 29 of 679 grafana/grafana heads had a suite that
+// failed to start and no run for it (2026-12-22). Past this age the suite is
+// reported by itself.
+export const UNLISTED_RUN_GRACE_MS = 120_000;
 
 // Check suites with a zero-run startup_failure cannot name the workflow or
 // event, so Actions workflow runs supply the identity while the already-parsed

@@ -715,6 +715,11 @@ describe("cancel-in-progress edge cases (#718)", () => {
     for (const mergeStateStatus of ["BLOCKED", "UNSTABLE"] as const)
       for (const pendingHistory of ["include", "omit"] as const)
         for (const others of [[], [pendingCheck()]]) {
+          const row = {
+            mergeStateStatus,
+            pendingHistory,
+            others: others.length,
+          };
           const read = async (unsettledSuites: readonly SuiteCheck[]) => {
             const reader = fakeReader({
               facts: { headRefOid: head, mergeStateStatus },
@@ -733,25 +738,19 @@ describe("cancel-in-progress edge cases (#718)", () => {
               call.startsWith("unsettledSuites")
             ).length;
             return {
-              mergeStateStatus,
-              pendingHistory,
-              others: others.length,
+              ...row,
               suiteReads,
               ci: snapshot.kind === "open" ? snapshot.ci : null,
             };
           };
-          const row = {
-            mergeStateStatus,
-            pendingHistory,
-            others: others.length,
-            suiteReads: 1,
-          };
           expect(await read([failedStart])).toMatchObject({
             ...row,
+            suiteReads: 1,
             ci: { kind: "ci-failing", failed: [failedStart] },
           });
           expect(await read([])).toMatchObject({
             ...row,
+            suiteReads: 1,
             ci: { kind: "ci-pending" },
           });
         }

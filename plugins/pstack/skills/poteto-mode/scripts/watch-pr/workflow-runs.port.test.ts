@@ -291,29 +291,18 @@ describe("workflow runs identify current startup failures", () => {
       ).toThrow(/check suite.latest_check_runs_count/);
   });
 
-  // GitHub can list a run seconds after its suite, and it stops listing some
-  // runs altogether: 29 of 679 grafana/grafana heads had a suite that failed
-  // to start and no run for it (2026-12-22).
   it("retries a failed zero-run suite with no listed run while the suite is new, then reports the suite", () => {
     for (const checksRead of ["reported", "no-checks"] as const)
       for (const workflowPages of [
         pages(),
         pages({ ...run(), check_suite_id: 999, conclusion: "success" }),
       ]) {
-        expect(() =>
-          resolution(
-            workflowPages,
-            suitePages(),
-            checksRead,
-            UNLISTED_RUN_GRACE_MS
-          )
-        ).toThrow(/workflow runs for failed check suite/);
-        const settled = resolution(
-          workflowPages,
-          suitePages(),
-          checksRead,
-          UNLISTED_RUN_GRACE_MS + 1
+        const resolveAfter = (sinceFinished: number) =>
+          resolution(workflowPages, suitePages(), checksRead, sinceFinished);
+        expect(() => resolveAfter(UNLISTED_RUN_GRACE_MS)).toThrow(
+          /workflow runs for failed check suite/
         );
+        const settled = resolveAfter(UNLISTED_RUN_GRACE_MS + 1);
         expect(settled.checks).toEqual([
           {
             kind: "failed",

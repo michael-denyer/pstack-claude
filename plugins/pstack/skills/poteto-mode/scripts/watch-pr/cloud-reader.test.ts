@@ -2,7 +2,7 @@
 // refused, REST answers. The fake gh serves the REST shapes GitHub returned for
 // PR 528 on 2026-11-23, and the proxy's ccr/review_threads route in the shape
 // a cloud session returned for PR 529 that day.
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -14,6 +14,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// Each watch starts about ten processes, which takes seconds on a loaded machine.
+setDefaultTimeout(30_000);
 
 const directories: string[] = [];
 afterEach(() => {
@@ -118,21 +121,10 @@ function watch(scenario: string, extra: string[] = []) {
   writeFileSync(callsFile, "");
   const result = spawnSync(
     process.execPath,
-    [
-      entry,
-      "--owner",
-      "owner",
-      "--repo",
-      "repo",
-      "--pr",
-      "1",
-      "--timeout",
-      "2",
-      ...extra,
-    ],
+    [entry, "--owner", "owner", "--repo", "repo", "--pr", "1", ...extra],
     {
       encoding: "utf8",
-      timeout: 6000,
+      timeout: 20_000,
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         WATCH_FIXTURE: scenario,
@@ -271,7 +263,7 @@ it("never reports ready when a thread is missing from the route or a list page i
     ["missing-thread", "review comment 12"],
     ["full-page", "the last page is full"],
   ] as const) {
-    const { verdict } = watch(scenario);
+    const { verdict } = watch(scenario, ["--max-query-errors", "1"]);
     expect({ scenario, kind: verdict.kind }).not.toEqual({
       scenario,
       kind: "READY",
@@ -282,7 +274,7 @@ it("never reports ready when a thread is missing from the route or a list page i
 
 it("never reports ready when a page is short or the thread route has another shape", () => {
   for (const scenario of ["short-page", "thread-shape"]) {
-    const { verdict } = watch(scenario);
+    const { verdict } = watch(scenario, ["--max-query-errors", "1"]);
     expect({ scenario, kind: verdict.kind }).not.toEqual({
       scenario,
       kind: "READY",

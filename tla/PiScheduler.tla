@@ -126,7 +126,7 @@ Init == /\ slot = None /\ loop = None /\ selfPaced = FALSE /\ sealed = FALSE /\ 
         /\ fired = {} /\ cancelled = {}
         /\ cut = FALSE /\ quiet = FALSE /\ refusedFresh = FALSE /\ startStolen = FALSE
 
-InFlight == run \in {"starting", "active"}              \* Pi's run-active flag
+InFlight == run \in {"starting", "active"}             \* Pi's run-active flag
 Idle == ~InFlight /\ ~compacting                       \* ctx.isIdle()
 Started == IF StartGap THEN "transit" ELSE "starting"  \* the run state after a prompt on an idle session
 Pending == IF slot = None THEN {} ELSE {slot}
@@ -386,8 +386,8 @@ ParkedWakeup == \E w \in W : wtimer[w] = "due" /\ ~Idle            \* a due wake
 DueWhileIdle == \E w \in W : wtimer[w] = "due" /\ Idle             \* a stop can land before the callback
 TickWhileBusy == \E l \in L : ltimer[l] = "due" /\ ~Idle           \* a tick about to be dropped
 StartBehindCutRun == sealed /\ cut /\ StartPending                 \* a /loop start waits behind the run it cut
-SealedBeforeAgentStart == run = "starting" /\ sealed /\ ~running  \* /loop cut a run off before its agent_start
-SealedCompaction == compacting /\ sealed                          \* /loop sealed the slot with no run in flight
+SealedBeforeAgentStart == run = "starting" /\ sealed               \* /loop cut a run off before its agent_start
+SealedCompaction == compacting /\ sealed                           \* /loop sealed the slot with no run in flight
 LoopAndWakeup == loop # None /\ slot # None                        \* the interval and a wakeup both alive
 SelfPacedRearm == selfPaced /\ slot # None /\ wkind[slot] = "loop" \* the self-paced loop's own re-arm pending
 StoppedAfterDelivery == quiet /\ fired # {}                        \* /loop stop on an idle session that had fired

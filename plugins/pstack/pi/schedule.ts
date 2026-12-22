@@ -37,9 +37,8 @@ export class Scheduler {
   private selfPaced = false;
   // Set by a /loop command that ends or replaces the loop while the session is
   // busy, until it is idle. A schedule_wakeup call names no loop, so nothing
-  // tells the re-arm of the old loop by the run in flight from any other
-  // wakeup. It is refused them all, or the loop the user just ended would come
-  // back.
+  // tells the old loop's re-arm from any other wakeup. The run in flight is
+  // refused them all, or the loop the user just ended would come back.
   sealed = false;
   // Pi has emitted agent_start, so agent_settled will follow.
   running = false;
@@ -216,9 +215,9 @@ export function registerSchedule(pi: ExtensionAPI, scheduler: Scheduler, oneShot
     // sendUserMessage only starts the run, and a one-shot run disposes the
     // session as soon as the command returns, so there the command waits it out.
     const fire = async (prompt: string) => {
-      // The slot is sealed against the run in flight, so the loop's first
-      // prompt takes the slot and runs once that run has settled. Its own
-      // re-arm then comes from a later run and is not refused.
+      // The slot is sealed until the session is idle, so the loop's first
+      // prompt takes the slot and runs then. Its own re-arm comes from a later
+      // run and is not refused.
       if (nextIdle) {
         scheduler.scheduleWakeup(0, () => send(prompt), ctx);
         ctx.ui.notify("The loop starts once the session is idle.", "info");

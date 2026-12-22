@@ -369,7 +369,7 @@ describe("/loop", () => {
     let becameIdle;
     const nextIdle = new Promise((resolve) => (becameIdle = resolve));
     return {
-      ctx: { idle: () => idle, waitForIdle: () => (idle ? Promise.resolve() : nextIdle) },
+      ctx: { idle: () => idle, waitForIdle: () => nextIdle },
       async end() {
         idle = true;
         becameIdle();

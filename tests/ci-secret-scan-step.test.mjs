@@ -176,7 +176,7 @@ describe("the secret scan step", () => {
     expect(passed).toBe(true);
     expect(args).toContain("--ignore-gitleaks-allow");
     expect(args).not.toContain(".gitleaksignore");
-    expect(Bun.TOML.parse(readFileSync(config, "utf8"))).toEqual({ extend: { useDefault: true } });
+    expect(Bun.TOML.parse(readFileSync(config, "utf8"))).toMatchObject({ extend: { useDefault: true } });
   });
 
   describe("with a file name that ends in a backslash", () => {

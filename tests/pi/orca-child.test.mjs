@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { OrcaChild, orcaSession } from "../../plugins/pstack/pi/orca-child.ts";
-import { envScript, SETTLE_POLL_MS, settledRun } from "../../plugins/pstack/pi/tab-child.ts";
+import { OrcaTerminal, orcaSession } from "../../plugins/pstack/pi/orca-child.ts";
+import { envScript, SETTLE_POLL_MS, settledRun, TabChild } from "../../plugins/pstack/pi/tab-child.ts";
 import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
@@ -49,20 +49,17 @@ function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, c
   writeFileSync(join(root, "script.json"), JSON.stringify({ pollMs: SETTLE_POLL_MS, ...script }));
   process.env.FAKE_ORCA_DIR = root;
   const started = [];
-  const child = new OrcaChild(
-    command,
-    ["--session-id", identity.sessionId, "--session-dir", identity.sessionDir, ...args],
+  const child = new TabChild(
+    new OrcaTerminal({ cli: FAKE_ORCA, worktree: { id: "repo-1::/work/tree" } }, callMs, create && { timeoutMs: 60_000, ...create }),
+    [command, "--session-id", identity.sessionId, "--session-dir", identity.sessionDir, ...args],
     {
-      session: { cli: FAKE_ORCA, worktree: { id: "repo-1::/work/tree" } },
       title: "--a title",
       cwd,
       env,
       files: join(identity.sessionDir, "a1"),
       graceMs: GRACE,
-      callMs,
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
-      create: create && { timeoutMs: 60_000, ...create },
       ...extraOpts(identity),
     },
     prompt,
@@ -73,7 +70,7 @@ function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, c
   return { child, root, cwd, identity, started, calls, leftovers, pi: () => logged(root, "pi.jsonl") };
 }
 
-describe("OrcaChild", () => {
+describe("TabChild in an Orca tab", () => {
   test("a run opens a terminal in the parent's workspace, settles on the reply, ends pi, and closes the tab", async () => {
     const run = await withEnv({ ORCA_PI_STATUS_OWNED: "1" }, () => launch("count the files", { env: { PSTACK_PROBE: "it's $HOME" } }));
     const exit = await run.child.exited;

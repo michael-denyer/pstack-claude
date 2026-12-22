@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { placeAfter, RexChild, rexSession } from "../../plugins/pstack/pi/rex-child.ts";
-import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/tab-child.ts";
+import { placeAfter, RexTerminal, rexSession } from "../../plugins/pstack/pi/rex-child.ts";
+import { SETTLE_POLL_MS, TabChild } from "../../plugins/pstack/pi/tab-child.ts";
 import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { alive, readEntries, waitFor } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
@@ -45,17 +45,15 @@ function launch(prompt, { script = {}, env = {}, callMs = 10_000, title = "--a t
   writeFileSync(join(root, "script.json"), JSON.stringify({ pollMs: SETTLE_POLL_MS, ...script }));
   process.env.FAKE_ORCA_DIR = root;
   const started = [];
-  const child = new RexChild(
-    FAKE_PI,
-    ["--session-id", identity.sessionId, "--session-dir", identity.sessionDir],
+  const child = new TabChild(
+    new RexTerminal({ cli: FAKE_REX, block: PARENT }, callMs),
+    [FAKE_PI, "--session-id", identity.sessionId, "--session-dir", identity.sessionDir],
     {
-      session: { cli: FAKE_REX, block: PARENT },
       title,
       cwd,
       env,
       files: join(identity.sessionDir, "a1"),
       graceMs: GRACE,
-      callMs,
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
       ...extraOpts(identity),
@@ -68,7 +66,7 @@ function launch(prompt, { script = {}, env = {}, callMs = 10_000, title = "--a t
   return { child, root, cwd, started, calls, leftovers, pi: () => logged(root, "pi.jsonl") };
 }
 
-describe("RexChild", () => {
+describe("TabChild in a Rex tab", () => {
   test("a run opens a window in the parent's session, settles on the reply, ends pi, and closes the block", async () => {
     const run = launch("count the files", { env: { PSTACK_PROBE: "it's $HOME" } });
     const exit = await run.child.exited;

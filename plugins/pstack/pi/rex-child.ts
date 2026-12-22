@@ -1,24 +1,10 @@
-import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
-import { Value } from "typebox/value";
 
-import type { AgentChild, ChildExit, SteerOutcome } from "./agent-child.ts";
-import { alive, signalGroup, terminateGroup } from "./process.ts";
-import {
-  driveTabRun,
-  E2BIG_STEER_ERROR,
-  type LaunchFiles,
-  prepareLaunchFiles,
-  removeLaunchFiles,
-  validateTabSteer,
-  waitProcessExit,
-  writeLaunchScript,
-} from "./tab-child.ts";
-import { sizeOf } from "./transcript.ts";
+import type { SteerOutcome } from "./agent-child.ts";
+import { askCli, callCli } from "./host-cli.ts";
+import type { TabOpening, TabTerminal } from "./tab-child.ts";
 
-const execFileAsync = promisify(execFile);
 const SCREEN_LINES = 30;
 const AGENT_TAB = / \(a[0-9a-f]{16}\)$/;
 
@@ -59,104 +45,49 @@ export function placeAfter(windows: Static<typeof windowsResult>["windows"], par
   return after;
 }
 
-export interface RexOptions {
-  runId?: string;
-  session: RexSession;
-  title: string;
-  cwd: string;
-  env: Record<string, string | undefined>;
-  files: string;
-  graceMs: number;
-  callMs: number;
-  transcript: () => string | undefined;
-  onStart: (pid: number) => void;
-}
+export class RexTerminal implements TabTerminal {
+  readonly name = "Rex";
+  readonly envPrefix = "REX_";
+  // Pi's editor joins two pastes made before an Enter into one message.
+  readonly sendsInTurn = true;
+  readonly errorText = rexError;
 
-export class RexChild implements AgentChild {
-  readonly exited: Promise<ChildExit>;
-  private readonly cli: string;
-  private readonly callMs: number;
-  private begin!: () => void;
-  private readonly begun = new Promise<void>((resolve) => {
-    this.begin = resolve;
-  });
-  private readonly files: LaunchFiles;
-  private block?: string;
-  private terminalPid?: number;
-  private steers = 0;
-  private sending: Promise<void> = Promise.resolve();
-  private settled = false;
-  private ending = false;
+  constructor(
+    private readonly session: RexSession,
+    private readonly callMs: number,
+  ) {}
 
-  constructor(command: string, args: string[], opts: RexOptions, prompt: string) {
-    this.cli = opts.session.cli;
-    this.callMs = opts.callMs;
-    this.files = prepareLaunchFiles(opts.files, opts.env, "REX_", prompt);
-    const from = sizeOf(opts.transcript());
-    this.exited = driveTabRun({
-      host: "Rex",
-      runId: opts.runId,
-      created: this.open([command, ...args], opts),
-      from,
-      files: this.files,
-      transcript: () => opts.transcript(),
-      onBegin: () => this.begin(),
-      getSteers: () => this.steers,
-      isEnding: () => this.ending,
-      onSettled: (settled) => {
-        this.settled = settled;
-      },
-      screen: () => this.screen(),
-      close: () => this.close(opts.graceMs),
-      formatError: rexError,
-    });
+  async open({ title, cwd, writeScript, onTab, onPid }: TabOpening): Promise<void> {
+    const script = writeScript(cwd);
+    const parent = this.session.block;
+    const created = await this.rex(createResult, ["window", "new", "-s", parent, "--focus=false", "--shell=none", "--cwd", cwd, "--json", "--", "sh", script]);
+    const block = created.block_ids[0];
+    onTab(block);
+    const { child } = await this.rex(processResult, ["block", "call", "-b", block, "process"]);
+    onPid(child.pid);
+    // The label and the tab order are for the person watching; a run never fails on them.
+    await this.exec(["window", "rename", "-s", parent, created.window_id, "--", title]).catch(() => undefined);
+    const after = await this.rex(windowsResult, ["window", "ls", "-s", parent, "--json"]).then((ls) => placeAfter(ls.windows, parent, created.window_id), () => undefined);
+    if (after) await this.exec(["window", "move", "-s", parent, created.window_id, "--after", after]).catch(() => undefined);
   }
 
-  async steer(message: string): Promise<SteerOutcome> {
-    const invalid = validateTabSteer(message, "Rex");
-    if (invalid) return invalid;
-    if (!this.settled && !this.ending) {
-      // Counted before the send, so the run cannot settle while the message is on its way.
-      this.steers++;
-      // One message at a time: pi's editor joins two pastes made before an Enter into one message.
-      const result = this.sending.then(() => this.send(message));
-      this.sending = result.then(() => undefined, () => undefined);
-      return result;
-    }
-    return { kind: "missed" };
-  }
-
-  private async send(message: string): Promise<SteerOutcome> {
-    // Pi keeps text typed into the tab before it has started in its editor, unsubmitted.
-    const begun = await Promise.race([this.begun.then(() => true), this.exited.then(() => false)]);
-    const block = begun && !this.settled && !this.ending ? this.block : undefined;
-    let refusal: string | undefined;
-    let tooLong = false;
-    try {
-      refusal = block && (await this.dialog(block));
-      if (block && !refusal) {
-        const paste = { block_id: block, event: { type: "paste", payload: { text: message } } };
-        await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
-        await this.exec(["send-key", "-b", block, "enter"]);
-        if (!this.ending) return { kind: "taken" };
-      }
-    } catch (e) {
-      tooLong = (e as NodeJS.ErrnoException).code === "E2BIG";
-    }
-    this.steers--;
+  async send(block: string, message: string): Promise<SteerOutcome> {
+    const refusal = await this.dialog(block);
     if (refusal) return { kind: "refused", error: refusal };
-    if (tooLong) return { kind: "refused", error: E2BIG_STEER_ERROR };
-    return { kind: "missed" };
+    const paste = { block_id: block, event: { type: "paste", payload: { text: message } } };
+    await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
+    await this.exec(["send-key", "-b", block, "enter"]);
+    return { kind: "taken" };
   }
 
-  end(graceMs: number): void {
-    this.ending = true;
-    this.stop(graceMs);
+  async screen(block: string): Promise<string> {
+    const stdout = await this.exec(["capture", "-b", block, "--trim"]);
+    return stdout.trimEnd().split("\n").slice(-SCREEN_LINES).join("\n");
   }
 
-  signal(signal: NodeJS.Signals): void {
-    if (this.terminalPid !== undefined) signalGroup(this.terminalPid, signal);
-    else removeLaunchFiles(this.files);
+  // Rex closes a block whose program exits cleanly, and keeps one a signal ended.
+  close(block: string): Promise<unknown> {
+    return this.exec(["block", "close", block]);
   }
 
   // Pi reports OSC 7501 status to its terminal; typing while it shows a dialog would answer the dialog.
@@ -166,58 +97,12 @@ export class RexChild implements AgentChild {
     return blocked && `the agent is waiting on a ${blocked.kind ? `${blocked.kind} ` : ""}dialog in its Rex tab; answer it there`;
   }
 
-  private async open(argv: string[], opts: RexOptions): Promise<number> {
-    writeLaunchScript(this.files, opts.cwd, argv, opts.runId);
-    const parent = opts.session.block;
-    const created = await this.rex(createResult, ["window", "new", "-s", parent, "--focus=false", "--shell=none", "--cwd", opts.cwd, "--json", "--", "sh", this.files.script]);
-    // Kept as soon as each is known, so a failure from here on still closes the tab and a stop still reaches pi.
-    this.block = created.block_ids[0];
-    const { child } = await this.rex(processResult, ["block", "call", "-b", this.block, "process"]);
-    this.terminalPid = child.pid;
-    opts.onStart(child.pid);
-    if (this.ending) this.stop(opts.graceMs);
-    // The label and the tab order are for the person watching; a run never fails on them.
-    await this.exec(["window", "rename", "-s", parent, created.window_id, "--", opts.title]).catch(() => undefined);
-    const after = await this.rex(windowsResult, ["window", "ls", "-s", parent, "--json"]).then((ls) => placeAfter(ls.windows, parent, created.window_id), () => undefined);
-    if (after) await this.exec(["window", "move", "-s", parent, created.window_id, "--after", after]).catch(() => undefined);
-    return child.pid;
+  private exec(args: string[]): Promise<string> {
+    return callCli("rex", this.session.cli, args, { timeout: this.callMs });
   }
 
-  private stop(graceMs: number): void {
-    const pid = this.terminalPid;
-    if (pid !== undefined) void terminateGroup(pid, () => alive(pid), graceMs, this.exited);
-  }
-
-  // Rex closes a block whose program exits cleanly, and keeps one a signal ended.
-  private async close(graceMs: number): Promise<void> {
-    this.stop(graceMs);
-    await waitProcessExit(() => this.terminalPid);
-    if (this.block !== undefined) await this.exec(["block", "close", this.block]).catch(() => undefined);
-  }
-
-  private screen(): Promise<string> {
-    if (this.block === undefined) return Promise.resolve("");
-    return this.exec(["capture", "-b", this.block, "--trim"]).then(
-      (stdout) => stdout.trimEnd().split("\n").slice(-SCREEN_LINES).join("\n"),
-      () => "",
-    );
-  }
-
-  private async exec(args: string[]): Promise<string> {
-    const { stdout } = await execFileAsync(this.cli, args, { timeout: this.callMs }).catch((e: { killed?: boolean }) => {
-      throw e.killed ? new Error(`rex ${args[0]} ${args[1]} did not answer within ${this.callMs / 1000} s`) : e;
-    });
-    return stdout;
-  }
-
-  private async rex<T extends TSchema>(schema: T, args: string[]): Promise<Static<T>> {
-    const stdout = await this.exec(args);
-    let answer: unknown;
-    try {
-      answer = JSON.parse(stdout);
-    } catch {}
-    if (!Value.Check(schema, answer)) throw new Error(`rex ${args[0]} ${args[1]} answered: ${stdout.trim().slice(0, 300)}`);
-    return answer;
+  private rex<T extends TSchema>(schema: T, args: string[]): Promise<Static<T>> {
+    return askCli(schema, "rex", this.session.cli, args, { timeout: this.callMs });
   }
 }
 

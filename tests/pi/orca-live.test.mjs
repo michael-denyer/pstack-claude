@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { OrcaChild } from "../../plugins/pstack/pi/orca-child.ts";
+import { OrcaTerminal } from "../../plugins/pstack/pi/orca-child.ts";
+import { TabChild } from "../../plugins/pstack/pi/tab-child.ts";
 import { alive } from "../../plugins/pstack/pi/process.ts";
 import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { readEntries, withEnv } from "./harness.mjs";
@@ -69,22 +70,19 @@ suite("the orca host on a live Orca runtime", () => {
     identity ??= { id: `a${randomUUID().slice(0, 8)}`, sessionDir: join(root, "agents"), sessionId: randomUUID() };
     mkdirSync(identity.sessionDir, { recursive: true });
     const started = {};
-    const child = new OrcaChild(
-      "pi",
-      ["--session-id", identity.sessionId, "--session-dir", identity.sessionDir, "--model", MODEL, "--thinking", "low", "--approve", ...args],
+    const child = new TabChild(
+      new OrcaTerminal({ ...session, worktree }, 10_000, create && { timeoutMs: 60_000, ...create }),
+      ["pi", "--session-id", identity.sessionId, "--session-dir", identity.sessionDir, "--model", MODEL, "--thinking", "low", "--approve", ...args],
       {
-        session: { ...session, worktree },
         title: `pstack live ${identity.id}`,
         cwd,
         env: { PI_CODING_AGENT_DIR: agentDir, ...env },
         files: join(identity.sessionDir, identity.id),
         graceMs: GRACE,
-        callMs: 10_000,
         transcript: () => sessionFile(identity),
         onStart: (pid) => {
           started.pid = pid;
         },
-        create: create && { timeoutMs: 60_000, ...create },
       },
       prompt,
     );

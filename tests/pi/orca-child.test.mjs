@@ -123,11 +123,11 @@ describe("OrcaChild", () => {
   test("a steer is sent verbatim, and the run settles only once its turn is in", async () => {
     const run = launch("start", { script: { awaitSteer: true } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 1);
-    expect(await run.child.steer("--help me\ninstead")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("--help me\ninstead")).toEqual({ kind: "taken" });
     const exit = await run.child.exited;
     expect(exit).toMatchObject({ settled: true, finalText: "steered: --help me\ninstead" });
     expect(run.calls("send")).toEqual([["terminal", "send", "--terminal=term_child", "--text=--help me\ninstead", "--enter", "--json"]]);
-    expect(await run.child.steer("too late")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("too late")).toEqual({ kind: "missed" });
     expect(run.calls("send")).toHaveLength(1);
   }, 15_000);
 
@@ -136,9 +136,8 @@ describe("OrcaChild", () => {
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
     for (const message of ["!rm -rf x", "  /quit", "\n!!ls"]) {
       const answer = await run.child.steer(message);
-      expect(answer.taken).toBe(false);
-      expect(answer.response).toMatchObject({ success: false });
-      expect(answer.response.error).toContain("starts with ! or /");
+      expect(answer.kind).toBe("refused");
+      expect(answer.error).toContain("starts with ! or /");
     }
     expect(run.calls("send")).toEqual([]);
     run.child.end(GRACE);
@@ -159,8 +158,7 @@ describe("OrcaChild", () => {
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
     for (const message of ["", "  ", "\n\t \r\n"]) {
       const answer = await run.child.steer(message);
-      expect(answer.taken).toBe(false);
-      expect(answer.response).toMatchObject({ success: false });
+      expect(answer.kind).toBe("refused");
     }
     expect(run.calls("send")).toEqual([]);
     run.child.end(GRACE);
@@ -169,7 +167,7 @@ describe("OrcaChild", () => {
 
   test("a steer sent before Orca has answered terminal create is typed into the tab once it has, in the same run", async () => {
     const run = launch("start", { script: { awaitSteer: true, delay: { "terminal create": 1000 } } });
-    expect(await run.child.steer("early")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("early")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: early" });
     expect(run.calls("send")).toHaveLength(1);
   }, 15_000);
@@ -177,13 +175,13 @@ describe("OrcaChild", () => {
   test("a steer sent before pi has started is typed once pi has taken its prompt, since pi keeps earlier text in its editor unsubmitted", async () => {
     const run = launch("start", { script: { awaitSteer: true, startDelay: 1000 } });
     await waitFor(() => run.started.length === 1);
-    expect(await run.child.steer("early")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("early")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: early" });
   }, 15_000);
 
   test("a steer to a pi that fails to start is not taken, and does not wait", async () => {
     const run = launch("x", { script: { exit: 1, stderr: "no model" } });
-    expect(await run.child.steer("more")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("more")).toEqual({ kind: "missed" });
     expect(run.calls("send")).toEqual([]);
   });
 
@@ -255,9 +253,9 @@ describe("OrcaChild", () => {
     const run = launch("start", { script: { awaitSteer: true } });
     await waitFor(() => run.started.length === 1);
     const answer = await run.child.steer("x".repeat(2 * 1024 * 1024));
-    expect(answer.taken).toBe(false);
-    expect(answer.response.error).toContain("put it in a file");
-    expect(await run.child.steer("short")).toEqual({ response: { success: true }, taken: true });
+    expect(answer.kind).toBe("refused");
+    expect(answer.error).toContain("put it in a file");
+    expect(await run.child.steer("short")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: short" });
   }, 15_000);
 
@@ -266,13 +264,13 @@ describe("OrcaChild", () => {
     await waitFor(() => run.started.length === 1);
     const steer = run.child.steer("late");
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: late" });
-    expect(await steer).toEqual({ response: { success: true }, taken: true });
+    expect(await steer).toEqual({ kind: "taken" });
   }, 15_000);
 
   test("a steer Orca does not take is not waited for", async () => {
     const run = launch("start", { script: { hang: true, fail: { "terminal send": "no pane" } } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
-    expect(await run.child.steer("more")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("more")).toEqual({ kind: "missed" });
     writeFileSync(sessionFile(run.identity), `${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" } })}\n`, { flag: "a" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "done" });
   });
@@ -283,8 +281,8 @@ describe("OrcaChild", () => {
     const inFlight = run.child.steer("first");
     await waitFor(() => run.calls("send").length === 1);
     run.child.end(GRACE);
-    expect(await run.child.steer("second")).toEqual({ response: undefined, taken: false });
-    expect(await inFlight).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("second")).toEqual({ kind: "missed" });
+    expect(await inFlight).toEqual({ kind: "missed" });
     expect(run.calls("send")).toHaveLength(1);
     expect((await run.child.exited).settled).toBe(false);
   });

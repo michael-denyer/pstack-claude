@@ -100,17 +100,17 @@ describe("RexChild", () => {
   test("a steer is pasted verbatim and submitted, and the run settles only once its turn is in", async () => {
     const run = launch("start", { script: { awaitSteer: true } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 1);
-    expect(await run.child.steer("--help me\ninstead")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("--help me\ninstead")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: --help me\ninstead" });
     expect(run.calls("send-key")).toEqual([["send-key", "-b", "block:child", "enter"]]);
-    expect(await run.child.steer("too late")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("too late")).toEqual({ kind: "missed" });
   }, 15_000);
 
   test("two steers sent at once reach pi as two messages, and the run settles on both", async () => {
     // Enter lags its paste, so unordered steers would paste twice before either Enter.
     const run = launch("start", { script: { steers: 2, delay: { "send-key -b": 500 } } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 1);
-    const taken = { response: { success: true }, taken: true };
+    const taken = { kind: "taken" };
     expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([taken, taken]);
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: first | second" });
   }, 15_000);
@@ -119,7 +119,7 @@ describe("RexChild", () => {
     const run = launch("start", { script: { hang: true, status: [{ state: "blocked", kind: "permission", app: "pi", effective_app: "pi" }] } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
     const answer = await run.child.steer("go ahead");
-    expect(answer).toEqual({ response: { success: false, error: "the agent is waiting on a permission dialog in its Rex tab; answer it there" }, taken: false });
+    expect(answer).toEqual({ kind: "refused", error: "the agent is waiting on a permission dialog in its Rex tab; answer it there" });
     expect(run.calls("api")).toEqual([]);
     run.child.end(GRACE);
     await run.child.exited;
@@ -129,7 +129,7 @@ describe("RexChild", () => {
     const run = launch("start", { script: { hang: true } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
     for (const message of ["!rm -rf x", "  /quit"]) {
-      expect((await run.child.steer(message)).response.error).toContain("starts with ! or /");
+      expect((await run.child.steer(message)).error).toContain("starts with ! or /");
     }
     expect(run.calls("api")).toEqual([]);
     run.child.end(GRACE);
@@ -139,7 +139,7 @@ describe("RexChild", () => {
   test("a steer with no text, which pi's editor would drop, is refused, not typed", async () => {
     const run = launch("start", { script: { hang: true } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
-    expect(await run.child.steer(" \n\t")).toMatchObject({ response: { success: false, error: "the message is empty once pi's editor trims it, so pi would drop it" }, taken: false });
+    expect(await run.child.steer(" \n\t")).toMatchObject({ kind: "refused", error: "the message is empty once pi's editor trims it, so pi would drop it" });
     expect(run.calls("api")).toEqual([]);
     run.child.end(GRACE);
     await run.child.exited;
@@ -149,9 +149,9 @@ describe("RexChild", () => {
     const run = launch("start", { script: { awaitSteer: true } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 1);
     const answer = await run.child.steer("x".repeat(2 * 1024 * 1024));
-    expect(answer.taken).toBe(false);
-    expect(answer.response.error).toContain("put it in a file");
-    expect(await run.child.steer("short")).toEqual({ response: { success: true }, taken: true });
+    expect(answer.kind).toBe("refused");
+    expect(answer.error).toContain("put it in a file");
+    expect(await run.child.steer("short")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: short" });
   }, 15_000);
 
@@ -161,7 +161,7 @@ describe("RexChild", () => {
     const steers = [run.child.steer("first"), run.child.steer("second")];
     await waitFor(() => run.calls("api").length === 1);
     run.child.end(GRACE);
-    const missed = { response: undefined, taken: false };
+    const missed = { kind: "missed" };
     expect(await Promise.all([...steers, run.child.steer("third")])).toEqual([missed, missed, missed]);
     expect(run.calls("api")).toHaveLength(1);
     await run.child.exited;

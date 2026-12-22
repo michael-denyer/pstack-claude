@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { ChildExit, HostCheckout } from "./agent-child.ts";
+import type { AgentChild, ChildExit, HostCheckout, SteerOutcome } from "./agent-child.ts";
 import { alive, signalGroup, terminateGroup } from "./process.ts";
 import {
   driveTabRun,
@@ -15,7 +15,6 @@ import {
   SETTLE_POLL_MS,
   settledRun,
   shellQuote,
-  type SteerResult,
   userMessage,
   validateTabSteer,
   waitProcessExit,
@@ -86,9 +85,7 @@ export interface OrcaOptions {
   create?: { name: string; onWorktree: (checkout: HostCheckout) => void };
 }
 
-export class OrcaChild {
-  readonly pid = undefined;
-  readonly activity = undefined;
+export class OrcaChild implements AgentChild {
   readonly exited: Promise<ChildExit>;
   private readonly cli: string;
   private begin!: () => void;
@@ -125,7 +122,7 @@ export class OrcaChild {
     });
   }
 
-  async steer(message: string): Promise<SteerResult> {
+  async steer(message: string): Promise<SteerOutcome> {
     const invalid = validateTabSteer(message, "Orca");
     if (invalid) return invalid;
     if (!this.settled && !this.ending) {
@@ -137,14 +134,14 @@ export class OrcaChild {
       let tooLong = false;
       try {
         const sent = handle && (await this.orca(sendResult, ["terminal", "send", `--terminal=${handle}`, `--text=${message}`, "--enter"]));
-        if (sent && sent.result.send.accepted && !this.ending) return { response: { success: true }, taken: true };
+        if (sent && sent.result.send.accepted && !this.ending) return { kind: "taken" };
       } catch (e) {
         tooLong = (e as NodeJS.ErrnoException).code === "E2BIG";
       }
       this.steers--;
-      if (tooLong) return { response: { success: false, error: E2BIG_STEER_ERROR }, taken: false };
+      if (tooLong) return { kind: "refused", error: E2BIG_STEER_ERROR };
     }
-    return { response: undefined, taken: false };
+    return { kind: "missed" };
   }
 
   end(graceMs: number): void {

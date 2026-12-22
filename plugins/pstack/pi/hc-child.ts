@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { ChildExit, HostPolicy } from "./agent-child.ts";
+import type { AgentChild, ChildExit, HostPolicy, SteerOutcome } from "./agent-child.ts";
 import { inspect, terminalHeldByParent } from "./child.ts";
 import { alive, signalGroup, terminateGroup } from "./process.ts";
 import { envScript } from "./tab-child.ts";
@@ -47,9 +47,7 @@ export function terminalTermination(platform: NodeJS.Platform, pid: number | und
   return platform === "win32" || pid === undefined ? { kind: "hc" } : { kind: "process-group", pid };
 }
 
-export class HcChild {
-  readonly pid = undefined;
-  readonly activity = undefined;
+export class HcChild implements AgentChild {
   readonly exited: Promise<ChildExit>;
   private terminalPid?: number;
   private settled = false;
@@ -67,14 +65,14 @@ export class HcChild {
     this.exited = this.drive(run, opts, prompt);
   }
 
-  async steer(message: string): Promise<{ response: { success: boolean } | undefined; taken: boolean }> {
-    if (this.settled) return { response: undefined, taken: false };
+  async steer(message: string): Promise<SteerOutcome> {
+    if (this.settled) return { kind: "missed" };
     try {
       await execHc("hc", ["send", "--json", "--if", "working", "--", this.name, message]);
     } catch {
-      return { response: undefined, taken: false };
+      return { kind: "missed" };
     }
-    return { response: { success: true }, taken: !this.settled };
+    return { kind: this.settled ? "missed" : "taken" };
   }
 
   end(graceMs: number): void {

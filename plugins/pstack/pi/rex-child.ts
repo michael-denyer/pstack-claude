@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { ChildExit } from "./agent-child.ts";
+import type { AgentChild, ChildExit, SteerOutcome } from "./agent-child.ts";
 import { alive, signalGroup, terminateGroup } from "./process.ts";
 import {
   driveTabRun,
@@ -12,7 +12,6 @@ import {
   type LaunchFiles,
   prepareLaunchFiles,
   removeLaunchFiles,
-  type SteerResult,
   validateTabSteer,
   waitProcessExit,
   writeLaunchScript,
@@ -73,9 +72,7 @@ export interface RexOptions {
   onStart: (pid: number) => void;
 }
 
-export class RexChild {
-  readonly pid = undefined;
-  readonly activity = undefined;
+export class RexChild implements AgentChild {
   readonly exited: Promise<ChildExit>;
   private readonly cli: string;
   private begin!: () => void;
@@ -113,7 +110,7 @@ export class RexChild {
     });
   }
 
-  async steer(message: string): Promise<SteerResult> {
+  async steer(message: string): Promise<SteerOutcome> {
     const invalid = validateTabSteer(message, "Rex");
     if (invalid) return invalid;
     if (!this.settled && !this.ending) {
@@ -124,10 +121,10 @@ export class RexChild {
       this.sending = result.then(() => undefined, () => undefined);
       return result;
     }
-    return { response: undefined, taken: false };
+    return { kind: "missed" };
   }
 
-  private async send(message: string): Promise<SteerResult> {
+  private async send(message: string): Promise<SteerOutcome> {
     // Pi keeps text typed into the tab before it has started in its editor, unsubmitted.
     const begun = await Promise.race([this.begun.then(() => true), this.exited.then(() => false)]);
     const block = begun && !this.settled && !this.ending ? this.block : undefined;
@@ -139,15 +136,15 @@ export class RexChild {
         const paste = { block_id: block, event: { type: "paste", payload: { text: message } } };
         await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
         await this.exec(["send-key", "-b", block, "enter"]);
-        if (!this.ending) return { response: { success: true }, taken: true };
+        if (!this.ending) return { kind: "taken" };
       }
     } catch (e) {
       tooLong = (e as NodeJS.ErrnoException).code === "E2BIG";
     }
     this.steers--;
-    if (refusal) return { response: { success: false, error: refusal }, taken: false };
-    if (tooLong) return { response: { success: false, error: E2BIG_STEER_ERROR }, taken: false };
-    return { response: undefined, taken: false };
+    if (refusal) return { kind: "refused", error: refusal };
+    if (tooLong) return { kind: "refused", error: E2BIG_STEER_ERROR };
+    return { kind: "missed" };
   }
 
   end(graceMs: number): void {

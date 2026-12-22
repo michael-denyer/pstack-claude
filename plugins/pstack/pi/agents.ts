@@ -7,8 +7,8 @@ import { Value } from "typebox/value";
 
 import { noticeOf, OUTPUT_CAP_BYTES, statusText, truncateUtf8 } from "./agent-text.ts";
 import type { AgentParams } from "./agent-tools.ts";
-import type { Activity, ChildExit } from "./agent-child.ts";
-import { type AgentChild, inspect } from "./child.ts";
+import type { Activity, AgentChild, ChildExit } from "./agent-child.ts";
+import { inspect } from "./child.ts";
 import { hostNamed, HOSTS, launchOn } from "./hosts.ts";
 import { T3_ENV_REMOVED } from "./t3-child.ts";
 import { loadAgentTypes } from "./agent-files.ts";
@@ -403,9 +403,9 @@ export class AgentRunner {
     // is read again after every wait and the launch follows the last read.
     for (let state = this.agents.get(id); state?.kind === "local"; state = this.agents.get(id)) {
       const { run } = state;
-      const { response, taken } = await run.child.steer(message);
-      if (taken) return { record: this.find(id).record, running: true };
-      if (response && !response.success) throw new Error(`Agent ${id} did not take the message: ${response.error}`);
+      const steer = await run.child.steer(message);
+      if (steer.kind === "taken") return { record: this.find(id).record, running: true };
+      if (steer.kind === "refused") throw new Error(`Agent ${id} did not take the message: ${steer.error}`);
       await run.done;
       if (run.ending) throw new Error(`Agent ${id} was stopped before it read the message; it was not delivered.`);
     }

@@ -3,9 +3,9 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
-import type { HostCheckout, HostPolicy } from "./agent-child.ts";
+import type { AgentChild, HostCheckout, HostPolicy } from "./agent-child.ts";
 import type { AgentIdentity, HostName, RunningRecord } from "./agents.ts";
-import { type AgentChild, inspect, PiChild, processHeldByParent, terminalHeldByParent } from "./child.ts";
+import { inspect, PiChild, processHeldByParent, terminalHeldByParent } from "./child.ts";
 import { projectRoot, type Settings } from "./config.ts";
 import { HcChild, hcPolicy } from "./hc-child.ts";
 import { OrcaChild, opensTabs, orcaSession } from "./orca-child.ts";

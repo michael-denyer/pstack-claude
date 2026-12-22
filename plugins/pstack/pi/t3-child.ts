@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { ChildExit, HostCheckout, HostPolicy } from "./agent-child.ts";
+import type { AgentChild, ChildExit, HostCheckout, HostPolicy, SteerOutcome } from "./agent-child.ts";
 import { alive } from "./process.ts";
 
 const PROTOCOL = "2025-06-18";
@@ -80,9 +80,7 @@ export function t3Brief(agent: { subagentType: string; systemPromptFile?: string
   return parts.filter(Boolean).join("\n\n");
 }
 
-export class T3Child {
-  readonly pid = undefined;
-  readonly activity = undefined;
+export class T3Child implements AgentChild {
   readonly exited: Promise<ChildExit>;
   private readonly mcp: T3Mcp;
   private readonly onStart: (task: T3Task) => void;
@@ -104,9 +102,9 @@ export class T3Child {
     this.exited = this.drive(launch, prompt);
   }
 
-  async steer(message: string): Promise<{ response: { success: boolean; error?: string } | undefined; taken: boolean }> {
+  async steer(message: string): Promise<SteerOutcome> {
     const threadId = this.threadId;
-    if (this.done || this.ending || threadId === undefined) return { response: undefined, taken: false };
+    if (this.done || this.ending || threadId === undefined) return { kind: "missed" };
     const send = this.steers.then(async () => {
       if (this.ending) return;
       this.stopWaiting.signal.throwIfAborted();
@@ -120,14 +118,14 @@ export class T3Child {
       if (this.ending || this.done) void this.cancel();
     });
     this.steers = send.catch(() => undefined);
-    if (!(await this.steersAnswered())) return { response: undefined, taken: false };
+    if (!(await this.steersAnswered())) return { kind: "missed" };
     try {
       await send;
-      if (this.ending) return { response: undefined, taken: false };
-      return this.done ? { response: { success: false, error: LATE_STEER }, taken: false } : { response: { success: true }, taken: true };
+      if (this.ending) return { kind: "missed" };
+      return this.done ? { kind: "refused", error: LATE_STEER } : { kind: "taken" };
     } catch (e) {
-      if ((e as Error).name !== "TimeoutError") return { response: undefined, taken: false };
-      return { response: { success: false, error: `T3 Code had not answered after ${(10 * this.graceMs) / 1000} s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.` }, taken: false };
+      if ((e as Error).name !== "TimeoutError") return { kind: "missed" };
+      return { kind: "refused", error: `T3 Code had not answered after ${(10 * this.graceMs) / 1000} s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.` };
     }
   }
 

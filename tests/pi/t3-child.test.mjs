@@ -150,13 +150,13 @@ describe("T3Child", () => {
     });
     const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: () => {} }, "work");
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
-    expect(await child.steer("first")).toEqual({ response: { success: true }, taken: true });
-    expect(await child.steer("second")).toEqual({ response: undefined, taken: false });
+    expect(await child.steer("first")).toEqual({ kind: "taken" });
+    expect(await child.steer("second")).toEqual({ kind: "missed" });
     expect(calls.filter((c) => c.name === "t3_thread_send").map((c) => c.args.mode)).toEqual(["steer", "steer"]);
     child.end(5000);
     expect(await child.exited).toMatchObject({ settled: false, errorMessage: "Child task ended with status interrupted." });
     expect(calls.find((c) => c.name === "task_cancel").args).toMatchObject({ taskId: "task-1" });
-    expect(await child.steer("late")).toEqual({ response: undefined, taken: false });
+    expect(await child.steer("late")).toEqual({ kind: "missed" });
   });
 
   test("an end while a steer is in flight cancels the task that T3 Code starts with the steer", async () => {
@@ -178,7 +178,7 @@ describe("T3Child", () => {
     child.end(5000);
     await waitFor(() => calls.some((c) => c.name === "task_cancel"));
     releaseSend();
-    expect(await steering).toEqual({ response: undefined, taken: false });
+    expect(await steering).toEqual({ kind: "missed" });
     expect(await child.exited).toMatchObject({ settled: false, errorMessage: "The T3 Code task ended with status interrupted." });
     expect(calls.filter((c) => c.name === "task_cancel").map((c) => c.args.taskId)).toEqual(["task-1", "task-2"]);
   });
@@ -200,9 +200,9 @@ describe("T3Child", () => {
     await waitFor(() => calls.some((c) => c.name === "t3_thread_send"));
     child.end(5000);
     const late = child.steer("third");
-    expect(await Promise.race([late, Bun.sleep(100).then(() => "waiting")])).toEqual({ response: undefined, taken: false });
+    expect(await Promise.race([late, Bun.sleep(100).then(() => "waiting")])).toEqual({ kind: "missed" });
     releaseSend();
-    for (const steer of [inFlight, queued, late]) expect(await steer).toEqual({ response: undefined, taken: false });
+    for (const steer of [inFlight, queued, late]) expect(await steer).toEqual({ kind: "missed" });
     expect((await child.exited).settled).toBe(false);
     expect(calls.filter((c) => c.name === "t3_thread_send").map((c) => c.args.message)).toEqual(["first"]);
   });
@@ -222,7 +222,7 @@ describe("T3Child", () => {
     const at = Date.now();
     child.end(100);
     await child.exited;
-    expect(await steering).toEqual({ response: undefined, taken: false });
+    expect(await steering).toEqual({ kind: "missed" });
     expect(Date.now() - at).toBeLessThan(2000);
   });
 
@@ -239,8 +239,8 @@ describe("T3Child", () => {
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     const at = Date.now();
     expect(await child.steer("more")).toEqual({
-      response: { success: false, error: "T3 Code had not answered after 1 s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again." },
-      taken: false,
+      kind: "refused",
+      error: "T3 Code had not answered after 1 s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.",
     });
     expect(Date.now() - at).toBeGreaterThanOrEqual(990);
     releaseRun();
@@ -314,7 +314,7 @@ describe("T3Child", () => {
       });
       const child = new T3Child(session, { title: "probe", graceMs: 5000, onStart: () => {} }, "work");
       await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
-      expect(await child.steer("/more")).toEqual({ response: { success: true }, taken: true });
+      expect(await child.steer("/more")).toEqual({ kind: "taken" });
       expect(await child.exited).toMatchObject({ settled: true, finalText: "the steer's reply" });
       expect(calls.filter((c) => c.name === "task_status").map((c) => c.args.taskId)).toEqual(["task-1", delivery === "started" ? "task-2" : "task-1"]);
     }
@@ -445,7 +445,7 @@ describe.skipIf(!LIVE)("T3Child on a live T3 Code server", () => {
     async () => {
       const { child } = launch("Run `sleep 25` with bash and wait for it, then reply with the word done, unless I tell you otherwise.");
       await Bun.sleep(12_000);
-      expect((await child.steer("When the sleep ends, reply with the word steered instead.")).taken).toBe(true);
+      expect((await child.steer("When the sleep ends, reply with the word steered instead.")).kind).toBe("taken");
       const steered = await child.exited;
       expect(steered.settled).toBe(true);
       expect(steered.finalText.toLowerCase()).toContain("steered");
@@ -454,7 +454,7 @@ describe.skipIf(!LIVE)("T3Child on a live T3 Code server", () => {
       await Bun.sleep(10_000);
       const at = Date.now();
       long.child.end(5000);
-      expect(await long.child.steer("Reply with the word late.")).toEqual({ response: undefined, taken: false });
+      expect(await long.child.steer("Reply with the word late.")).toEqual({ kind: "missed" });
       const stopped = await long.child.exited;
       expect(stopped.settled).toBe(false);
       expect(Date.now() - at).toBeLessThan(MINUTE);
@@ -467,7 +467,7 @@ describe.skipIf(!LIVE)("T3Child on a live T3 Code server", () => {
     async () => {
       const { child } = launch("Run `sleep 25` with bash and wait for it, then reply with the word done.");
       await Bun.sleep(12_000);
-      expect((await child.steer("/zeta When you read this, reply with the word zeta.")).taken).toBe(true);
+      expect((await child.steer("/zeta When you read this, reply with the word zeta.")).kind).toBe("taken");
       const exit = await child.exited;
       expect(exit.settled).toBe(true);
       expect(exit.finalText.toLowerCase()).toContain("zeta");

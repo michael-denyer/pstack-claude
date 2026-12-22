@@ -29,6 +29,23 @@ export interface Activity {
   at: string;
 }
 
+// What became of a message sent to a running agent:
+// - taken: it is in the run, whose reply answers it;
+// - missed: the run did not take it, so the runner sends it to a new run once this one has ended;
+// - refused: it must not be sent again as it is, for the reason in `error`, which pi may leave out.
+export type SteerOutcome = { kind: "taken" } | { kind: "missed" } | { kind: "refused"; error?: string };
+
+// One run of an agent, as its host hands it to the runner.
+export interface AgentChild {
+  // Set when the host starts the process itself. One a terminal starts is tracked later, by its record.
+  readonly pid?: number;
+  readonly activity?: Activity;
+  readonly exited: Promise<ChildExit>;
+  steer(message: string): Promise<SteerOutcome>;
+  end(graceMs: number): void;
+  signal(signal: NodeJS.Signals): void;
+}
+
 // What became of a restored running record's run, as its host reports it:
 // - kept: another live pi holds it;
 // - orphan: it is the record's run, and no live pi holds it;

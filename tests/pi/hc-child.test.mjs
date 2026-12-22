@@ -112,17 +112,17 @@ describe("HcChild on a fake hc", () => {
   test("a steer goes to a working child only, and the run ends on the steered reply", async () => {
     const run = launch("start", { awaitSteer: true });
     await waitFor(run.working);
-    expect(await run.child.steer("--help me")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("--help me")).toEqual({ kind: "taken" });
     expect(run.calls("send").at(-1)).toEqual(["send", "--json", "--if", "working", "--", "a1", "--help me"]);
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: --help me" });
-    expect(await run.child.steer("too late")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("too late")).toEqual({ kind: "missed" });
     expect(run.calls("send")).toHaveLength(2);
   });
 
   test("a steer hc refuses, since the child is not working, is not taken, and the run goes on", async () => {
     const run = launch("start", { replyDelay: 1000, fail: { steer: "not working" } });
     await waitFor(run.working);
-    expect(await run.child.steer("more")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("more")).toEqual({ kind: "missed" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "reply to start" });
   });
 
@@ -131,7 +131,7 @@ describe("HcChild on a fake hc", () => {
     await waitFor(run.working);
     const steer = run.child.steer("late");
     expect((await run.child.exited).settled).toBe(true);
-    expect((await steer).taken).toBe(false);
+    expect((await steer).kind).toBe("missed");
   }, 15_000);
 
   test("end during a run ends pi and removes the terminal, with no screen in the result", async () => {
@@ -265,7 +265,7 @@ suite("HcChild on a live hc core", () => {
     async () => {
       const { child } = launch("Run `sleep 20` with bash and wait for it, then reply with the word done, unless I tell you otherwise.");
       await Bun.sleep(10_000);
-      expect((await child.steer("When the sleep ends, reply with the word steered instead, and nothing else.")).taken).toBe(true);
+      expect((await child.steer("When the sleep ends, reply with the word steered instead, and nothing else.")).kind).toBe("taken");
       const exit = await child.exited;
       expect(exit.settled).toBe(true);
       expect(exit.finalText.toLowerCase()).toContain("steered");

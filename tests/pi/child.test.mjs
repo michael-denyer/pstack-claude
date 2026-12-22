@@ -38,13 +38,13 @@ const steerAndSettle = (order) =>
 
 test("a steer answered before the run settles was taken, even when the settle follows in the same chunk", async () => {
   const child = scripted(steerAndSettle("before"));
-  expect((await child.steer("m")).taken).toBe(true);
+  expect((await child.steer("m")).kind).toBe("taken");
   await child.exited;
 });
 
 test("a steer answered after the run settled was not taken", async () => {
   const child = scripted(steerAndSettle("after"));
-  expect((await child.steer("m")).taken).toBe(false);
+  expect((await child.steer("m")).kind).toBe("missed");
   await child.exited;
 });
 

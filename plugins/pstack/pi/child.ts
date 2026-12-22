@@ -6,7 +6,7 @@ import type { RpcCommand } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { Activity, ChildExit, Fate, HostPolicy } from "./agent-child.ts";
+import type { Activity, AgentChild, ChildExit, Fate, HostPolicy, SteerOutcome } from "./agent-child.ts";
 import type { RunningRecord } from "./agents.ts";
 import { alive, signalGroup, terminateGroup } from "./process.ts";
 import { readMessage } from "./transcript.ts";
@@ -55,7 +55,7 @@ function summarizeArgs(args: unknown): string {
 // extension command consumed, starts no run and so brings no agent_settled;
 // stdin closes at once then, and otherwise at the first agent_settled, after
 // which pi exits on its own.
-export class PiChild {
+export class PiChild implements AgentChild {
   readonly pid: number | undefined;
   readonly exited: Promise<ChildExit>;
   private readonly proc: ChildProcessByStdio<Writable, Readable, Readable>;
@@ -145,11 +145,14 @@ export class PiChild {
 
   // Pi answers a steer it reads after settling with "queued" and never runs
   // it, since it exits on EOF. So a steer was taken into the run only when the
-  // run had not settled as its response was read, which is when `taken` is
+  // run had not settled as its response was read, which is when the outcome is
   // decided: the settle can follow in the same chunk of output.
-  steer(message: string): Promise<{ response: Answer | undefined; taken: boolean }> {
+  steer(message: string): Promise<SteerOutcome> {
     return new Promise((resolve) =>
-      this.send({ type: "steer", message }, (response) => resolve({ response, taken: response?.success === true && !this.settled })),
+      this.send({ type: "steer", message }, (response) => {
+        if (response && !response.success) resolve({ kind: "refused", error: response.error });
+        else resolve({ kind: response && !this.settled ? "taken" : "missed" });
+      }),
     );
   }
 
@@ -231,8 +234,6 @@ export class PiChild {
     }
   }
 }
-
-export type AgentChild = Pick<PiChild, "pid" | "exited" | "activity" | "steer" | "end" | "signal">;
 
 // Splits pi's stdout into lines on LF only: a Unicode line separator is valid
 // inside a JSON string.

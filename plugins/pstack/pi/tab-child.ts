@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import type { ChildExit } from "./agent-child.ts";
+import type { ChildExit, SteerOutcome } from "./agent-child.ts";
 import { AGENTS_ENTRY, NOTICE_TYPE } from "./config.ts";
 import { alive } from "./process.ts";
 import { entriesFrom, replyOf } from "./transcript.ts";
@@ -61,21 +61,11 @@ export function settledRun(entries: unknown[], steers: number, host = "Orca", ru
   return [...agents.values()].includes("running") ? undefined : { interruption: undefined };
 }
 
-export interface SteerResult {
-  response: { success: boolean; error?: string } | undefined;
-  taken: boolean;
-}
-
-export function validateTabSteer(message: string, host: string): SteerResult | undefined {
+export function validateTabSteer(message: string, host: string): SteerOutcome | undefined {
   if (/^\s*[!/]/.test(message)) {
-    return {
-      response: { success: false, error: `the message starts with ! or /, which pi's editor in the ${host} tab would run as a shell or slash command; reword it` },
-      taken: false,
-    };
+    return { kind: "refused", error: `the message starts with ! or /, which pi's editor in the ${host} tab would run as a shell or slash command; reword it` };
   }
-  if (!message.trim()) {
-    return { response: { success: false, error: "the message is empty once pi's editor trims it, so pi would drop it" }, taken: false };
-  }
+  if (!message.trim()) return { kind: "refused", error: "the message is empty once pi's editor trims it, so pi would drop it" };
   return undefined;
 }
 

@@ -202,7 +202,7 @@ suite("the orca host on a live Orca runtime", () => {
       expect(await toolStarted(identity)).toBe(true);
       const filler = Array.from({ length: 150 }, (_, i) => `filler line ${i} "q" & $HOME`).join("\n");
       const steer = `When the sleep ends, reply with the word steered instead, and nothing else.\n${filler}`;
-      expect((await child.steer(steer)).taken).toBe(true);
+      expect((await child.steer(steer)).kind).toBe("taken");
       const exit = await child.exited;
       expect(exit.settled).toBe(true);
       expect(exit.finalText.toLowerCase()).toContain("steered");
@@ -219,7 +219,7 @@ suite("the orca host on a live Orca runtime", () => {
       const { child, identity, started } = launch("Run `sleep 5` with bash and wait for it, then reply with the word done, unless I tell you otherwise.");
       await until(() => started.pid !== undefined, MINUTE);
       await until(() => existsSync(`/proc/${started.pid}`), 5_000);
-      expect((await child.steer("When the sleep ends, reply with the word early instead, and nothing else.")).taken).toBe(true);
+      expect((await child.steer("When the sleep ends, reply with the word early instead, and nothing else.")).kind).toBe("taken");
       const exit = await child.exited;
       expect(exit.settled).toBe(true);
       expect(exit.finalText.toLowerCase()).toContain("early");
@@ -253,7 +253,7 @@ suite("the orca host on a live Orca runtime", () => {
     async () => {
       const { child, identity } = launch("Run `sleep 30` with bash and wait for it, then reply with the word done.");
       expect(await toolStarted(identity)).toBe(true);
-      expect((await child.steer("When the sleep ends, reply with the word kiwi instead.")).taken).toBe(true);
+      expect((await child.steer("When the sleep ends, reply with the word kiwi instead.")).kind).toBe("taken");
       const tab = terminals()[0].handle;
       orca("terminal", "send", `--terminal=${tab}`, "--text=\u001b");
       const exit = await child.exited;
@@ -334,7 +334,7 @@ suite("the orca host on a live Orca runtime", () => {
     "a steer sent right after the launch, before Orca has created the tab, reaches the same run",
     async () => {
       const { child, identity } = launch("Run `sleep 5` with bash and wait for it, then reply with the word done, unless I tell you otherwise.");
-      expect((await child.steer("When the sleep ends, reply with the word early instead, and nothing else.")).taken).toBe(true);
+      expect((await child.steer("When the sleep ends, reply with the word early instead, and nothing else.")).kind).toBe("taken");
       const exit = await child.exited;
       expect(exit.finalText.toLowerCase()).toContain("early");
       expect(userTexts(identity).length).toBe(2);
@@ -347,7 +347,7 @@ suite("the orca host on a live Orca runtime", () => {
     async () => {
       const { child, identity } = launch("Run `sleep 5` with bash and wait for it, then reply with the word done.");
       expect(await toolStarted(identity)).toBe(true);
-      expect((await child.steer(" \n ")).response).toMatchObject({ success: false });
+      expect((await child.steer(" \n ")).kind).toBe("refused");
       expect((await child.exited).settled).toBe(true);
       expect(userTexts(identity).length).toBe(1);
     },

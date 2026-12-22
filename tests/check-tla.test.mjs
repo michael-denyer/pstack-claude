@@ -140,7 +140,7 @@ test("PiScheduler cites schedule.ts by names that still exist, never by line num
   const names = scheduleNames();
   expect(cited.filter((name) => !names.has(name))).toEqual([]);
   // "schedule.ts:62", and the bare ":67" that can follow it.
-  expect(model.match(/^.*(?:\.[jt]s|[\s(]):\d.*$/gm)).toBeNull();
+  expect(model.match(/^(?:.*(?:\.\w+|[\s(]))?:\d.*$/gm)).toBeNull();
 });
 
 test("parseMatrix rejects an empty or comment-only matrix", () => {

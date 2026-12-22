@@ -1,5 +1,6 @@
 import {
   alwaysConfirmsCancel,
+  isHeldCancel,
   type CancelConfirmer,
   type CancelId,
 } from "./cancel-confirm.ts";
@@ -22,7 +23,8 @@ export type HeadChecks = CheckRead & {
 
 // No check read shows a suite with no runs, such as a fork workflow waiting for
 // maintainer approval, so the head's suites are read before its CI counts as
-// clean or absent.
+// clean or absent. They are also read while a cancel is held, which can last as
+// long as the run that may replace it, whatever else is pending.
 export async function resolveHeadChecks(
   reader: GitHubReader,
   facts: Pick<LandingRevision, "context" | "headRefOid">,
@@ -38,9 +40,9 @@ export async function resolveHeadChecks(
     );
   if (
     !allReplaced &&
-    read.checks.some(
-      (check) => check.kind === "failed" || check.kind === "pending"
-    )
+    (read.checks.some((check) => check.kind === "failed") ||
+      (read.checks.some((check) => check.kind === "pending") &&
+        !read.checks.some(isHeldCancel)))
   )
     return {
       ...read,

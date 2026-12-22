@@ -8,6 +8,10 @@ type Head = Pick<LandingRevision, "context" | "headRefOid">;
 /** A cancelled run attempt that no later run follows, or a commit rollup that still counts a replaced cancel. */
 export type CancelId = `unfollowed:${number}:${number}` | "replaced-rollup";
 
+/** A cancelled check that counts as pending because a later run may still replace it. */
+export const isHeldCancel = (check: T.Check): boolean =>
+  check.kind === "pending" && check.reportedState === "CANCELLED";
+
 export interface CancelConfirmer {
   /** Pure check: true while `cancelId` has already been observed on `head` in an accepted snapshot. */
   isActive(head: Head, cancelId: CancelId): boolean;
@@ -82,51 +86,26 @@ export interface CancelLag {
 }
 
 /** Reads a head with no failed check. Null when no cancel explains the rollup. */
-export async function readCancelLag(args: {
-  readonly reader: T.GitHubReader;
+export function readCancelLag(args: {
   readonly facts: Head;
   readonly checks: Extract<HeadChecks, { readonly kind: "reported" }>;
   readonly pending: T.NonEmpty<T.PendingCheck> | null;
   readonly base: Pick<T.CiPending, "source" | "all" | "hadPreviousPassingCi">;
   readonly github: T.GitHubMergeAssessment;
   readonly confirmCancel: CancelConfirmer;
-  readonly expectedApps?: readonly string[];
-}): Promise<CancelLag | null> {
+}): CancelLag | null {
   const { facts, checks, pending, base, github, confirmCancel } = args;
   if (github.kind !== "refused" || github.headRollupState !== "FAILURE")
     return null;
   if (pending !== null) {
-    if (!pending.some((check) => check.reportedState === "CANCELLED"))
-      return null;
-    // A held-pending cancelled check can itself make the rollup FAILURE,
-    // but check zero-run suites before deferring so an independent approval
-    // gate or startup_failure is not masked behind a stuck follower.
-    const suites = await args.reader.unsettledSuites(
-      facts.context,
-      facts.headRefOid,
-      checks.kind,
-      args.expectedApps ?? []
-    );
-    const failed = nonEmpty(
-      suites.checks.filter(
-        (check): check is T.FailedCheck & T.SuiteCheck =>
-          check.kind === "failed"
-      )
-    );
-    return {
-      ci:
-        failed === null
-          ? { ...base, kind: "ci-pending", failed: [], pending }
-          : {
-              ...base,
-              all: [...checks.checks, ...suites.checks],
-              kind: "ci-failing",
-              failed,
-              pending,
-              github,
-            },
-      activeCancelIds: checks.unfollowedCancelIds,
-    };
+    // A held cancel can itself make the rollup FAILURE. resolveHeadChecks read
+    // the suites beside it, so a failed one would already be a failed check.
+    return pending.some(isHeldCancel)
+      ? {
+          ci: { ...base, kind: "ci-pending", failed: [], pending },
+          activeCancelIds: checks.unfollowedCancelIds,
+        }
+      : null;
   }
   // A replaced cancel dropped beside an unrelated passing check can still
   // lag in GitHub's commit rollup even after the cancelled row disappears

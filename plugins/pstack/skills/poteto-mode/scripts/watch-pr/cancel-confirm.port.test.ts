@@ -11,7 +11,7 @@ import {
 } from "./policy.port.test-helper.ts";
 import { readSnapshot, runQueued, runSimple } from "./policy.ts";
 import { headRuns, restWorkflowRun } from "./rest-fixtures.test-helper.ts";
-import type { GitHubReader, ProgressVerdict } from "./types.ts";
+import type { GitHubReader, ProgressVerdict, SuiteCheck } from "./types.ts";
 
 // Issue #718: remaining cancel-in-progress edge cases beyond #717.
 describe("cancel-in-progress edge cases (#718)", () => {
@@ -689,6 +689,72 @@ describe("cancel-in-progress edge cases (#718)", () => {
     expect(normalPending).toMatchObject({
       ci: { kind: "ci-github-rejected" },
     });
+  });
+
+  it("reports a workflow that failed to start while a cancel is held, whatever the merge state, the read mode, or the other checks", async () => {
+    const cancelledRun = workflowRun({
+      id: 48202091121,
+      created_at: "2026-12-09T01:07:30Z",
+    });
+    const followerRunning = workflowRun({
+      id: 48202094639,
+      created_at: "2026-12-09T01:07:32Z",
+      conclusion: null,
+      status: "in_progress",
+    });
+    const failedStart = {
+      kind: "failed",
+      source: "check-suites",
+      name: "Trufflehog workflow",
+      reportedState: "STARTUP_FAILURE",
+      description: "concluded startup_failure",
+      link: "",
+      workflow: "Trufflehog",
+    } as const;
+    const held = cancelledCheck(48202091121);
+    for (const mergeStateStatus of ["BLOCKED", "UNSTABLE"] as const)
+      for (const pendingHistory of ["include", "omit"] as const)
+        for (const others of [[], [pendingCheck()]]) {
+          const read = async (unsettledSuites: readonly SuiteCheck[]) => {
+            const reader = fakeReader({
+              facts: { headRefOid: head, mergeStateStatus },
+              fastPath: { kind: "checks", checks: [held, ...others] },
+              commitRollups: [{ oid: head, state: "FAILURE" }],
+              workflowRuns: [followerRunning, cancelledRun],
+              unsettledSuites,
+            });
+            const snapshot = await readSnapshot({
+              reader,
+              context: context(718),
+              pendingHistory,
+              allowDraft: false,
+            });
+            const suiteReads = reader.calls.filter((call) =>
+              call.startsWith("unsettledSuites")
+            ).length;
+            return {
+              mergeStateStatus,
+              pendingHistory,
+              others: others.length,
+              suiteReads,
+              ci: snapshot.kind === "open" ? snapshot.ci : null,
+            };
+          };
+          const row = {
+            mergeStateStatus,
+            pendingHistory,
+            others: others.length,
+            suiteReads: 1,
+          };
+          expect(await read([failedStart])).toMatchObject({
+            ...row,
+            ci: { kind: "ci-failing", failed: [failedStart] },
+          });
+          expect(await read([])).toMatchObject({
+            ...row,
+            ci: { kind: "ci-pending" },
+          });
+        }
   });
 
   // Case 4: re-running an older run (attempt 2 keeps attempt 1's created_at,

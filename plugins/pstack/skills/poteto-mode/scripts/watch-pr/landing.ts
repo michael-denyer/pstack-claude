@@ -22,14 +22,14 @@ export function object(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export function text(value: unknown, label: string): string {
+export function nonEmptyText(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length === 0)
     invalid(`${label} must be a non-empty string`);
   return value;
 }
 
 export const nullableText = (value: unknown, label: string): string | null =>
-  value === null ? null : text(value, label);
+  value === null ? null : nonEmptyText(value, label);
 
 export function baseRefTargetOid(value: unknown): string | null {
   if (value === null) return null;
@@ -55,8 +55,8 @@ export function flag(value: unknown, label: string): boolean {
 
 export function parseContext(value: unknown): PrContext {
   const fields = object(value, "PR context");
-  const owner = text(fields.owner, "owner");
-  const repo = text(fields.repo, "repo");
+  const owner = nonEmptyText(fields.owner, "owner");
+  const repo = nonEmptyText(fields.repo, "repo");
   if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo))
     invalid("owner and repo must be individual repository names");
   return { owner, repo, number: parsePrNumber(fields.number) };
@@ -66,9 +66,9 @@ export function parseLandingRevision(value: unknown): LandingRevision {
   const fields = object(value, "landing revision");
   return {
     context: parseContext(fields.context),
-    headRefOid: text(fields.headRefOid, "headRefOid"),
-    baseRefName: text(fields.baseRefName, "baseRefName"),
-    baseRefOid: text(fields.baseRefOid, "baseRefOid"),
+    headRefOid: nonEmptyText(fields.headRefOid, "headRefOid"),
+    baseRefName: nonEmptyText(fields.baseRefName, "baseRefName"),
+    baseRefOid: nonEmptyText(fields.baseRefOid, "baseRefOid"),
   };
 }
 

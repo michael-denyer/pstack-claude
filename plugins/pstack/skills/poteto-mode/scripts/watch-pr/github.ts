@@ -1,5 +1,5 @@
 import { readUnsettledSuites } from "./check-suites.ts";
-import { baseRefTargetOid, text } from "./landing.ts";
+import { baseRefTargetOid, nonEmptyText } from "./landing.ts";
 import { spawn } from "node:child_process";
 import { DeadlineExceeded, type WatchDeadline } from "./deadline.ts";
 import { GRAPHQL_REFUSAL, WatcherQueryError } from "./query-error.ts";
@@ -524,9 +524,9 @@ export function parsePullRequest(
     ? {
         ...facts,
         state: facts.state,
-        headRefOid: text(facts.headRefOid, "headRefOid"),
-        baseRefName: text(facts.baseRefName, "baseRefName"),
-        baseRefOid: text(facts.baseRefOid, "baseRefOid"),
+        headRefOid: nonEmptyText(facts.headRefOid, "headRefOid"),
+        baseRefName: nonEmptyText(facts.baseRefName, "baseRefName"),
+        baseRefOid: nonEmptyText(facts.baseRefOid, "baseRefOid"),
       }
     : { ...facts, state: facts.state };
 }

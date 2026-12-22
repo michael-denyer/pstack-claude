@@ -1,5 +1,5 @@
 import { isRecord, missing } from "./query-error.ts";
-import { text } from "./landing.ts";
+import { nonEmptyText } from "./landing.ts";
 import type {
   CheckRead,
   PrContext,
@@ -79,12 +79,12 @@ export function betweenJobsCheck(
       missing("check_runs", page);
     for (const run of page.check_runs) {
       if (!isRecord(run)) missing("check run", run);
-      const status = text(run.status, "check run.status").toLowerCase();
+      const status = nonEmptyText(run.status, "check run.status").toLowerCase();
       const done = status === "completed";
       finished ||= done;
       unstarted ||= !done && status !== "in_progress";
       const field = done ? "completed_at" : "started_at";
-      const at = text(
+      const at = nonEmptyText(
         run[field],
         `check run.${field} of ${done ? "a completed" : "an unfinished"} run`
       );
@@ -237,10 +237,13 @@ export function parseSuiteRead(
           continue;
         }
       }
-      const status = text(value.status, "check suite.status").toLowerCase();
+      const status = nonEmptyText(
+        value.status,
+        "check suite.status"
+      ).toLowerCase();
       const conclusion =
         status === "completed"
-          ? text(
+          ? nonEmptyText(
               value.conclusion,
               "check suite.conclusion of a completed suite"
             ).toLowerCase()

@@ -1,5 +1,5 @@
 import type { ParsedSuiteRead } from "./check-suites.ts";
-import { isRecord, missing } from "./query-error.ts";
+import { isRecord, missing, optionalString, string } from "./query-error.ts";
 import type { SuiteCheck, SuiteRead } from "./types.ts";
 
 interface WorkflowRun {
@@ -57,15 +57,6 @@ function positiveInteger(value: unknown, path: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)
     return missing(path, value);
   return value;
-}
-
-function string(value: unknown, path: string): string {
-  if (typeof value !== "string") missing(path, value);
-  return value;
-}
-
-function optionalString(value: unknown, path: string): string | null {
-  return value === null ? null : string(value, path);
 }
 
 function optionalPositiveInteger(

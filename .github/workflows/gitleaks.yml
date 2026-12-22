@@ -56,12 +56,18 @@ jobs:
           else
             log_opts="--diff-merges=first-parent --full-history --all"
           fi
+          # git log shows no content for a file that .gitattributes marks -diff.
+          # This file outranks .gitattributes, and !diff restores the default.
+          attributes="$(git rev-parse --git-path info/attributes)"
+          mkdir -p "$(dirname "$attributes")"
+          echo '* !diff' > "$attributes"
           git_stderr="$RUNNER_TEMP/git-log.stderr"
           status=0
           # shellcheck disable=SC2086 # gitleaks splits --log-opts on spaces too
           git log -p -U0 $log_opts > /dev/null 2> "$git_stderr" || status=$?
-          # The prefix stops git's text from being read as a workflow command.
-          sed 's/^/[git] /' "$git_stderr" >&2
+          # The runner reads a command after :: at the start of a line, or after
+          # ##[ anywhere, and a carriage return starts a line.
+          tr '\r' '?' < "$git_stderr" | sed -e 's/##\[/## [/g' -e 's/^/[git] /' >&2
           if [ "$status" -ne 0 ] || grep -v -F \
               -e 'exhaustive rename detection was skipped' \
               -e 'inexact rename detection was skipped' \

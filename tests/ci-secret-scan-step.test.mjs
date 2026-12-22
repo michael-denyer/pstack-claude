@@ -1,5 +1,5 @@
-// Runs the scan step of gitleaks.yml. gitleaks 8.30.1 can report no leaks and exit 0
-// when its own git log fails, so the step has to notice that itself.
+// Runs the scan step of gitleaks.yml. gitleaks 8.30.1 reads only what git log shows it, and
+// can report no leaks and exit 0 when git log fails. The step has to cover both itself.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ let dir;
 let repo;
 let env;
 
-const git = (...args) => execFileSync(realGit, args, { cwd: repo, env, encoding: "utf8" }).trim();
+const git = (...args) => execFileSync(realGit, args, { cwd: repo, env, encoding: "utf8", stdio: "pipe" }).trim();
 
 function commit(path, text) {
   writeFileSync(join(repo, path), text);
@@ -39,8 +39,12 @@ beforeEach(() => {
     GIT_COMMITTER_NAME: "t",
     GIT_COMMITTER_EMAIL: "t@example.com",
   };
-  // This gitleaks records what it is asked to scan and never finds a leak.
-  writeFileSync(join(dir, "bin/gitleaks"), '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\n', { mode: 0o755 });
+  // This gitleaks records what it is asked to scan and what git log shows it, and never finds a leak.
+  writeFileSync(
+    join(dir, "bin/gitleaks"),
+    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\ngit log -p -U0 --diff-merges=first-parent > "$SHOWN" 2> /dev/null\nexit 0\n',
+    { mode: 0o755 },
+  );
   git("init", "--initial-branch=main");
 });
 
@@ -48,15 +52,16 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function scan(base, extra = {}) {
   const scanned = join(dir, "scanned");
+  const shown = join(dir, "shown");
   // GitHub runs a step body as `bash -e <file>`.
   writeFileSync(join(dir, "step.sh"), step.run);
   const { status, stdout, stderr } = spawnSync("bash", ["-e", join(dir, "step.sh")], {
     cwd: repo,
-    env: { ...env, BASE_SHA: base, RUNNER_TEMP: dir, SCANNED: scanned, ...extra },
+    env: { ...env, BASE_SHA: base, RUNNER_TEMP: dir, SCANNED: scanned, SHOWN: shown, ...extra },
     encoding: "utf8",
   });
   const logOpts = existsSync(scanned) ? readFileSync(scanned, "utf8").match(/^--log-opts=(.*)$/m)?.[1] : null;
-  return { passed: status === 0, logOpts, stdout, stderr };
+  return { passed: status === 0, logOpts, shown: existsSync(shown) ? readFileSync(shown, "utf8") : null, stdout, stderr };
 }
 
 // Puts a git on the path whose log prints `stderr` and exits with `status`.
@@ -73,12 +78,21 @@ describe("the secret scan step", () => {
   test("scans the commits after the base", () => {
     const base = commit("a.txt", "one\n");
     commit("b.txt", "two\n");
-    expect(scan(base)).toEqual({ passed: true, logOpts: `--diff-merges=first-parent ${base}..HEAD`, stdout: "", stderr: "" });
+    expect(scan(base)).toMatchObject({ passed: true, logOpts: `--diff-merges=first-parent ${base}..HEAD`, stdout: "", stderr: "" });
   });
 
   test("scans the full history when the base commit is absent", () => {
     commit("a.txt", "one\n");
     expect(scan("0".repeat(40))).toMatchObject({ passed: true, logOpts: "--diff-merges=first-parent --full-history --all" });
+  });
+
+  test.each(["-diff", "binary"])("shows gitleaks a text file that .gitattributes marks %s", (attribute) => {
+    const base = commit("a.txt", "one\n");
+    commit(".gitattributes", `hidden.txt ${attribute}\n`);
+    commit("hidden.txt", "content to scan\n");
+    const run = scan(base);
+    expect(run.passed).toBe(true);
+    expect(run.shown).toContain("+content to scan");
   });
 
   test("fails when git log warns about a malformed .gitattributes line", () => {
@@ -105,8 +119,12 @@ describe("the secret scan step", () => {
     expect(scan(base, gitLogThat(`${RENAME_WARNING}\nerror: something else`, 0))).toMatchObject({ passed: false, logOpts: null });
   });
 
-  test("keeps git's text from starting a workflow command", () => {
+  test.each([
+    ["::add-mask::x", "[git] ::add-mask::x\n"],
+    ["a ##[warning]x ##[error]y", "[git] a ## [warning]x ## [error]y\n"],
+    ["a\r::warning::x", "[git] a?::warning::x\n"],
+  ])("keeps git's text %j from becoming a workflow command", (text, shown) => {
     const base = commit("a.txt", "one\n");
-    expect(scan(base, gitLogThat("::add-mask::x", 0)).stderr).toBe("[git] ::add-mask::x\n");
+    expect(scan(base, gitLogThat(text, 0)).stderr).toBe(shown);
   });
 });

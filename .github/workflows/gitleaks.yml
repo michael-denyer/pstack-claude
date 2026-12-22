@@ -49,6 +49,8 @@ jobs:
       # them when the version changes.
       # git log shows no content for a file that .gitattributes marks -diff, or
       # that holds a NUL byte, so --text makes it show every file as text.
+      # gitleaks skips a file, without an error, when its name or the name it was
+      # renamed from ends in a backslash, so fail on those too.
       # git and gitleaks print text from the commits, which the runner could
       # read as workflow commands. stop-commands turns those off for the rest of
       # the step, and the token turns them on again for the step's own error.
@@ -59,6 +61,10 @@ jobs:
           exec 2>&1
           resume_token="$(openssl rand -hex 16)"
           echo "::stop-commands::$resume_token"
+          fail() {
+            printf '\n::%s::\n::error::%s\n' "$resume_token" "$1"
+            exit 1
+          }
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             log_opts="--text --diff-merges=first-parent $BASE_SHA..HEAD"
           else
@@ -76,8 +82,12 @@ jobs:
               -e 'See "git help gc" for manual housekeeping' \
               -e 'Auto packing the repository in background for optimum performance' \
               "$git_stderr" > /dev/null; then
-            printf '\n::%s::\n' "$resume_token"
-            echo "::error::git log exited $status or wrote stderr that stops gitleaks scanning"
-            exit 1
+            fail "git log exited $status or wrote stderr that stops gitleaks scanning"
+          fi
+          names="$RUNNER_TEMP/git-log.names"
+          # shellcheck disable=SC2086
+          git log --format= --name-status -z --diff-filter=d $log_opts > "$names"
+          if LC_ALL=C tr '\n\0' ' \n' < "$names" | LC_ALL=C grep '\\$' > /dev/null; then
+            fail "gitleaks cannot scan a file whose name, or the name it was renamed from, ends in a backslash"
           fi
           gitleaks git --redact --no-banner --verbose --log-opts="$log_opts"

@@ -151,12 +151,45 @@ describe("the secret scan step", () => {
     expect(scan(base, gitLogThat(`${RENAME_WARNING}error: something else\n`, 0))).toMatchObject({ passed: false, logOpts: null });
   });
 
-  // gitleaks prints a message that it tolerates, so each of these reaches the log twice.
+  // gitleaks prints a message that it tolerates, so each of these reaches the log from the step and from gitleaks.
   test.each(["::add-mask::", "a ##[warning]", "a\r::warning::"])("keeps %j in git's messages from becoming a workflow command", (text) => {
     const base = commit("a.txt", "one\n");
     const run = scan(base, gitLogThat(text + RENAME_WARNING, 0));
     expect(run).toMatchObject({ passed: true, commands: [] });
-    expect(run.output.split(text)).toHaveLength(3);
+    expect(run.output.split(text).length).toBeGreaterThan(2);
+  });
+
+  describe("with a file name that ends in a backslash", () => {
+    const refused = { passed: false, logOpts: null, commands: ["error"] };
+    const lines = "line\n".repeat(20);
+
+    test("fails when the file is added or edited", () => {
+      const base = commit("a.txt", "one\n");
+      const added = commit("##[warning]\\", lines);
+      expect(scan(base)).toMatchObject(refused);
+      commit("##[warning]\\", `${lines}more\n`);
+      expect(scan(added)).toMatchObject(refused);
+    });
+
+    test("fails when the file is renamed to an ordinary name", () => {
+      const base = commit("old\\", lines);
+      git("mv", "old\\", "new.txt");
+      commit("new.txt", `${lines}more\n`);
+      expect(scan(base)).toMatchObject(refused);
+    });
+
+    test("passes when the file is only deleted", () => {
+      const base = commit("old\\", lines);
+      git("rm", "old\\");
+      git("commit", "-m", "delete");
+      expect(scan(base)).toMatchObject({ passed: true, commands: [] });
+    });
+
+    test("passes when the backslash is not at the end", () => {
+      const base = commit("a.txt", "one\n");
+      commit('mid\\dle "\\\n.txt', lines);
+      expect(scan(base)).toMatchObject({ passed: true, commands: [] });
+    });
   });
 
   test("turns commands on again only with a token that a commit cannot know", () => {

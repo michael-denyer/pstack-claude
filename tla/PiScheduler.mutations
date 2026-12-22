@@ -39,7 +39,7 @@ only strict w=2
 mutation stopAll seals an idle session too
 detects FreshRunNotRefused
 only strict w=2
-- /\ sealed' = (sealed \/ midRun)
+- /\ sealed' = midRun
 + /\ sealed' = TRUE
 
 # A bug this port had: Pi is busy before it emits agent_start, and a /loop typed
@@ -47,15 +47,15 @@ only strict w=2
 mutation /loop seals only once agent_start has come
 detects NoRearmByCutRun
 only strict w=2
-- /\ sealed' = (sealed \/ midRun)
-+ /\ sealed' = (sealed \/ running)
+- /\ sealed' = midRun
++ /\ sealed' = running
 
 # ...or replaced the start of a new loop.
 mutation /loop seals only once agent_start has come, so the run replaces a new loop's start
 detects StartSurvivesRuns
 only strict w=2
-- /\ sealed' = (sealed \/ midRun)
-+ /\ sealed' = (sealed \/ running)
+- /\ sealed' = midRun
++ /\ sealed' = running
 
 # A bug this port had: Pi reads idle while it prepares a prompt, and a /loop typed
 # then did not seal the slot. The run re-armed the loop /loop stop had ended.

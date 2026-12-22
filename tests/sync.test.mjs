@@ -1889,6 +1889,22 @@ describe("sync CLI", () => {
     expect(local()).toBe("port\n");
   });
 
+  test("a binary file changed on both sides fails the dry run and the real run naming its path, and nothing is written", () => {
+    const [oldText, newText, localText] = [1, 2, 3].map((byte) => Buffer.from([0, byte]));
+    const { run, pin, port, oldSha } = cli({ oldText, newText, localText, forks: declareS("policy") });
+    const failure =
+      "FAIL: binary files changed upstream and in the port cannot carry conflict markers;\n" +
+      "replace each with upstream's version or add it to exclude in tools/upstream.json, then rerun:\n" +
+      "  plugins/pstack/skills/s.md\n";
+
+    for (const result of [run("--dry-run"), run()]) {
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(failure);
+    }
+    expect(pin()).toBe(oldSha);
+    expect(readFileSync(join(port, "plugins/pstack/skills/s.md"))).toEqual(localText);
+  });
+
   test("a path collision fails the dry run and the real run naming its path, and nothing is written", () => {
     const { run, pin, oldSha, port } = cli({ oldText: "one\n", newText: "two\n", localText: "one\n" });
     const skill = join(port, "plugins/pstack/skills/s.md");

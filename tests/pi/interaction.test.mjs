@@ -561,6 +561,19 @@ describe("/loop", () => {
     expect(resultText(rearm)).toContain("Wakeup scheduled");
   });
 
+  // After /tree, Pi reads idle while other extensions' session_tree handlers run, and resolves waitForIdle only then.
+  test("a self-paced loop whose first iteration starts before Pi resolves waitForIdle can still re-arm", async () => {
+    let idle = false;
+    const { pi, ctx, run, ui } = loop({ idle: () => idle, waitForIdle: () => new Promise(() => {}) });
+    await run("watch the deploy");
+    idle = true;
+    jest.advanceTimersByTime(1_000);
+    expect(pi.userMessages).toHaveLength(1);
+    await pi.emit("agent_start", {}, ctx);
+    const rearm = await pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "/loop watch the deploy" }, { ...ctx, ui });
+    expect(resultText(rearm)).toContain("Wakeup scheduled");
+  });
+
   test("/loop stop during a manual compaction, or a start that fails, does not refuse the next run's wakeup", async () => {
     const session = busySession();
     const { pi, ctx, run, ui } = loop(session.ctx);

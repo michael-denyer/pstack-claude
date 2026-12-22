@@ -53,6 +53,9 @@ export class Scheduler {
         return;
       }
       this.wakeup = undefined;
+      // After tree navigation Pi is idle before it resolves nextIdle, and the
+      // run this delivery starts was not cut off.
+      this.sealed = false;
       deliver();
     };
     this.wakeup = setTimeout(due, seconds * 1000);

@@ -31,8 +31,10 @@ only strict w=2
 mutation agent_settled does not clear sealed
 detects SealedOnlyAgainstCutRun
 only strict w=2
-- /\ sealed' = FALSE
-+ /\ sealed' = sealed
+-   /\ running' = FALSE
+-   /\ sealed' = FALSE
++   /\ running' = FALSE
++   /\ sealed' = sealed
 
 mutation stopAll seals an idle session too
 detects FreshRunNotRefused

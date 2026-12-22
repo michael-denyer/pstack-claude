@@ -71,6 +71,12 @@
        AgentSession.waitForIdle. An SDK host that binds no command actions gets
        one that resolves at once. On such a host a seal set before agent_start
        ends at once, and the run being started can re-arm the loop.
+       Tree navigation breaks this too. It reads busy like a compaction, but
+       Pi clears that before it awaits other extensions' session_tree
+       handlers, and resolves ctx.waitForIdle() after them. A due wakeup
+       delivered in between clears the seal itself (DeliverFire). Any other
+       run that starts in between, after a /loop typed during the navigation,
+       is refused its schedule_wakeup calls until it settles.
    A11 No run starts during a manual compaction. Pi does start one there for a
        message sent with triggerTurn, such as the notice of a pstack agent that
        ends. When /loop was also typed in that compaction, that run's
@@ -226,7 +232,8 @@ Retry(w) ==
   /\ UNCHANGED <<nextW, wby, wkind, cancelled, loopVars, selfPaced, sealed, running, session, history>>
 
 \* A due wakeup on an idle session: schedule.ts#Scheduler.scheduleWakeup clears the
-\* handle, then delivers. A "/loop <prompt>" prompt is the self-paced re-arm:
+\* handle and the seal, then delivers. The seal is already clear here. A10 names the
+\* host case where it is not. A "/loop <prompt>" prompt is the self-paced re-arm:
 \* schedule.ts#schedule_wakeup made its delivery run the schedule.ts#/loop code, in
 \* the same task. It passes that code no nextIdle, so it seals nothing.
 DeliverFire(w) ==
@@ -237,8 +244,8 @@ DeliverFire(w) ==
   /\ Fire(w)
   /\ IF wkind[w] = "loop" THEN selfPaced' = TRUE /\ StopLoop
                           ELSE UNCHANGED <<selfPaced, loopVars>>
-  /\ quiet' = FALSE
-  /\ UNCHANGED <<nextW, wby, wkind, cancelled, sealed, compacting, down, cut, refusedFresh, startStolen>>
+  /\ quiet' = FALSE /\ sealed' = FALSE
+  /\ UNCHANGED <<nextW, wby, wkind, cancelled, compacting, down, cut, refusedFresh, startStolen>>
 
 \* Node: the interval's delay passes; then its callback, set in
 \* schedule.ts#Scheduler.startLoop, which fires on an idle session and drops the

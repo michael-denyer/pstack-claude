@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { parseSuiteRead } from "./check-suites.ts";
+import { restWorkflowRun } from "./rest-fixtures.test-helper.ts";
 import {
   compareRuns,
   parseWorkflowRunPages,
@@ -169,19 +170,18 @@ it("sorts same-second runs one way whatever order they arrive in", () => {
 
 describe("workflow runs identify current startup failures", () => {
   const head = "a66c327af02be3cd643c1f0a163ee00967fbc6c0";
-  const run = (fields: Record<string, unknown> = {}) => ({
-    id: 10,
-    workflow_id: 20,
-    check_suite_id: 30,
-    event: "pull_request",
-    head_sha: head,
-    status: "completed",
-    conclusion: "startup_failure",
-    created_at: "2026-11-19T10:00:00Z",
-    name: "CI",
-    html_url: "https://github.com/owner/repo/actions/runs/10",
-    ...fields,
-  });
+  const run = (fields: Record<string, unknown> = {}) =>
+    restWorkflowRun({
+      id: 10,
+      workflow_id: 20,
+      check_suite_id: 30,
+      head_sha: head,
+      conclusion: "startup_failure",
+      created_at: "2026-11-19T10:00:00Z",
+      name: "CI",
+      html_url: "https://github.com/owner/repo/actions/runs/10",
+      ...fields,
+    });
   const pages = (...runs: unknown[]) => [
     { total_count: runs.length, workflow_runs: runs },
   ];

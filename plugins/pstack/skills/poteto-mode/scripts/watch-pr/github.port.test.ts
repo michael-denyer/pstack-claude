@@ -21,6 +21,7 @@ import {
   resolveReviewThreads,
   runJson,
 } from "./github.ts";
+import { restWorkflowRun } from "./rest-fixtures.test-helper.ts";
 import { parsePrNumber, type PrContext } from "./types.ts";
 
 const context = {
@@ -316,18 +317,19 @@ describe("a workflow run between two of its jobs", () => {
         reply(`runs-${id}.json`, suiteRuns[id]);
         return `  *check-suites/${id}/check-runs*) cat '${directory}/runs-${id}.json' ;;`;
       });
-      const workflowRuns = Object.entries(paths).map(([id, path]) => ({
-        id: Number(id) + 1000,
-        workflow_id: Number(id) + 2000,
-        check_suite_id: Number(id),
-        event: path.startsWith("dynamic/") ? "dynamic" : "pull_request",
-        head_sha: head,
-        status: "in_progress",
-        conclusion: null,
-        created_at: ago(5),
-        name: path,
-        path,
-      }));
+      const workflowRuns = Object.entries(paths).map(([id, path]) =>
+        restWorkflowRun({
+          id: Number(id) + 1000,
+          workflow_id: Number(id) + 2000,
+          check_suite_id: Number(id),
+          event: path.startsWith("dynamic/") ? "dynamic" : "pull_request",
+          head_sha: head,
+          conclusion: null,
+          created_at: ago(5),
+          name: path,
+          path,
+        })
+      );
       reply("workflow-runs.json", [
         { total_count: workflowRuns.length, workflow_runs: workflowRuns },
       ]);

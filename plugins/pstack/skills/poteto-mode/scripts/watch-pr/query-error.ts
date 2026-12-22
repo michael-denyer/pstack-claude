@@ -38,3 +38,23 @@ export function missing(path: string, value?: unknown): never {
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+export function record(value: unknown, path: string): Record<string, unknown> {
+  if (!isRecord(value)) missing(path, value);
+  return value;
+}
+
+export function list(value: unknown, path: string): readonly unknown[] {
+  if (!Array.isArray(value)) missing(path, value);
+  return value;
+}
+
+/** Accepts an empty string, which landing.ts's nonEmptyText rejects. */
+export function string(value: unknown, path: string): string {
+  if (typeof value !== "string") missing(path, value);
+  return value;
+}
+
+export function optionalString(value: unknown, path: string): string | null {
+  return value === null ? null : string(value, path);
+}

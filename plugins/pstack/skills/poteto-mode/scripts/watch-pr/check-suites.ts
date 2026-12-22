@@ -1,5 +1,5 @@
 import { isRecord, missing } from "./query-error.ts";
-import { text } from "./landing.ts";
+import { nonEmptyText } from "./landing.ts";
 import type {
   CheckRead,
   PrContext,
@@ -11,6 +11,7 @@ import {
   agentSuiteIds,
   mergeWorkflowRunChecks,
   resolveWorkflowRunChecks,
+  type HeadRuns,
 } from "./workflow-runs.ts";
 
 export interface ActionsSuiteEvidence {
@@ -78,12 +79,12 @@ export function betweenJobsCheck(
       missing("check_runs", page);
     for (const run of page.check_runs) {
       if (!isRecord(run)) missing("check run", run);
-      const status = text(run.status, "check run.status").toLowerCase();
+      const status = nonEmptyText(run.status, "check run.status").toLowerCase();
       const done = status === "completed";
       finished ||= done;
       unstarted ||= !done && status !== "in_progress";
       const field = done ? "completed_at" : "started_at";
-      const at = text(
+      const at = nonEmptyText(
         run[field],
         `check run.${field} of ${done ? "a completed" : "an unfinished"} run`
       );
@@ -236,10 +237,13 @@ export function parseSuiteRead(
           continue;
         }
       }
-      const status = text(value.status, "check suite.status").toLowerCase();
+      const status = nonEmptyText(
+        value.status,
+        "check suite.status"
+      ).toLowerCase();
       const conclusion =
         status === "completed"
-          ? text(
+          ? nonEmptyText(
               value.conclusion,
               "check suite.conclusion of a completed suite"
             ).toLowerCase()
@@ -299,7 +303,7 @@ export function suiteReadOf(parsed: ParsedSuiteRead): SuiteRead {
 export async function readUnsettledSuites(args: {
   /** Every page of a REST list, parsed. `label` names the read in an error. */
   readonly slurp: (path: string, label?: string) => Promise<unknown>;
-  readonly workflowRunPages: () => Promise<unknown>;
+  readonly workflowRunPages: () => Promise<HeadRuns>;
   readonly now: () => number;
   readonly context: PrContext;
   readonly head: string;
@@ -329,9 +333,9 @@ export async function readUnsettledSuites(args: {
     if (check !== null) betweenJobs.push({ suiteId: suite.id, check });
   }
   // gh does not list Copilot's code review, whose job starts queued.
-  let workflowPages = betweenJobs.length > 0 ? await workflowRunPages() : null;
+  let headRuns = betweenJobs.length > 0 ? await workflowRunPages() : null;
   const agents: ReadonlySet<number | null> =
-    workflowPages === null ? new Set() : agentSuiteIds(workflowPages, head);
+    headRuns === null ? new Set() : agentSuiteIds(headRuns);
   const parsed = {
     ...read,
     entries: [
@@ -340,9 +344,9 @@ export async function readUnsettledSuites(args: {
     ],
   };
   if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
-  workflowPages ??= await workflowRunPages();
+  headRuns ??= await workflowRunPages();
   return mergeWorkflowRunChecks(
     parsed,
-    resolveWorkflowRunChecks(workflowPages, parsed, head)
+    resolveWorkflowRunChecks(headRuns, parsed)
   );
 }

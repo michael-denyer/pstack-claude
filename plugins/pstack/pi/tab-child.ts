@@ -3,8 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { AGENTS_ENTRY, NOTICE_TYPE } from "./agent-text.ts";
 import { alive, type ChildExit } from "./child.ts";
+import { AGENTS_ENTRY, NOTICE_TYPE } from "./config.ts";
 import { envScript, jsonLines, replyOf } from "./hc-child.ts";
 
 export const SETTLE_POLL_MS = 500;

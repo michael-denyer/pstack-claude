@@ -10,7 +10,7 @@ import {
   oneOf,
   parseContext,
   parseLandingRevision,
-  text,
+  nonEmptyText,
 } from "./landing.ts";
 import {
   classifyPr,
@@ -811,8 +811,8 @@ describe("landing validators", () => {
       "landing record must be an object",
     ],
     [
-      "text",
-      () => text("", "headRefOid"),
+      "nonEmptyText",
+      () => nonEmptyText("", "headRefOid"),
       "headRefOid must be a non-empty string",
     ],
     [
@@ -853,7 +853,7 @@ describe("landing validators", () => {
   it("returns valid values unchanged", () => {
     const fields = { key: 1 };
     expect(object(fields, "fields")).toBe(fields);
-    expect(text("head", "headRefOid")).toBe("head");
+    expect(nonEmptyText("head", "headRefOid")).toBe("head");
     expect(nullableText(null, "queue entry id")).toBeNull();
     expect(oneOf("MERGED", ["OPEN", "MERGED"], "PR state")).toBe("MERGED");
     expect(flag(false, "autoMerge state")).toBe(false);

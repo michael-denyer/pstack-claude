@@ -315,6 +315,26 @@ describe("a suite read whose workflow-run answer is malformed", () => {
       });
   });
 
+  it("dates a startup-failed suite with no listed run by the reader's clock", async () => {
+    const unlisted = (updated_at: string) =>
+      read(
+        {
+          id: 30,
+          status: "completed",
+          conclusion: "startup_failure",
+          latest_check_runs_count: 0,
+          updated_at,
+        },
+        [{ workflow_runs: [] }]
+      );
+    await expect(unlisted("2026-12-09T11:59:55Z")).rejects.toMatchObject({
+      failure: { kind: "missing-field", retryable: true },
+    });
+    expect((await unlisted("2026-12-09T11:50:00Z")).checks).toMatchObject([
+      { kind: "failed", reportedState: "STARTUP_FAILURE" },
+    ]);
+  });
+
   it("names the runs when a startup-failed suite has no id either", async () => {
     const startupFailure = {
       id: null,

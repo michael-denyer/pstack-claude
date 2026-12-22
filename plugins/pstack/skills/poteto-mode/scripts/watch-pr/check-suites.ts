@@ -25,6 +25,7 @@ export interface StartupFailureSuite {
   readonly rawId: unknown;
   readonly latestCheckRunsCount: number | null;
   readonly rawRunsCount: unknown;
+  readonly rawUpdatedAt: unknown;
 }
 
 export interface SuiteCheckEntry {
@@ -262,6 +263,7 @@ export function parseSuiteRead(
             rawId: value.id,
             latestCheckRunsCount: runs,
             rawRunsCount: value.latest_check_runs_count,
+            rawUpdatedAt: value.updated_at,
           });
       }
       const check = classifySuite(
@@ -347,6 +349,6 @@ export async function readUnsettledSuites(args: {
   headRuns ??= await workflowRunPages();
   return mergeWorkflowRunChecks(
     parsed,
-    resolveWorkflowRunChecks(headRuns, parsed)
+    resolveWorkflowRunChecks(headRuns, parsed, args.now())
   );
 }

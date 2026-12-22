@@ -5,6 +5,7 @@ import {
   compareRuns,
   parseWorkflowRunPages,
   resolveWorkflowRunChecks,
+  UNLISTED_RUN_GRACE_MS,
   type RunOrderKey,
 } from "./workflow-runs.ts";
 
@@ -185,6 +186,7 @@ describe("workflow runs identify current startup failures", () => {
   const pages = (...runs: unknown[]) => [
     { total_count: runs.length, workflow_runs: runs },
   ];
+  const suiteFinished = "2026-11-19T10:00:00Z";
   const suitePages = (
     count = 0,
     successors: Record<string, unknown>[] = []
@@ -199,20 +201,28 @@ describe("workflow runs identify current startup failures", () => {
           conclusion: "startup_failure",
           app: { slug: "github-actions" },
           latest_check_runs_count: count,
+          updated_at: suiteFinished,
         },
         ...successors,
       ],
     },
   ];
+  const resolution = (
+    workflowPages: unknown,
+    suites: unknown,
+    checksRead: "reported" | "no-checks",
+    sinceFinished = 0
+  ) =>
+    resolveWorkflowRunChecks(
+      parseWorkflowRunPages(workflowPages, head),
+      parseSuiteRead(suites, head, checksRead),
+      Date.parse(suiteFinished) + sinceFinished
+    );
   const resolve = (
     workflowPages: unknown,
     suites: unknown,
     checksRead: "reported" | "no-checks" = "reported"
-  ) => {
-    const read = parseSuiteRead(suites, head, checksRead);
-    const headRuns = parseWorkflowRunPages(workflowPages, head);
-    return resolveWorkflowRunChecks(headRuns, read).checks;
-  };
+  ) => resolution(workflowPages, suites, checksRead).checks;
 
   it("blocks on a current startup failure beside reported checks", () => {
     expect(resolve(pages(run()), suitePages())).toMatchObject([
@@ -281,14 +291,65 @@ describe("workflow runs identify current startup failures", () => {
       ).toThrow(/check suite.latest_check_runs_count/);
   });
 
-  it("fails closed when a failed zero-run suite has no matching workflow row", () => {
-    for (const workflowPages of [
-      pages(),
-      pages({ ...run(), check_suite_id: 999, conclusion: "success" }),
-    ])
-      expect(() => resolve(workflowPages, suitePages())).toThrow(
-        /workflow runs for failed check suite/
-      );
+  // GitHub can list a run seconds after its suite, and it stops listing some
+  // runs altogether: 29 of 679 grafana/grafana heads had a suite that failed
+  // to start and no run for it (2026-12-22).
+  it("retries a failed zero-run suite with no listed run while the suite is new, then reports the suite", () => {
+    for (const checksRead of ["reported", "no-checks"] as const)
+      for (const workflowPages of [
+        pages(),
+        pages({ ...run(), check_suite_id: 999, conclusion: "success" }),
+      ]) {
+        expect(() =>
+          resolution(
+            workflowPages,
+            suitePages(),
+            checksRead,
+            UNLISTED_RUN_GRACE_MS
+          )
+        ).toThrow(/workflow runs for failed check suite/);
+        const settled = resolution(
+          workflowPages,
+          suitePages(),
+          checksRead,
+          UNLISTED_RUN_GRACE_MS + 1
+        );
+        expect(settled.checks).toEqual([
+          {
+            kind: "failed",
+            source: "check-suites",
+            name: "GitHub Actions check suite",
+            reportedState: "STARTUP_FAILURE",
+            description:
+              "failed to start; GitHub does not list its workflow run",
+            link: "",
+            workflow: "",
+          },
+        ]);
+        expect(settled.ownedSuiteIds).toEqual(new Set([30]));
+      }
+  });
+
+  it("still names the listed failed starts beside one with no listed run", () => {
+    const listed = { ...suitePages()[0].check_suites[0], id: 31 };
+    expect(
+      resolution(
+        pages(run({ check_suite_id: 31 })),
+        suitePages(0, [listed]),
+        "reported",
+        UNLISTED_RUN_GRACE_MS + 1
+      ).checks.map((check) => check.name)
+    ).toEqual(["GitHub Actions check suite", "CI workflow"]);
+  });
+
+  it("fails closed when it cannot date a suite with no listed run", () => {
+    for (const updated_at of [undefined, null, "yesterday"]) {
+      const [page] = suitePages();
+      const undated = [
+        { ...page, check_suites: [{ ...page.check_suites[0], updated_at }] },
+      ];
+      expect(() => resolve(pages(), undated)).toThrow(/check suite.updated_at/);
+    }
   });
 
   it("uses display title and path when the workflow name is null", () => {
@@ -462,7 +523,8 @@ describe("workflow runs identify current startup failures", () => {
     expect(
       resolveWorkflowRunChecks(
         parseWorkflowRunPages(pages(...grafanaRuns), grafanaHead),
-        parsed
+        parsed,
+        Date.parse(suiteFinished)
       ).checks
     ).toEqual([]);
   });

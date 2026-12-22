@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { AgentRunner } from "../../plugins/pstack/pi/agents.ts";
 import { findPiPackage } from "../../tools/pi-package.mjs";
@@ -42,10 +43,11 @@ describe.skipIf(!piDir || noNode)("installed Pi child startup", () => {
   }
 });
 
-// Pi marks a session busy, then runs automatic compaction and the
-// before_agent_start hooks, and only then emits agent_start. /compact also
-// marks it busy, with no run behind it. Only Pi can show that order.
-describe.skipIf(!piDir || noNode)("/loop typed into an installed Pi that is busy with no run started yet", () => {
+// Pi runs the input hooks and checks the sign-in, then marks the session busy,
+// then runs automatic compaction and the before_agent_start hooks, and only then
+// emits agent_start. /compact also marks it busy, with no run behind it. Only Pi
+// can show that order.
+describe.skipIf(!piDir || noNode)("/loop typed into an installed Pi with no run started yet", () => {
   async function withPi(fn) {
     const { w } = setup();
     // Keep no recent tokens, so a one-turn session is big enough to compact.
@@ -73,30 +75,88 @@ describe.skipIf(!piDir || noNode)("/loop typed into an installed Pi that is busy
   const refused = { refused: true };
   const scheduled = expect.objectContaining({ delaySeconds: 60 });
 
-  test("/loop <prompt> while a run is starting starts once that run settles, and its own run re-arms", async () => {
-    await withPi(async ({ session, type, held, wakeups, userTexts }) => {
-      await type("/hold before_agent_start");
-      await type("/loop old");
-      await held("before_agent_start");
-      await type("/loop new");
-      await type("/release");
-      await session.until(() => wakeups().length === 2, 10_000, "the new loop's first run");
-      expect(userTexts()).toEqual(["old", "new"]);
-      expect(wakeups()).toEqual([refused, scheduled]);
+  for (const [when, hook] of [["Pi prepares a prompt", "input"], ["a run is starting", "before_agent_start"]]) {
+    test(`/loop <prompt> while ${when} starts once that run settles, and its own run re-arms`, async () => {
+      await withPi(async ({ session, type, held, wakeups, userTexts }) => {
+        await type(`/hold ${hook}`);
+        await type("/loop old");
+        await held(hook);
+        await type("/loop new");
+        // The new loop's start is due at once, and has to wait.
+        await sleep(200);
+        await type(`/release ${hook}`);
+        await session.until(() => wakeups().length === 2, 10_000, "the new loop's first run");
+        expect(userTexts()).toEqual(["old", "new"]);
+        expect(wakeups()).toEqual([refused, scheduled]);
+      });
+    }, 30000);
+
+    test(`/loop stop while ${when} ends the loop, and the next run can schedule a wakeup`, async () => {
+      await withPi(async ({ session, type, held, wakeups }) => {
+        await type(`/hold ${hook}`);
+        await type("/loop old");
+        await held(hook);
+        await type("/loop stop");
+        await type(`/release ${hook}`);
+        await session.idle(0, 10_000);
+        expect(wakeups()).toEqual([refused]);
+        await session.run("next", 10_000);
+        expect(wakeups()).toEqual([refused, scheduled]);
+      });
+    }, 30000);
+  }
+
+  test("/loop stop while Pi prepares a prompt that an input hook then keeps does not refuse the next run's wakeup", async () => {
+    await withPi(async ({ session, type, held, wakeups }) => {
+      await type("/hold input");
+      const kept = type("kept");
+      await held("input");
+      await type("/loop stop");
+      await type("/release input drop");
+      await kept;
+      // /loop looks every 50 ms whether Pi is done with the prompt.
+      await sleep(500);
+      await session.run("next", 10_000);
+      expect(wakeups()).toEqual([scheduled]);
     });
   }, 30000);
 
-  test("/loop stop while a run is starting ends the loop, and the next run can schedule a wakeup", async () => {
+  test("/loop stop during a run also applies to a prompt Pi is still preparing when that run settles", async () => {
     await withPi(async ({ session, type, held, wakeups }) => {
       await type("/hold before_agent_start");
       await type("/loop old");
       await held("before_agent_start");
+      await type("/hold input");
+      const second = type("second");
+      await held("input");
       await type("/loop stop");
-      await type("/release");
+      await type("/release before_agent_start");
       await session.idle(0, 10_000);
-      expect(wakeups()).toEqual([refused]);
+      await type("/release input");
+      await second;
+      await session.until(() => wakeups().length === 2, 10_000, "the second prompt's run");
       await session.run("next", 10_000);
-      expect(wakeups()).toEqual([refused, scheduled]);
+      expect(wakeups()).toEqual([refused, refused, scheduled]);
+    });
+  }, 30000);
+
+  test("/loop stop during /compact applies to a prompt Pi is still preparing", async () => {
+    await withPi(async ({ session, type, held, wakeups }) => {
+      await session.run("first", 10_000);
+      await type("/hold input");
+      const second = type("second");
+      await held("input");
+      await type("/hold session_before_compact");
+      const compacted = session.command("compact");
+      await held("session_before_compact");
+      await type("/loop stop");
+      await type("/release session_before_compact");
+      await compacted;
+      await type("/release input");
+      await second;
+      await session.until(() => wakeups().length === 2, 10_000, "the second prompt's run");
+      await session.run("next", 10_000);
+      expect(wakeups()).toEqual([scheduled, refused, scheduled]);
     });
   }, 30000);
 
@@ -107,7 +167,7 @@ describe.skipIf(!piDir || noNode)("/loop typed into an installed Pi that is busy
       const compacted = session.command("compact");
       await held("session_before_compact");
       await type("/loop stop");
-      await type("/release");
+      await type("/release session_before_compact");
       await compacted;
       await session.run("next", 10_000);
       expect(wakeups()).toEqual([scheduled, scheduled]);

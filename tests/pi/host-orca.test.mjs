@@ -124,13 +124,26 @@ describe("pi agent host: orca", () => {
     expect(orcaCalls(w)).toEqual([["worktree", "show", `--worktree=path:${w.cwd}`, "--json"]]);
   });
 
-  test("without a workspace id and without the Orca CLI, as on macOS with no orca on PATH, agents run as RPC children", async () => {
+  test.each([
+    ["missing, as on macOS with no orca on PATH", "no-such-orca"],
+    ["on a path that runs through a file", "a-file/orca"],
+  ])("without a workspace id and with the Orca CLI %s, agents run as RPC children", async (_, cli) => {
     const { w, pi, ctx } = setup({ sheet });
-    const env = { ...outsideOrca(w), ORCA_STRUCTURED_SESSION: "1", ORCA_CLI_COMMAND: join(w.cwd, "..", "no-such-orca"), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
+    writeFileSync(join(w.cwd, "..", "a-file"), "");
+    const env = { ...outsideOrca(w), ORCA_STRUCTURED_SESSION: "1", ORCA_CLI_COMMAND: join(w.cwd, "..", cli), ORCA_WORKTREE_ID: undefined, ORCA_WORKSPACE_ID: undefined };
     const result = await withEnv(env, () => pi.call("agent", { description: "no cli", prompt: "x" }, ctx));
     expect(result.details.status).toBe("completed");
     expect(pi.entries.at(-1).data.agent.host).toBe("rpc");
     expect(modes(w)).toEqual(["rpc"]);
+  });
+
+  test("an Orca CLI path that runs through a file fails an agent only Orca can run, with an error that names the path", async () => {
+    const { w, pi, ctx } = setup({ sheet });
+    const file = join(w.cwd, "..", "a-file");
+    writeFileSync(file, "");
+    const result = await withEnv({ ...inOrca(w), ORCA_CLI_COMMAND: join(file, "orca") }, () => pi.call("agent", { description: "no cli", prompt: "x" }, ctx));
+    expect(result.details.status).toBe("failed");
+    expect(resultText(result)).toContain(`cannot start ${join(file, "orca")}: not a directory (ENOTDIR)`);
   });
 
   test("without a workspace id, a worktree show that Orca does not answer in time leaves the agent an RPC child, and Pi's event loop runs while it waits", async () => {
@@ -210,6 +223,21 @@ describe("pi agent host: orca", () => {
     expect(resultText(result)).toContain(`worktree: ${path} (branch agent-${agent.id}; Orca keeps it until you remove the workspace, e.g. with the Orca CLI's worktree rm)`);
     expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: path, branch: `agent-${agent.id}` });
   });
+
+  test("messages on their way or waiting when the agent is stopped are reported as not delivered", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    script(w, { hang: true, delay: { "terminal send": 1000 } });
+    await withEnv(inOrca(w), async () => {
+      const { details } = await pi.call("agent", { description: "worker", prompt: "start", run_in_background: true }, ctx);
+      await waitFor(() => tabs(w).length === 2);
+      const sent = ["first", "second"].map((message) => pi.call("send_message", { to: details.agentId, message }, ctx).then(() => "delivered", (e) => e.message));
+      await waitFor(() => callsOf(w, "terminal send").length === 1);
+      await pi.call("stop_agent", { id: details.agentId }, ctx);
+      const notDelivered = `Agent ${details.agentId} was stopped before it read the message; it was not delivered.`;
+      expect(await Promise.all(sent)).toEqual([notDelivered, notDelivered]);
+      expect(callsOf(w, "terminal send")).toHaveLength(1);
+    });
+  }, 15_000);
 
   test("a finished worktree agent resumes in its workspace, with no second one, in a tab inside Orca and as an RPC child outside", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });

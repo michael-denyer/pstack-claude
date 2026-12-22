@@ -198,6 +198,28 @@ describe("TabChild in an Orca tab", () => {
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: short" });
   }, 15_000);
 
+  test("a second steer waits for the first, so pi reads them in the order they were sent", async () => {
+    const run = launch("start", { script: { steers: 2, messages: { first: { delay: { "terminal send": 1000 } } } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 1);
+    const taken = { kind: "taken" };
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([taken, taken]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: first | second" });
+  }, 15_000);
+
+  for (const [what, first, outcome, script] of [
+    ["Orca never answers", "first", "missed", { delay: { "terminal send": 20_000 } }],
+    ["Orca fails", "first", "missed", { fail: { "terminal send": "no pane" } }],
+    ["refused for its length", "x".repeat(2 * 1024 * 1024), "refused", {}],
+  ]) {
+    test(`a steer ${what} neither holds up nor drops the one behind it`, async () => {
+      const run = launch("start", { callMs: 1_000, script: { steers: 1, messages: { first: script } } });
+      await waitFor(() => run.started.length === 1 && run.pi().length === 1);
+      const outcomes = await Promise.all([run.child.steer(first), run.child.steer("second")]);
+      expect(outcomes.map(({ kind }) => kind)).toEqual([outcome, "taken"]);
+      expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: second" });
+    }, 15_000);
+  }
+
   test("a steer Orca accepts only after the run has settled on it is taken, so it is not sent again", async () => {
     const run = launch("start", { script: { awaitSteer: true, slow: { "terminal send": 4_000 } } });
     await waitFor(() => run.started.length === 1);

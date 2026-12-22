@@ -215,6 +215,17 @@ describe("agent tool", () => {
     expect(git("branch", "--list").split("\n")).toHaveLength(1);
     expect(w.invocations()).toEqual([]);
   });
+
+  test("an agent whose directory is now a file fails with an error that names it", async () => {
+    const { w, pi, ctx } = setup();
+    rmSync(w.cwd, { recursive: true });
+    writeFileSync(w.cwd, "");
+    const launch = (params) => pi.call("agent", { description: "no directory", prompt: "x", ...params }, ctx);
+    const named = `in ${w.cwd}: not a directory (ENOTDIR)`;
+    await expect(launch({ isolation: "worktree" })).rejects.toThrow(named);
+    await expect(launch({})).rejects.toThrow(named);
+    expect(pi.entries.at(-1).data.status).toBe("failed");
+  });
 });
 
 describe("model resolution", () => {

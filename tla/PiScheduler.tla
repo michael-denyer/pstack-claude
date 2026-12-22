@@ -202,7 +202,7 @@ Cmd(c) ==
   LET midRun == ~Idle \/ run = "transit" IN
   /\ ~down
   /\ compacting => CompactCmd
-  /\ sealed' = (sealed \/ midRun)                                      \* stopAll(busy)
+  /\ sealed' = midRun                                                  \* stopAll(busy)
   /\ selfPaced' = (c = "dynamic")                                      \* stopAll, then schedule.ts#Scheduler.startSelfPaced
   /\ IF c = "fixed" THEN StartLoop ELSE StopLoop                       \* stopAll, then startLoop
   /\ IF c # "stop" /\ midRun THEN Arm(IF compacting THEN "compact" ELSE "cmd", "plain") ELSE Cancel  \* stopAll, then scheduleWakeup

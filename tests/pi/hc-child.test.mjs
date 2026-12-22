@@ -101,7 +101,7 @@ describe("HcChild on a fake hc", () => {
   });
 
   test("a steer goes to a working child only, and the run ends on the steered reply", async () => {
-    const run = launch("start", { awaitSteer: true });
+    const run = launch("start", { steers: 1 });
     await waitFor(run.working);
     expect(await run.child.steer("--help me")).toEqual({ kind: "taken" });
     expect(run.calls("send").at(-1)).toEqual(["send", "--json", "--if", "working", "--", "a1", "--help me"]);
@@ -118,11 +118,47 @@ describe("HcChild on a fake hc", () => {
   });
 
   test("a steer hc answers only after the run has settled is not taken", async () => {
-    const run = launch("start", { awaitSteer: true, slow: { steer: 3000 } });
+    const run = launch("start", { steers: 1, slow: { steer: 3000 } });
     await waitFor(run.working);
     const steer = run.child.steer("late");
     expect((await run.child.exited).settled).toBe(true);
     expect((await steer).kind).toBe("missed");
+  }, 15_000);
+
+  test("a second steer waits for the first, so pi reads them in the order they were sent", async () => {
+    const run = launch("start", { steers: 2, messages: { first: { delay: { steer: 1000 } } } });
+    await waitFor(run.working);
+    const taken = { kind: "taken" };
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([taken, taken]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: first | second" });
+  }, 15_000);
+
+  test("a steer hc fails neither holds up nor drops the one behind it", async () => {
+    const run = launch("start", { steers: 1, messages: { first: { fail: { steer: "no such agent" } } } });
+    await waitFor(run.working);
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([{ kind: "missed" }, { kind: "taken" }]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: second" });
+  }, 15_000);
+
+  test("a steer hc never answers is given up when the run settles, and the one behind it is never sent", async () => {
+    const run = launch("start", { replyDelay: 1000, delay: { steer: 60_000 } });
+    await waitFor(run.working);
+    const missed = { kind: "missed" };
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([missed, missed]);
+    expect(run.calls("send").map((argv) => argv.at(-1))).toEqual(["start", "first"]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "reply to start" });
+  }, 15_000);
+
+  test("a steer in flight or waiting its turn when the run is ended is not taken, and the waiting one is never sent", async () => {
+    const run = launch("start", { hang: true, delay: { steer: 1000 } });
+    await waitFor(run.working);
+    const steers = [run.child.steer("first"), run.child.steer("second")];
+    await waitFor(() => run.calls("send").length === 2);
+    run.child.end(300);
+    const missed = { kind: "missed" };
+    expect(await Promise.all([...steers, run.child.steer("third")])).toEqual([missed, missed, missed]);
+    expect(run.calls("send").map((argv) => argv.at(-1))).toEqual(["start", "first"]);
+    await run.child.exited;
   }, 15_000);
 
   test("end during a run ends pi and removes the terminal, with no screen in the result", async () => {

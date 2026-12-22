@@ -211,6 +211,21 @@ describe("pi agent host: orca", () => {
     expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: path, branch: `agent-${agent.id}` });
   });
 
+  test("messages on their way or waiting when the agent is stopped are reported as not delivered", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: tabPi });
+    script(w, { hang: true, delay: { "terminal send": 1000 } });
+    await withEnv(inOrca(w), async () => {
+      const { details } = await pi.call("agent", { description: "worker", prompt: "start", run_in_background: true }, ctx);
+      await waitFor(() => tabs(w).length === 2);
+      const sent = ["first", "second"].map((message) => pi.call("send_message", { to: details.agentId, message }, ctx).then(() => "delivered", (e) => e.message));
+      await waitFor(() => callsOf(w, "terminal send").length === 1);
+      await pi.call("stop_agent", { id: details.agentId }, ctx);
+      const notDelivered = `Agent ${details.agentId} was stopped before it read the message; it was not delivered.`;
+      expect(await Promise.all(sent)).toEqual([notDelivered, notDelivered]);
+      expect(callsOf(w, "terminal send")).toHaveLength(1);
+    });
+  }, 15_000);
+
   test("a finished worktree agent resumes in its workspace, with no second one, in a tab inside Orca and as an RPC child outside", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
     gitRepo(w.cwd);

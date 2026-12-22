@@ -49,7 +49,6 @@ export interface OrcaWorkspace {
 export class OrcaTerminal implements TabTerminal {
   readonly name = "Orca";
   readonly envPrefix = "ORCA_";
-  readonly sendsInTurn = false;
   readonly errorText = orcaError;
 
   constructor(

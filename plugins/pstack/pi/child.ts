@@ -1,9 +1,12 @@
-import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { type ChildProcessByStdio, spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import type { RpcCommand } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+
+import type { RunningRecord } from "./agents.ts";
 
 const STDERR_CAP = 8 * 1024;
 const CLOSE_AFTER_EXIT_MS = 2000;
@@ -339,3 +342,67 @@ export function terminateGroup(pid: number, ours: () => boolean, graceMs: number
     void exited?.then(settled, settled);
   });
 }
+
+// What the system records about a live process, or undefined when it cannot
+// say. Neither value is the process's to change, unlike its arguments: pi sets
+// its title, and ps then shows that in their place. Linux keeps both in /proc,
+// the start as clock ticks since boot. ps works its start time out from the
+// wall clock there, so a clock change moves it, and ps is asked only where
+// /proc is missing, with the locale and time zone pinned so the text is the
+// same on every read.
+export function inspect(pid: number): { parentPid: number; start: string } | undefined {
+  let stat = "";
+  try {
+    stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+  } catch {}
+  // State, parent pid, and 17 more fields up to the start time. They follow
+  // the command name, which is in parentheses and may hold any character.
+  const proc = /^ \S (\d+)(?: \S+){17} (\d+) /.exec(stat.slice(stat.lastIndexOf(")") + 1));
+  if (proc) return { parentPid: Number(proc[1]), start: proc[2] };
+  const ps = spawnSync("ps", ["-o", "ppid=", "-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+  const m = ps.status === 0 ? /^\s*(\d+)\s+(\S.*\S)\s*$/.exec(ps.stdout) : null;
+  return m ? { parentPid: Number(m[1]), start: m[2] } : undefined;
+}
+
+// How a restored session finds out what became of a run, and ends one nobody holds.
+export interface HostPolicy {
+  // Fills in what the record lacks, before the first look at it.
+  identify?(record: RunningRecord): RunningRecord;
+  fate(record: RunningRecord): Fate;
+  reap(record: RunningRecord, killGraceMs: number): Promise<Fate>;
+  notEnded(record: RunningRecord): string;
+}
+
+// A process host's run is the process the record names by pid and start time. An
+// hc record written before its pid takes both from hc, in hcPolicy.
+function processPolicy(launcherHolds: (processParentPid: number, record: RunningRecord) => boolean): HostPolicy {
+  const fate = (record: RunningRecord): Fate => {
+    const { pid, pidStart, parentPid } = record;
+    if (pid === undefined || !alive(pid)) return "gone";
+    const info = inspect(pid);
+    if (info && pidStart !== undefined && info.start !== pidStart) return "gone";
+    // With no word from the system, two live pids keep the record: calling a
+    // live agent stopped would let a message start a second process on its session.
+    const launcherHasIt = info ? launcherHolds(info.parentPid, record) : alive(parentPid);
+    if (parentPid !== process.pid && launcherHasIt) return "kept";
+    return info && info.start === pidStart ? "orphan" : "unknown";
+  };
+  return {
+    fate,
+    // Stops an orphan process, by its group so the bash command it has running goes too.
+    // No other fate is signalled: a pid that may have been reused is not ours to hit.
+    async reap(record, killGraceMs) {
+      if (record.pid !== undefined) await terminateGroup(record.pid, () => fate(record) === "orphan", killGraceMs);
+      return fate(record);
+    },
+    notEnded: ({ pid }) => `previous process (pid ${pid}) has not exited`,
+  };
+}
+
+export const processHeldByParent = processPolicy((processParentPid, { parentPid }) => processParentPid === parentPid);
+// A terminal's program is a child of its terminal server (herdr-core, Orca, Rex), not of the pi that launched it.
+export const terminalHeldByParent = processPolicy((_, { parentPid, parentStart }) => {
+  // A launcher the system will not describe falls back to the alive check, as one with no recorded start does.
+  const launcher = parentStart === undefined ? undefined : inspect(parentPid);
+  return launcher ? launcher.start === parentStart : alive(parentPid);
+});

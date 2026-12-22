@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit, type Fate, type HostCheckout } from "./child.ts";
+import { alive, type ChildExit, type HostCheckout, type HostPolicy } from "./child.ts";
 
 const PROTOCOL = "2025-06-18";
 const WAIT_MS = 30_000;
@@ -267,16 +267,14 @@ export async function cancelOrphan(orphan: T3Task | T3Request): Promise<boolean>
   }
 }
 
-type T3Record = { parentPid: number; t3TaskId?: string; t3RequestId?: string; agent: { description: string; t3ThreadId?: string } };
-
-export const t3Host = {
-  fate: ({ t3TaskId, t3RequestId, parentPid }: T3Record): Fate =>
+export const t3Policy: HostPolicy = {
+  fate: ({ t3TaskId, t3RequestId, parentPid }) =>
     t3TaskId === undefined && t3RequestId === undefined ? "gone" : parentPid !== process.pid && alive(parentPid) ? "kept" : "orphan",
-  reap: async ({ t3TaskId, t3RequestId, agent }: T3Record): Promise<Fate> => {
+  reap: async ({ t3TaskId, t3RequestId, agent }) => {
     const orphan = t3TaskId && agent.t3ThreadId ? { taskId: t3TaskId, threadId: agent.t3ThreadId } : t3RequestId && { requestId: t3RequestId, title: agent.description };
     return orphan && (await cancelOrphan(orphan)) ? "gone" : "orphan";
   },
-  notEnded: ({ t3TaskId, t3RequestId }: T3Record): string => `T3 Code task ${t3TaskId ?? `of launch request ${t3RequestId}`} has not been cancelled`,
+  notEnded: ({ t3TaskId, t3RequestId }) => `T3 Code task ${t3TaskId ?? `of launch request ${t3RequestId}`} has not been cancelled`,
 };
 
 async function settled(mcp: T3Mcp, threadId: string, runId?: string, signal?: AbortSignal): Promise<void> {

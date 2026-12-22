@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DEFAULT_CALL_TIMEOUT_MS, DEFAULT_CREATE_TIMEOUT_MS, OrcaChild, orcaSession, SETTLE_POLL_MS, settledRun, withOrcaTimeouts } from "../../plugins/pstack/pi/orca-child.ts";
-import { envScript } from "../../plugins/pstack/pi/tab-child.ts";
+import { OrcaChild, orcaSession } from "../../plugins/pstack/pi/orca-child.ts";
+import { envScript, SETTLE_POLL_MS, settledRun } from "../../plugins/pstack/pi/tab-child.ts";
 import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
@@ -39,7 +39,7 @@ const kill = (pid) => {
 };
 const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
 
-function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", create, repo = false, extraOpts = () => ({}) } = {}) {
+function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", callMs = 10_000, create, repo = false, extraOpts = () => ({}) } = {}) {
   const root = scratchDir();
   const cwd = join(root, cwdName);
   const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
@@ -59,9 +59,10 @@ function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, c
       env,
       files: join(identity.sessionDir, "a1"),
       graceMs: GRACE,
+      callMs,
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
-      create,
+      create: create && { timeoutMs: 60_000, ...create },
       ...extraOpts(identity),
     },
     prompt,
@@ -185,21 +186,14 @@ describe("OrcaChild", () => {
     expect(run.calls("send")).toEqual([]);
   });
 
-  test("default Orca call and worktree-create timeouts stay at 10 s and 60 s", () => {
-    expect(DEFAULT_CALL_TIMEOUT_MS).toBe(10_000);
-    expect(DEFAULT_CREATE_TIMEOUT_MS).toBe(60_000);
-  });
-
   test("a worktree create that Orca never answers fails the run once the call gives up, and no tab opens", async () => {
     const checkouts = [];
-    await withOrcaTimeouts({ createMs: 1_000 }, async () => {
-      const run = launch("x", { repo: true, script: { delay: { "worktree create": 10_000 } }, create: { name: "agent-a1", onWorktree: (checkout) => checkouts.push(checkout) } });
-      const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
-      expect(exit).toMatchObject({ settled: false, errorMessage: "orca worktree create did not answer within 1 s" });
-      expect(checkouts).toEqual([]);
-      expect(run.calls("create").map((argv) => argv[0])).toEqual(["worktree"]);
-      expect(run.leftovers()).toEqual([]);
-    });
+    const run = launch("x", { repo: true, script: { delay: { "worktree create": 10_000 } }, create: { name: "agent-a1", timeoutMs: 1_000, onWorktree: (checkout) => checkouts.push(checkout) } });
+    const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: false, errorMessage: "orca worktree create did not answer within 1 s" });
+    expect(checkouts).toEqual([]);
+    expect(run.calls("create").map((argv) => argv[0])).toEqual(["worktree"]);
+    expect(run.leftovers()).toEqual([]);
   }, 10_000);
 
   test("end while git reads the parent's HEAD makes no workspace and opens no tab", async () => {
@@ -228,25 +222,21 @@ describe("OrcaChild", () => {
   }, 15_000);
 
   test("end while terminal create hangs returns once the call gives up, and no tab runs pi", async () => {
-    await withOrcaTimeouts({ callMs: 1_000 }, async () => {
-      const run = launch("x", { script: { delay: { "terminal create": 10_000 } } });
-      await waitFor(() => run.calls("create").length === 1);
-      const at = Date.now();
-      run.child.end(GRACE);
-      const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
-      expect(exit).toMatchObject({ settled: false, errorMessage: "orca terminal create did not answer within 1 s" });
-      expect(Date.now() - at).toBeLessThan(3_000);
-      expect(run.started).toEqual([]);
-      expect(run.leftovers()).toEqual([]);
-    });
+    const run = launch("x", { callMs: 1_000, script: { delay: { "terminal create": 10_000 } } });
+    await waitFor(() => run.calls("create").length === 1);
+    const at = Date.now();
+    run.child.end(GRACE);
+    const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: false, errorMessage: "orca terminal create did not answer within 1 s" });
+    expect(Date.now() - at).toBeLessThan(3_000);
+    expect(run.started).toEqual([]);
+    expect(run.leftovers()).toEqual([]);
   }, 10_000);
 
   test("a run whose terminal close hangs still ends once the call gives up", async () => {
-    await withOrcaTimeouts({ callMs: 1_000 }, async () => {
-      const run = launch("x", { script: { delay: { "terminal close": 10_000 } } });
-      const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
-      expect(exit).toMatchObject({ settled: true, finalText: "reply to x" });
-    });
+    const run = launch("x", { callMs: 1_000, script: { delay: { "terminal close": 10_000 } } });
+    const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: true, finalText: "reply to x" });
   }, 10_000);
 
   test("a steer too long for one command-line argument is refused, and the run goes on", async () => {

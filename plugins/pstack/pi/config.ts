@@ -35,6 +35,10 @@ export interface Settings {
   // How long a settled child gets to exit after its stdin closes. It covers a
   // nested child's own shutdown, which stops its agents with killGraceMs each.
   exitGraceMs: number;
+  // How long one command to Orca's or Rex's CLI may take, as may the git command
+  // before an Orca workspace, and how long the one that makes the workspace may.
+  hostCallMs: number;
+  hostCreateMs: number;
 }
 
 const isBunVirtualPath = (path: string, execPath: string) => {
@@ -73,6 +77,8 @@ export function defaultSettings(readDepth: () => number, agentDir = process.env.
     },
     killGraceMs: 5000,
     exitGraceMs: 30_000,
+    hostCallMs: 10_000,
+    hostCreateMs: 60_000,
   };
 }
 

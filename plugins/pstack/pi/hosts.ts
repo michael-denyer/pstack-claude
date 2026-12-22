@@ -38,7 +38,7 @@ interface Launched {
 export interface AgentHost {
   name: HostName;
   // Whether a new agent can start on it from this Pi session.
-  available(cwd: string): boolean | Promise<boolean>;
+  available(cwd: string, settings: Settings): boolean | Promise<boolean>;
   // Set on a host that makes a worktree agent's checkout itself: what becomes of
   // that checkout, for the agent's report.
   ownCheckout?: { removal: string };
@@ -66,6 +66,7 @@ const tabOptions = (run: HostLaunch) => ({
   runId: randomUUID(),
   title: `${run.identity.description} (${run.identity.id})`,
   files: join(run.identity.sessionDir, run.identity.id),
+  callMs: run.settings.hostCallMs,
 });
 
 const t3Host: AgentHost = {
@@ -124,9 +125,9 @@ const rexHost: AgentHost = {
 
 const orcaHost: AgentHost = {
   name: "orca",
-  available(cwd) {
+  available(cwd, settings) {
     const session = orcaSession(projectRoot(cwd));
-    return session !== undefined && opensTabs(session);
+    return session !== undefined && opensTabs(session, settings.hostCallMs);
   },
   // Not "orca worktree ...": on Linux a bare orca is the screen reader.
   ownCheckout: { removal: "Orca keeps it until you remove the workspace, e.g. with the Orca CLI's worktree rm" },
@@ -144,7 +145,7 @@ const orcaHost: AgentHost = {
     const child = new OrcaChild(run.settings.pi.command, interactiveArgs(run), {
       ...tabOptions(run),
       session: workspace ? { ...session, worktree: { id: workspace } } : session,
-      create: needsWorkspace ? { name: `agent-${identity.id}`, onWorktree: onCheckout } : undefined,
+      create: needsWorkspace ? { name: `agent-${identity.id}`, timeoutMs: run.settings.hostCreateMs, onWorktree: onCheckout } : undefined,
     }, run.prompt);
     return { child };
   },

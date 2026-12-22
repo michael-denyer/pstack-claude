@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/orca-child.ts";
 import { placeAfter, RexChild, rexSession } from "../../plugins/pstack/pi/rex-child.ts";
+import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/tab-child.ts";
 import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
 import { alive, readEntries, waitFor } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
@@ -35,7 +35,7 @@ const kill = (pid) => {
 };
 const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
 
-function launch(prompt, { script = {}, env = {}, title = "--a title (a0123456789abcdef)", extraOpts = () => ({}) } = {}) {
+function launch(prompt, { script = {}, env = {}, callMs = 10_000, title = "--a title (a0123456789abcdef)", extraOpts = () => ({}) } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pstack-rex-")));
   scratch.push(root);
   const cwd = join(root, "work");
@@ -55,6 +55,7 @@ function launch(prompt, { script = {}, env = {}, title = "--a title (a0123456789
       env,
       files: join(identity.sessionDir, "a1"),
       graceMs: GRACE,
+      callMs,
       transcript: () => sessionFile(identity),
       onStart: (pid) => started.push(pid),
       ...extraOpts(identity),
@@ -190,6 +191,13 @@ describe("RexChild", () => {
   test("a pi that exits silently before replying fails the run with the block's screen", async () => {
     const run = launch("x", { script: { exit: 1 } });
     expect(await run.child.exited).toMatchObject({ settled: false, stderr: "screen line one\nscreen line two" });
+    expect(run.leftovers()).toEqual([]);
+  });
+
+  test("a window new that Rex never answers fails the run once the call gives up", async () => {
+    const run = launch("x", { callMs: 1_000, script: { delay: { "window new": 10_000 } } });
+    expect(await run.child.exited).toMatchObject({ settled: false, errorMessage: "rex window new did not answer within 1 s" });
+    expect(run.started).toEqual([]);
     expect(run.leftovers()).toEqual([]);
   });
 

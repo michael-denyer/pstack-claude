@@ -125,6 +125,8 @@ export function world({ script = {}, sheet = null } = {}) {
     depth: 0,
     killGraceMs: 300,
     exitGraceMs: 1500,
+    hostCallMs: 10_000,
+    hostCreateMs: 60_000,
   };
   const strays = [];
   return {

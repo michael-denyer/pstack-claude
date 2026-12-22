@@ -19,7 +19,6 @@ import {
 import { sizeOf } from "./transcript.ts";
 
 const execFileAsync = promisify(execFile);
-const CALL_TIMEOUT_MS = 10_000;
 const SCREEN_LINES = 30;
 const AGENT_TAB = / \(a[0-9a-f]{16}\)$/;
 
@@ -68,6 +67,7 @@ export interface RexOptions {
   env: Record<string, string | undefined>;
   files: string;
   graceMs: number;
+  callMs: number;
   transcript: () => string | undefined;
   onStart: (pid: number) => void;
 }
@@ -75,6 +75,7 @@ export interface RexOptions {
 export class RexChild implements AgentChild {
   readonly exited: Promise<ChildExit>;
   private readonly cli: string;
+  private readonly callMs: number;
   private begin!: () => void;
   private readonly begun = new Promise<void>((resolve) => {
     this.begin = resolve;
@@ -89,6 +90,7 @@ export class RexChild implements AgentChild {
 
   constructor(command: string, args: string[], opts: RexOptions, prompt: string) {
     this.cli = opts.session.cli;
+    this.callMs = opts.callMs;
     this.files = prepareLaunchFiles(opts.files, opts.env, "REX_", prompt);
     const from = sizeOf(opts.transcript());
     this.exited = driveTabRun({
@@ -202,8 +204,8 @@ export class RexChild implements AgentChild {
   }
 
   private async exec(args: string[]): Promise<string> {
-    const { stdout } = await execFileAsync(this.cli, args, { timeout: CALL_TIMEOUT_MS }).catch((e: { killed?: boolean }) => {
-      throw e.killed ? new Error(`rex ${args[0]} ${args[1]} did not answer within ${CALL_TIMEOUT_MS / 1000} s`) : e;
+    const { stdout } = await execFileAsync(this.cli, args, { timeout: this.callMs }).catch((e: { killed?: boolean }) => {
+      throw e.killed ? new Error(`rex ${args[0]} ${args[1]} did not answer within ${this.callMs / 1000} s`) : e;
     });
     return stdout;
   }

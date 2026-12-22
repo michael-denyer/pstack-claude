@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { join } from "node:path";
 
 import pstack, { install } from "../../plugins/pstack/pi/index.ts";
-import { settledRun } from "../../plugins/pstack/pi/orca-child.ts";
+import { settledRun } from "../../plugins/pstack/pi/tab-child.ts";
 import { chmodDeniesReads } from "../session-hook-sheets.mjs";
 import { agentBody, agentEntry, fakeCtx, fakePi, flag, gitRepo, listAgents, pluginRoot, recordWith, restore, useWorld, waitFor, withEnv } from "./harness.mjs";
 

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/orca-child.ts";
+import { SETTLE_POLL_MS } from "../../plugins/pstack/pi/tab-child.ts";
 import { flag, readEntries, resultText, useWorld, withEnv } from "./harness.mjs";
 
 const setup = useWorld();

@@ -206,7 +206,7 @@ export class AgentRunner {
     let host = hostNamed("rpc");
     for (const candidate of Object.values(HOSTS)) {
       if (!sheet?.agentHosts.has(candidate.name)) continue;
-      const available = candidate.available(ctx.cwd);
+      const available = candidate.available(ctx.cwd, this.settings);
       // Awaited only when the host has to ask, so any other agent is registered before the next call of its batch runs.
       if (typeof available === "boolean" ? available : await available) {
         host = candidate;

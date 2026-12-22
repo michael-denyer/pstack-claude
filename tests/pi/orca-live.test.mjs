@@ -79,11 +79,12 @@ suite("the orca host on a live Orca runtime", () => {
         env: { PI_CODING_AGENT_DIR: agentDir, ...env },
         files: join(identity.sessionDir, identity.id),
         graceMs: GRACE,
+        callMs: 10_000,
         transcript: () => sessionFile(identity),
         onStart: (pid) => {
           started.pid = pid;
         },
-        create,
+        create: create && { timeoutMs: 60_000, ...create },
       },
       prompt,
     );

@@ -83,7 +83,7 @@ export function fakePi() {
   };
 }
 
-export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id: "parent-model" }, mode = "tui", hasUI = false, ui = { notify() {} }, idle = true, waitForIdle = async () => {}, pending = () => false, auth = "configured", asyncEntries = false } = {}) {
+export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id: "parent-model" }, mode = "tui", hasUI = false, ui = { notify() {} }, idle = true, waitForIdle = async () => {}, navigateTree = async () => ({ cancelled: false }), pending = () => false, auth = "configured", asyncEntries = false } = {}) {
   return {
     cwd,
     mode,
@@ -95,8 +95,9 @@ export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id
       getAvailableOfType: async () => (auth === "none" ? [] : [model]),
     },
     isIdle: () => (typeof idle === "function" ? idle() : idle),
-    // The default is Pi's own for a host that binds no command actions.
+    // The defaults are Pi's own for a host that binds no command actions.
     waitForIdle,
+    navigateTree,
     hasPendingMessages: pending,
     // asyncEntries: omo's SessionManager returns the entries as a Promise.
     sessionManager: { getSessionId: () => "parent-session", getEntries: () => (asyncEntries ? Promise.resolve(entries) : entries) },

@@ -112,6 +112,10 @@ export const PORTABLE_ASSETS = [
   },
   { source: "LICENSE-thermos", target: "poteto-mode/references/licenses/LICENSE-thermos" },
   { source: "NOTICE-skills.md", target: "poteto-mode/references/licenses/NOTICE.md" },
+  {
+    source: "plugins/pstack/skills/reflect/scripts/script-lib.mjs",
+    target: "poteto-mode/scripts/shared/script-lib.mjs",
+  },
 ];
 
 // The generator removes every entry of these directories that no planned path
@@ -120,6 +124,7 @@ export const PORTABLE_ASSETS = [
 export const OWNED_DIRS = [
   `${SKILLS}/poteto-mode/references/agents`,
   `${SKILLS}/poteto-mode/references/licenses`,
+  `${SKILLS}/poteto-mode/scripts/shared`,
   ...RUNTIMES.flatMap((runtime) => runtime.ownedDirs ?? []),
 ];
 

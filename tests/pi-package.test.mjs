@@ -1,11 +1,11 @@
 // The compiler options the Pi typecheck derives from where Pi is installed.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 
 import { PI_FLOOR, piCompilerPaths, piDependency, versionAtLeast } from "../tools/pi-package.mjs";
+import { scratch } from "./scratch.mjs";
 
 const DEP_FILES = [
   "@types/node/index.d.ts",
@@ -19,37 +19,29 @@ test.each([
   ["npm's nested layout", (piDir) => join(piDir, "node_modules")],
   ["bun's flat global layout", (piDir) => join(piDir, "..", "..")],
 ])("every file the typecheck names exists under %s", (_, depRoot) => {
-  const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
-  try {
-    const piDir = join(root, "node_modules", "@earendil-works", "pi-coding-agent");
-    for (const file of [join(piDir, "dist/index.d.ts"), ...DEP_FILES.map((dep) => join(depRoot(piDir), dep))]) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, "");
-    }
-
-    const { typeRoots, baseUrl, paths } = piCompilerPaths(piDir);
-
-    expect(typeRoots.map((dir) => existsSync(join(dir, "node", "index.d.ts")))).toEqual([true]);
-    const named = Object.values(paths).flat().map((target) => resolve(baseUrl, target.replaceAll("*", "value")));
-    expect(named.filter((file) => !existsSync(file))).toEqual([]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  const root = scratch("pstack-pi-package-");
+  const piDir = join(root, "node_modules", "@earendil-works", "pi-coding-agent");
+  for (const file of [join(piDir, "dist/index.d.ts"), ...DEP_FILES.map((dep) => join(depRoot(piDir), dep))]) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "");
   }
+
+  const { typeRoots, baseUrl, paths } = piCompilerPaths(piDir);
+
+  expect(typeRoots.map((dir) => existsSync(join(dir, "node", "index.d.ts")))).toEqual([true]);
+  const named = Object.values(paths).flat().map((target) => resolve(baseUrl, target.replaceAll("*", "value")));
+  expect(named.filter((file) => !existsSync(file))).toEqual([]);
 });
 
 test("piDependency picks the copy nested under Pi over one beside it, as Node does", () => {
-  const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
-  try {
-    const piDir = join(root, "node_modules", "@earendil-works", "pi-coding-agent");
-    const nested = join(piDir, "node_modules", "@earendil-works", "pi-ai");
-    mkdirSync(nested, { recursive: true });
-    mkdirSync(join(root, "node_modules", "@earendil-works", "pi-ai"), { recursive: true });
+  const root = scratch("pstack-pi-package-");
+  const piDir = join(root, "node_modules", "@earendil-works", "pi-coding-agent");
+  const nested = join(piDir, "node_modules", "@earendil-works", "pi-ai");
+  mkdirSync(nested, { recursive: true });
+  mkdirSync(join(root, "node_modules", "@earendil-works", "pi-ai"), { recursive: true });
 
-    expect(piDependency(piDir, "@earendil-works/pi-ai")).toBe(nested);
-    expect(piDependency(piDir, "typebox")).toBeNull();
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  expect(piDependency(piDir, "@earendil-works/pi-ai")).toBe(nested);
+  expect(piDependency(piDir, "typebox")).toBeNull();
 });
 
 const PI = join("@earendil-works", "pi-coding-agent");
@@ -77,43 +69,27 @@ test.each([
   ["BUN_INSTALL_GLOBAL_DIR", (root) => ({ BUN_INSTALL_GLOBAL_DIR: join(root, "gd") }), (root) => join(root, "gd", "node_modules")],
   ["XDG_CACHE_HOME", (root) => ({ XDG_CACHE_HOME: join(root, "xdg") }), (root) => join(root, "xdg", ".bun", "install", "global", "node_modules")],
 ])("findPiPackage finds a Pi that bun add -g put under %s", (_, env, globalDir) => {
-  const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
-  try {
-    const { found, piDir } = findPiUnder(root, env(root), globalDir(root));
-    expect(found).toBe(piDir);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = scratch("pstack-pi-package-");
+  const { found, piDir } = findPiUnder(root, env(root), globalDir(root));
+  expect(found).toBe(piDir);
 });
 
 test.skipIf(process.platform === "win32")("findPiPackage finds a Pi that npm install -g put under npm's global root", () => {
-  const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
-  try {
-    const { found, piDir } = findPiUnder(root, {}, join(root, "npm-root"));
-    expect(found).toBe(piDir);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = scratch("pstack-pi-package-");
+  const { found, piDir } = findPiUnder(root, {}, join(root, "npm-root"));
+  expect(found).toBe(piDir);
 });
 
 test.skipIf(process.platform === "win32")("findPiPackage finds a Pi that brew install put under the Homebrew prefix", () => {
-  const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
-  try {
-    const { found, piDir } = findPiUnder(root, {}, join(root, "brew", "opt", "pi-coding-agent", "libexec", "lib", "node_modules"));
-    expect(found).toBe(piDir);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = scratch("pstack-pi-package-");
+  const { found, piDir } = findPiUnder(root, {}, join(root, "brew", "opt", "pi-coding-agent", "libexec", "lib", "node_modules"));
+  expect(found).toBe(piDir);
 });
 
 test("findPiPackage still finds a Pi under HOME's default bun directory", () => {
-  const root = mkdtempSync(join(tmpdir(), "pstack-pi-package-"));
-  try {
-    const { found, piDir } = findPiUnder(root, {}, join(root, "home", ".bun", "install", "global", "node_modules"));
-    expect(found).toBe(piDir);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = scratch("pstack-pi-package-");
+  const { found, piDir } = findPiUnder(root, {}, join(root, "home", ".bun", "install", "global", "node_modules"));
+  expect(found).toBe(piDir);
 });
 
 test("versionAtLeast compares each part of a version as a number", () => {

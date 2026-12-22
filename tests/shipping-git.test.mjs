@@ -1,9 +1,10 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+
+import { scratch } from './scratch.mjs';
 
 const mergeSafety = readFileSync(new URL('../plugins/pstack/skills/poteto-mode/references/merge-safety.md', import.meta.url), 'utf8');
 const recipe = [...mergeSafety.matchAll(/^```sh\n([\s\S]*?)^```$/gm)]
@@ -18,20 +19,18 @@ const runRecipe = (cwd, vars) => spawnSync('sh', ['-e', '-c', recipe], {
   cwd, encoding: 'utf8', env: { ...process.env, ...vars },
 });
 function fixture(body) {
-  const root = mkdtempSync(join(tmpdir(), 'pstack-shipping-'));
-  try {
-    run(root, 'init', '-b', 'main');
-    run(root, 'config', 'user.email', 'fixture@example.invalid');
-    run(root, 'config', 'user.name', 'Fixture');
-    const commit = (file, content) => {
-      writeFileSync(join(root, file), content);
-      run(root, 'add', file);
-      run(root, 'commit', '-m', `Update ${file}`);
-      return run(root, 'rev-parse', 'HEAD');
-    };
-    commit('base.txt', 'base\n');
-    body(root, commit);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  const root = scratch('pstack-shipping-');
+  run(root, 'init', '-b', 'main');
+  run(root, 'config', 'user.email', 'fixture@example.invalid');
+  run(root, 'config', 'user.name', 'Fixture');
+  const commit = (file, content) => {
+    writeFileSync(join(root, file), content);
+    run(root, 'add', file);
+    run(root, 'commit', '-m', `Update ${file}`);
+    return run(root, 'rev-parse', 'HEAD');
+  };
+  commit('base.txt', 'base\n');
+  body(root, commit);
 }
 
 test('after a parent squash, replay only child commits and preserve final content', () => fixture((root, commit) => {

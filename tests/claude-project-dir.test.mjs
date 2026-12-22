@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { projectDir, projectDirName } from "../plugins/pstack/skills/reflect/scripts/claude-project-dir.mjs";
+import { scratch } from "./scratch.mjs";
 
 const script = join(import.meta.dir, "../plugins/pstack/skills/reflect/scripts/claude-project-dir.mjs");
 const noNode = spawnSync("node", ["--version"]).status !== 0;
@@ -17,14 +17,8 @@ const LONG_NAME =
 // Every input unset, whatever this shell has set, so each test passes only what it varies.
 const noEnv = { config: "", home: "", sessionId: "", chosenName: "" };
 
-const fixtures = [];
-afterEach(() => {
-  for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 function configDir(...names) {
-  const dir = mkdtempSync(join(tmpdir(), "claude-config-"));
-  fixtures.push(dir);
+  const dir = scratch("claude-config-");
   for (const name of names) mkdirSync(join(dir, "projects", name), { recursive: true });
   return dir;
 }
@@ -54,8 +48,7 @@ describe("projectDir", () => {
     expect(projectDir("/srv/app", { ...noEnv, config, chosenName: "work" })).toBe(
       join(config, "projects", "work"),
     );
-    const home = mkdtempSync(join(tmpdir(), "claude-home-"));
-    fixtures.push(home);
+    const home = scratch("claude-home-");
     mkdirSync(join(home, ".claude", "projects", "-srv-app"), { recursive: true });
     expect(projectDir("/srv/app", { ...noEnv, home, chosenName: "work" })).toBe(
       join(home, ".claude", "projects", "-srv-app"),

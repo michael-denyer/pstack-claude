@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 // Read only the current thread's active-turn metadata; never infer from config
 // defaults, another thread, or a completed turn. Output contains no transcript.
-import { createReadStream, existsSync, readdirSync, realpathSync } from "node:fs";
+import { createReadStream, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { invokedDirectly, jsonlLines } from "./shared/script-lib.mjs";
 
 const levels = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
 
 export async function activeEffort(stream, threadId) {
-  let rest = "";
   let sessionId;
   let turnId;
   let effort;
-  const record = (line) => {
-    if (!line) return;
+  for await (const line of jsonlLines(stream)) {
+    if (!line) continue;
     const row = JSON.parse(line);
     const data = row?.payload;
     if (row?.type === "session_meta") sessionId = data?.id;
@@ -27,14 +27,7 @@ export async function activeEffort(stream, threadId) {
       turnId = undefined;
       effort = undefined;
     }
-  };
-  // Split only on LF: JSON strings can contain literal U+2028 and U+2029.
-  for await (const chunk of stream) {
-    const lines = (rest + chunk).split("\n");
-    rest = lines.pop();
-    for (const line of lines) record(line);
   }
-  if (rest) record(rest);
   if (sessionId !== threadId) throw new Error("runtime log does not identify the current thread");
   if (!turnId || !levels.has(effort)) throw new Error("current turn has no explicit effort metadata");
   return effort;
@@ -84,7 +77,7 @@ export async function sessionEffort(threadId = process.env.CODEX_THREAD_ID, code
   return activeEffort(createReadStream(path, { encoding: "utf8" }), threadId);
 }
 
-if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (invokedDirectly(import.meta.url)) {
   try {
     console.log(JSON.stringify({ effort: await sessionEffort() }));
   } catch {

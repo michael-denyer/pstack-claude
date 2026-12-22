@@ -1,13 +1,11 @@
 // Unit tests for the generator: the region model that stamps model policy into
 // skills, the version stamp, the lead lines, the validators, and the plan it
 // writes from.
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -16,8 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -42,6 +39,7 @@ import { fenceUnder, parseFrontmatter } from "../tools/markdown.mjs";
 import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 import { walk } from "../tools/validate-skills.mjs";
+import { scratch, scratchCheckout } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const models = loadModels();
@@ -490,18 +488,8 @@ describe("lead lines", () => {
 });
 
 describe("plan, changes, apply", () => {
-  const made = [];
-  afterEach(() => {
-    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
-  });
-  const scratch = (prefix) => {
-    const dir = mkdtempSync(join(tmpdir(), prefix));
-    made.push(dir);
-    return dir;
-  };
   const repoCopy = () => {
-    const dir = scratch("pstack-generate-");
-    cpSync(repoRoot, dir, { recursive: true, filter: (src) => ![".git", "node_modules"].includes(basename(src)) });
+    const dir = scratchCheckout("pstack-generate-");
     symlinkSync(join(repoRoot, "node_modules"), join(dir, "node_modules"));
     return dir;
   };

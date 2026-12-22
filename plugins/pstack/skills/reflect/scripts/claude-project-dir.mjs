@@ -22,7 +22,8 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+
+import { invokedDirectly } from "./script-lib.mjs";
 
 const MAX_NAME = 200;
 // The names Claude Code 2.1.296 accepts from CLAUDE_CODE_PROJECT_DIR_NAME.
@@ -106,16 +107,6 @@ function main(argv) {
   return 0;
 }
 
-// node leaves argv[1] unresolved and may set it to a non-file (`node -e ... arg`).
-function invokedDirectly() {
-  if (!process.argv[1]) return false;
-  try {
-    return fileURLToPath(import.meta.url) === realpathSync(process.argv[1]);
-  } catch {
-    return false;
-  }
-}
-
-if (invokedDirectly()) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }

@@ -2,7 +2,7 @@
 // injected unless that runtime's model sheet turns it off.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import { SESSION_START_STATUS } from "../tools/harnesses/shared.mjs";
 import { agentSkills } from "../tools/plugin-layout.mjs";
 import { sheetReadersIn } from "../tools/runtimes.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
+import { scratch } from "./scratch.mjs";
 
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
 const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
@@ -201,7 +202,7 @@ const runtimes = {
 };
 
 function runHook(runtime, sheet, command, extraEnv = {}, sheetDirOverride) {
-  const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
+  const home = scratch("pstack-hook-");
   const { sheetDir, env, cwd, hooks } = runtimes[runtime];
   command ??= runtimes[runtime].command ?? sessionStart[hooks].hooks[0].command;
   const sheetRoot = join(home, sheetDirOverride ?? sheetDir);
@@ -209,16 +210,12 @@ function runHook(runtime, sheet, command, extraEnv = {}, sheetDirOverride) {
     mkdirSync(sheetRoot, { recursive: true });
     writeSheet(join(sheetRoot, "pstack-models.md"), sheet);
   }
-  try {
-    const r = spawnSync("sh", ["-c", command], {
-      cwd: typeof cwd === "function" ? cwd(home) : cwd,
-      env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, ...env(sheetRoot), ...extraEnv },
-      encoding: "utf8",
-    });
-    return { status: r.status, out: r.stdout, err: r.stderr };
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  const r = spawnSync("sh", ["-c", command], {
+    cwd: typeof cwd === "function" ? cwd(home) : cwd,
+    env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, ...env(sheetRoot), ...extraEnv },
+    encoding: "utf8",
+  });
+  return { status: r.status, out: r.stdout, err: r.stderr };
 }
 
 test.skipIf(process.platform === "win32")("Vibe reads a sheet from a home ending in a newline", () => {
@@ -312,7 +309,7 @@ describe("SessionStart hook", () => {
   }
 
   test("a Claude Code project's own sheet replaces the user's sheet", () => {
-    const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
+    const home = scratch("pstack-hook-");
     const project = join(home, "project");
     const sheet = (dir, text) => {
       mkdirSync(dir, { recursive: true });
@@ -323,39 +320,31 @@ describe("SessionStart hook", () => {
         env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PROJECT_DIR: projectDir },
         encoding: "utf8",
       }).stdout;
-    try {
-      mkdirSync(project);
-      sheet(join(home, ".claude"), "session hook: off\n");
-      expect(run(project)).toBe("");
-      sheet(join(project, ".claude"), "session hook: on\n");
-      expect(run(project)).toBe(mandate);
-      expect(run(undefined)).toBe("");
-      sheet(join(project, ".claude"), "session hook: off\n");
-      rmSync(join(home, ".claude"), { recursive: true });
-      expect(run(project)).toBe("");
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    mkdirSync(project);
+    sheet(join(home, ".claude"), "session hook: off\n");
+    expect(run(project)).toBe("");
+    sheet(join(project, ".claude"), "session hook: on\n");
+    expect(run(project)).toBe(mandate);
+    expect(run(undefined)).toBe("");
+    sheet(join(project, ".claude"), "session hook: off\n");
+    rmSync(join(home, ".claude"), { recursive: true });
+    expect(run(project)).toBe("");
   });
 
   // Claude Code sets CLAUDE_PROJECT_DIR to the directory it starts in, which
   // can be below the repository root that holds the committed sheet.
   test("a Claude Code session started in a subdirectory reads the repository's sheet", () => {
-    const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
+    const home = scratch("pstack-hook-");
     const repo = join(home, "repo");
-    try {
-      mkdirSync(join(repo, ".claude"), { recursive: true });
-      mkdirSync(join(repo, "sub", "deep"), { recursive: true });
-      writeFileSync(join(repo, ".claude", "pstack-models.md"), "session hook: off\n");
-      expect(spawnSync("git", ["init", repo]).status).toBe(0);
-      const out = spawnSync("sh", ["-c", sessionStart.claude.hooks[0].command], {
-        env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PROJECT_DIR: join(repo, "sub", "deep") },
-        encoding: "utf8",
-      }).stdout;
-      expect(out).toBe("");
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    mkdirSync(join(repo, ".claude"), { recursive: true });
+    mkdirSync(join(repo, "sub", "deep"), { recursive: true });
+    writeFileSync(join(repo, ".claude", "pstack-models.md"), "session hook: off\n");
+    expect(spawnSync("git", ["init", repo]).status).toBe(0);
+    const out = spawnSync("sh", ["-c", sessionStart.claude.hooks[0].command], {
+      env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PROJECT_DIR: join(repo, "sub", "deep") },
+      encoding: "utf8",
+    }).stdout;
+    expect(out).toBe("");
   });
 });
 
@@ -441,39 +430,31 @@ describe("Copilot SessionStart context", () => {
   // The shipped texts hold no character JSON must escape; a copy of the hooks
   // with such characters shows the output stays one JSON object.
   test("escapes the texts it adds to the JSON output", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-esc-"));
-    try {
-      cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
-      cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
-      const odd = 'a "quote", a back\\slash, and a\ttab';
-      writeFileSync(join(root, "hooks/session-start-copilot-setup.md"), `${odd}\n`);
-      const r = spawnSync("sh", ["-c", sessionStart.copilot.hooks[0].command], {
-        env: { PATH: process.env.PATH, HOME: root, COPILOT_PLUGIN_ROOT: root },
-        encoding: "utf8",
-      });
-      expect(JSON.parse(r.stdout).additionalContext).toContain(`\n\n${odd}\n${close}`);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = scratch("pstack-esc-");
+    cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
+    cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
+    const odd = 'a "quote", a back\\slash, and a\ttab';
+    writeFileSync(join(root, "hooks/session-start-copilot-setup.md"), `${odd}\n`);
+    const r = spawnSync("sh", ["-c", sessionStart.copilot.hooks[0].command], {
+      env: { PATH: process.env.PATH, HOME: root, COPILOT_PLUGIN_ROOT: root },
+      encoding: "utf8",
+    });
+    expect(JSON.parse(r.stdout).additionalContext).toContain(`\n\n${odd}\n${close}`);
   });
 
   // VS Code's agents window runs a plugin from its own copy, which can lose the
   // execute bit.
   test("runs from a plugin copy whose hook script is not executable", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-noexec-"));
-    try {
-      cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
-      cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
-      chmodSync(join(root, "hooks/session-start.sh"), 0o644);
-      const r = spawnSync("sh", ["-c", sessionStart.copilot.hooks[0].command], {
-        env: { PATH: process.env.PATH, HOME: root, COPILOT_PLUGIN_ROOT: root },
-        encoding: "utf8",
-      });
-      expect({ status: r.status, err: r.stderr }).toEqual({ status: 0, err: "" });
-      expect(JSON.parse(r.stdout).additionalContext).toContain(setupNote);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = scratch("pstack-noexec-");
+    cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
+    cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
+    chmodSync(join(root, "hooks/session-start.sh"), 0o644);
+    const r = spawnSync("sh", ["-c", sessionStart.copilot.hooks[0].command], {
+      env: { PATH: process.env.PATH, HOME: root, COPILOT_PLUGIN_ROOT: root },
+      encoding: "utf8",
+    });
+    expect({ status: r.status, err: r.stderr }).toEqual({ status: 0, err: "" });
+    expect(JSON.parse(r.stdout).additionalContext).toContain(setupNote);
   });
 
   test("an invalid sheet names what is wrong, adds the setup note, and no role lines", () => {
@@ -519,34 +500,30 @@ describe("Copilot SessionStart context", () => {
   });
 
   test("each runtime reads only its own sheet", () => {
-    const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
-    try {
-      const run = (runtime) =>
-        spawnSync("sh", ["-c", sessionStart[runtime].hooks[0].command], {
-          env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, COPILOT_PLUGIN_ROOT: pluginRoot },
-          encoding: "utf8",
-        }).stdout;
-      for (const dir of [".claude", ".codex"]) {
-        mkdirSync(join(home, dir));
-        writeFileSync(join(home, dir, "pstack-models.md"), "session hook: off\n");
-      }
-      expect(run("copilot")).not.toBe("");
-      // MiniMax Code runs Claude Code's hooks file but keeps its own sheet.
-      const minimax = spawnSync("sh", ["-c", sessionStart.claude.hooks[0].command], {
-        env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, MINIMAX_PLUGIN_ROOT: pluginRoot },
+    const home = scratch("pstack-hook-");
+    const run = (runtime) =>
+      spawnSync("sh", ["-c", sessionStart[runtime].hooks[0].command], {
+        env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, COPILOT_PLUGIN_ROOT: pluginRoot },
         encoding: "utf8",
       }).stdout;
-      expect(minimax).toBe(minimaxMandate);
-      rmSync(join(home, ".claude"), { recursive: true });
-      rmSync(join(home, ".codex"), { recursive: true });
-      mkdirSync(join(home, ".copilot"));
-      writeFileSync(join(home, ".copilot", "pstack-models.md"), "session hook: off\n");
-      expect(run("claude")).toBe(mandate);
-      expect(run("codex")).toBe(mandate);
-      expect(run("copilot")).toBe("");
-    } finally {
-      rmSync(home, { recursive: true, force: true });
+    for (const dir of [".claude", ".codex"]) {
+      mkdirSync(join(home, dir));
+      writeFileSync(join(home, dir, "pstack-models.md"), "session hook: off\n");
     }
+    expect(run("copilot")).not.toBe("");
+    // MiniMax Code runs Claude Code's hooks file but keeps its own sheet.
+    const minimax = spawnSync("sh", ["-c", sessionStart.claude.hooks[0].command], {
+      env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, MINIMAX_PLUGIN_ROOT: pluginRoot },
+      encoding: "utf8",
+    }).stdout;
+    expect(minimax).toBe(minimaxMandate);
+    rmSync(join(home, ".claude"), { recursive: true });
+    rmSync(join(home, ".codex"), { recursive: true });
+    mkdirSync(join(home, ".copilot"));
+    writeFileSync(join(home, ".copilot", "pstack-models.md"), "session hook: off\n");
+    expect(run("claude")).toBe(mandate);
+    expect(run("codex")).toBe(mandate);
+    expect(run("copilot")).toBe("");
   });
 });
 
@@ -556,7 +533,7 @@ describe("Copilot SessionStart context", () => {
 describe("Codex SessionStart without CLAUDE_PLUGIN_ROOT", () => {
   // A plugin copy whose path has a space, beside a directory the session starts in.
   function withCopy(name, body) {
-    const tmp = mkdtempSync(join(tmpdir(), "pstack-codex-"));
+    const tmp = scratch("pstack-codex-");
     const copy = (dir) => {
       const root = join(tmp, "plugin cache", dir);
       for (const sub of ["hooks", "skills/setup-pstack/scripts"]) cpSync(join(pluginRoot, sub), join(root, sub), { recursive: true });
@@ -564,11 +541,7 @@ describe("Codex SessionStart without CLAUDE_PLUGIN_ROOT", () => {
       return root;
     };
     mkdirSync(join(tmp, "project dir"), { recursive: true });
-    try {
-      return body({ tmp, root: copy(name), copy, project: join(tmp, "project dir"), home: join(tmp, "home") });
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
+    return body({ tmp, root: copy(name), copy, project: join(tmp, "project dir"), home: join(tmp, "home") });
   }
   const run = (command, { home, cwd, env = {} }) => {
     const r = spawnSync("sh", ["-c", command], { cwd, env: { PATH: process.env.PATH, HOME: home, ...env }, encoding: "utf8" });
@@ -621,24 +594,20 @@ describe("Codex SessionStart without CLAUDE_PLUGIN_ROOT", () => {
 });
 
 function runMuseHook(sheet, env = {}, plugin = pluginRoot) {
-  const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
+  const home = scratch("pstack-hook-");
   const config = env.XDG_CONFIG_HOME ?? join(home, ".config");
   if (sheet !== null) {
     const dir = join(config, "muse");
     mkdirSync(dir, { recursive: true });
     writeSheet(join(dir, "pstack-models.md"), sheet);
   }
-  try {
-    const [program, ...args] = museCommand;
-    const r = spawnSync(program, args, {
-      cwd: plugin,
-      env: { PATH: process.env.PATH, HOME: home, MUSE_PLUGIN_ROOT: plugin, ...env },
-      encoding: "utf8",
-    });
-    return { status: r.status, out: r.stdout, err: r.stderr };
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  const [program, ...args] = museCommand;
+  const r = spawnSync(program, args, {
+    cwd: plugin,
+    env: { PATH: process.env.PATH, HOME: home, MUSE_PLUGIN_ROOT: plugin, ...env },
+    encoding: "utf8",
+  });
+  return { status: r.status, out: r.stdout, err: r.stderr };
 }
 
 // On Windows these name Vibe's home (tests/session-hook-windows.test.mjs). Here
@@ -652,13 +621,9 @@ describe("Vibe VIBE_HOME values that only Windows reads as folders", () => {
 
 describe("Muse SessionStart context", () => {
   test("injects nothing under a Windows sh, where the PowerShell hook owns Muse", () => {
-    const bin = mkdtempSync(join(tmpdir(), "pstack-hook-bin-"));
-    try {
-      writeFileSync(join(bin, "uname"), "#!/bin/sh\necho MINGW64_NT-10.0\n", { mode: 0o755 });
-      expect(runMuseHook(null, { PATH: `${bin}:${process.env.PATH}` })).toEqual({ status: 0, out: "", err: "" });
-    } finally {
-      rmSync(bin, { recursive: true, force: true });
-    }
+    const bin = scratch("pstack-hook-bin-");
+    writeFileSync(join(bin, "uname"), "#!/bin/sh\necho MINGW64_NT-10.0\n", { mode: 0o755 });
+    expect(runMuseHook(null, { PATH: `${bin}:${process.env.PATH}` })).toEqual({ status: 0, out: "", err: "" });
   });
 
   test("injects nothing when OS names Windows, for a Windows sh with no uname", () => {
@@ -677,14 +642,10 @@ describe("Muse SessionStart context", () => {
   }
 
   test("ends a mandate that lacks a final newline with one", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-hook-"));
-    try {
-      for (const dir of ["hooks", "skills/setup-pstack/scripts"]) cpSync(join(pluginRoot, dir), join(root, dir), { recursive: true });
-      writeFileSync(join(root, "hooks/session-start-muse.md"), "Routing context: café");
-      expect(runMuseHook(null, {}, root)).toEqual({ status: 0, out: "Routing context: café\n", err: "" });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = scratch("pstack-hook-");
+    for (const dir of ["hooks", "skills/setup-pstack/scripts"]) cpSync(join(pluginRoot, dir), join(root, dir), { recursive: true });
+    writeFileSync(join(root, "hooks/session-start-muse.md"), "Routing context: café");
+    expect(runMuseHook(null, {}, root)).toEqual({ status: 0, out: "Routing context: café\n", err: "" });
   });
 
   // Muse's agent is never told to read the sheet, so turning the hook off drops
@@ -703,12 +664,8 @@ describe("Muse SessionStart context", () => {
 
   test("an off sheet without role lines injects nothing, and XDG_CONFIG_HOME moves the sheet", () => {
     expect(runMuseHook("session hook: off\n")).toEqual({ status: 0, out: "", err: "" });
-    const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
-    try {
-      expect(runMuseHook("session hook: off\n", { XDG_CONFIG_HOME: join(home, "xdg") })).toEqual({ status: 0, out: "", err: "" });
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    const home = scratch("pstack-hook-");
+    expect(runMuseHook("session hook: off\n", { XDG_CONFIG_HOME: join(home, "xdg") })).toEqual({ status: 0, out: "", err: "" });
   });
 
   test("the Muse mandate names only skills that exist", () => {
@@ -810,24 +767,20 @@ describe("Antigravity SessionStart context", () => {
   });
 
   test("escapes JSON characters in the injected sheet note", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-agy-esc-"));
-    try {
-      cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
-      cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
-      const odd = 'a "quote", a back\\slash, and a\ttab';
-      writeFileSync(join(root, "hooks/session-start-agy-sheet.md"), `${odd}\n`);
-      mkdirSync(join(root, ".gemini/config"), { recursive: true });
-      writeFileSync(join(root, ".gemini/config/pstack-models.md"), "bug-fix: flash_lite\n");
-      const r = spawnSync("sh", ["-c", agyHooks["pstack-routing"].SessionStart[0].command], {
-        cwd: root,
-        env: { PATH: process.env.PATH, HOME: root },
-        encoding: "utf8",
-      });
-      expect({ status: r.status, err: r.stderr }).toEqual({ status: 0, err: "" });
-      expect(JSON.parse(r.stdout).injectSteps[0].systemMessage.systemMessage).toContain(`\n\n${odd}\nbug-fix: flash_lite`);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = scratch("pstack-agy-esc-");
+    cpSync(join(pluginRoot, "hooks"), join(root, "hooks"), { recursive: true });
+    cpSync(join(pluginRoot, "skills/setup-pstack/scripts"), join(root, "skills/setup-pstack/scripts"), { recursive: true });
+    const odd = 'a "quote", a back\\slash, and a\ttab';
+    writeFileSync(join(root, "hooks/session-start-agy-sheet.md"), `${odd}\n`);
+    mkdirSync(join(root, ".gemini/config"), { recursive: true });
+    writeFileSync(join(root, ".gemini/config/pstack-models.md"), "bug-fix: flash_lite\n");
+    const r = spawnSync("sh", ["-c", agyHooks["pstack-routing"].SessionStart[0].command], {
+      cwd: root,
+      env: { PATH: process.env.PATH, HOME: root },
+      encoding: "utf8",
+    });
+    expect({ status: r.status, err: r.stderr }).toEqual({ status: 0, err: "" });
+    expect(JSON.parse(r.stdout).injectSteps[0].systemMessage.systemMessage).toContain(`\n\n${odd}\nbug-fix: flash_lite`);
   });
 });
 
@@ -835,28 +788,24 @@ describe("Antigravity SessionStart context", () => {
 // turns `\t` in the plugin root into a tab and the mandate files go unread.
 describe("a plugin root with a backslash", () => {
   test("loads the same Copilot and Muse context as any other root", () => {
-    const tmp = mkdtempSync(join(tmpdir(), "pstack-hook-"));
+    const tmp = scratch("pstack-hook-");
     const root = join(tmp, "back\\tslash", "pstack");
-    try {
-      for (const dir of ["hooks", "skills/setup-pstack/scripts"]) cpSync(join(pluginRoot, dir), join(root, dir), { recursive: true });
-      const run = (runtime, rootVar, from) =>
-        spawnSync("sh", [join(from, "hooks/session-start.sh"), runtime], {
-          env: { PATH: process.env.PATH, HOME: tmp, [rootVar]: from },
-          encoding: "utf8",
-        });
-      for (const [runtime, rootVar] of [["copilot", "COPILOT_PLUGIN_ROOT"], ["muse", "MUSE_PLUGIN_ROOT"]]) {
-        const expected = run(runtime, rootVar, pluginRoot);
-        expect(expected.stdout).toContain("poteto-mode");
-        const got = run(runtime, rootVar, root);
-        expect({ runtime, status: got.status, out: got.stdout, err: got.stderr }).toEqual({
-          runtime,
-          status: 0,
-          out: expected.stdout,
-          err: "",
-        });
-      }
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
+    for (const dir of ["hooks", "skills/setup-pstack/scripts"]) cpSync(join(pluginRoot, dir), join(root, dir), { recursive: true });
+    const run = (runtime, rootVar, from) =>
+      spawnSync("sh", [join(from, "hooks/session-start.sh"), runtime], {
+        env: { PATH: process.env.PATH, HOME: tmp, [rootVar]: from },
+        encoding: "utf8",
+      });
+    for (const [runtime, rootVar] of [["copilot", "COPILOT_PLUGIN_ROOT"], ["muse", "MUSE_PLUGIN_ROOT"]]) {
+      const expected = run(runtime, rootVar, pluginRoot);
+      expect(expected.stdout).toContain("poteto-mode");
+      const got = run(runtime, rootVar, root);
+      expect({ runtime, status: got.status, out: got.stdout, err: got.stderr }).toEqual({
+        runtime,
+        status: 0,
+        out: expected.stdout,
+        err: "",
+      });
     }
   });
 });
@@ -882,26 +831,22 @@ describe("Orca seats pointer", () => {
   });
 
   test("names the project sheet when the personal sheet has no Orca seats", () => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), "pstack project-")));
-    try {
-      expect(spawnSync("git", ["init", repo]).status).toBe(0);
-      mkdirSync(join(repo, ".claude"));
-      mkdirSync(join(repo, "sub"));
-      const sheet = join(repo, ".claude", "pstack-models.md");
-      writeFileSync(sheet, "orca seats: antigravity\r\n");
-      const r = runHook("claude", "interrogate reviewers: haiku\n", undefined, {
-        CLAUDE_PROJECT_DIR: join(repo, "sub"),
-        ORCA_STRUCTURED_SESSION: "1",
-      });
-      expect(r.status).toBe(0);
-      const pointer = r.out.slice(mandate.length);
-      const sheets = [...pointer.matchAll(/`([^`]*pstack-models\.md)`/g)].map(([, path]) => join(path));
-      expect(sheets).toEqual([sheet]);
-      expect(pointer).toContain("for every role");
-      expect(join(pointed(pointer))).toBe(seatsDoc);
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
+    const repo = realpathSync(scratch("pstack project-"));
+    expect(spawnSync("git", ["init", repo]).status).toBe(0);
+    mkdirSync(join(repo, ".claude"));
+    mkdirSync(join(repo, "sub"));
+    const sheet = join(repo, ".claude", "pstack-models.md");
+    writeFileSync(sheet, "orca seats: antigravity\r\n");
+    const r = runHook("claude", "interrogate reviewers: haiku\n", undefined, {
+      CLAUDE_PROJECT_DIR: join(repo, "sub"),
+      ORCA_STRUCTURED_SESSION: "1",
+    });
+    expect(r.status).toBe(0);
+    const pointer = r.out.slice(mandate.length);
+    const sheets = [...pointer.matchAll(/`([^`]*pstack-models\.md)`/g)].map(([, path]) => join(path));
+    expect(sheets).toEqual([sheet]);
+    expect(pointer).toContain("for every role");
+    expect(join(pointed(pointer))).toBe(seatsDoc);
   });
 
   // Orca can't wake a `claude -p` session, which Claude Code marks with

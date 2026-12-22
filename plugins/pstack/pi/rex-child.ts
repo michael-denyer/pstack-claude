@@ -48,8 +48,6 @@ export function placeAfter(windows: Static<typeof windowsResult>["windows"], par
 export class RexTerminal implements TabTerminal {
   readonly name = "Rex";
   readonly envPrefix = "REX_";
-  // Pi's editor joins two pastes made before an Enter into one message.
-  readonly sendsInTurn = true;
   readonly errorText = rexError;
 
   constructor(

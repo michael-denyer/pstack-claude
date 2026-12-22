@@ -3,7 +3,8 @@ import { createReadStream } from "node:fs";
 import process from "node:process";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { claudeUserPrompt, jsonlLines, text } from "./find-transcript.mjs";
+import { claudeUserPrompt, text } from "./find-transcript.mjs";
+import { jsonlLines } from "./script-lib.mjs";
 
 // Retain one record at a time and one counter per tool. Source line numbers
 // include malformed records and blank lines so they still work in the log.

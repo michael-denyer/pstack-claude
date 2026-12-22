@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+import { invokedDirectly } from "./shared/script-lib.mjs";
 
 const BUNDLED = resolve(dirname(fileURLToPath(import.meta.url)), "../playbooks");
 const CHANGE = /^ {0,3}(?:[-*]|\d+\.)\s+\*\*(?:After|Before|Replace|In)\*\*\s+"([^"]+)"/;
@@ -131,17 +133,7 @@ export function checkPlaybooks(root, bundled = BUNDLED) {
   return problems;
 }
 
-// node leaves argv[1] unresolved and may set it to a non-file (`node -e ... arg`).
-function invokedDirectly() {
-  if (!process.argv[1]) return false;
-  try {
-    return fileURLToPath(import.meta.url) === realpathSync(process.argv[1]);
-  } catch {
-    return false;
-  }
-}
-
-if (invokedDirectly()) {
+if (invokedDirectly(import.meta.url)) {
   const root = resolve(process.argv[2] ?? ".");
   const home = homedir();
   const directory = join(root, ".agents/playbooks");

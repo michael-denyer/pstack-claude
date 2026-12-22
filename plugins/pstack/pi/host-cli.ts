@@ -4,13 +4,18 @@ import { promisify } from "node:util";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 
+import { startError } from "./process.ts";
+
 const execFileAsync = promisify(execFile);
 
 export async function callCli(name: string, cli: string, args: string[], options: { cwd?: string; timeout: number }): Promise<string> {
-  const { stdout } = await execFileAsync(cli, args, options).catch((e: { killed?: boolean }) => {
-    throw e.killed ? new Error(`${name} ${args[0]} ${args[1]} did not answer within ${options.timeout / 1000} s`) : e;
-  });
-  return stdout;
+  try {
+    const { stdout } = await execFileAsync(cli, args, options);
+    return stdout;
+  } catch (e) {
+    if ((e as { killed?: boolean }).killed) throw new Error(`${name} ${args[0]} ${args[1]} did not answer within ${options.timeout / 1000} s`);
+    throw startError(e, cli, options.cwd);
+  }
 }
 
 export async function askCli<T extends TSchema>(schema: T, name: string, cli: string, args: string[], options: { cwd?: string; timeout: number }): Promise<Static<T>> {

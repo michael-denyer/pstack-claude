@@ -149,8 +149,6 @@ export interface TabTerminal {
   readonly name: string;
   // The app's own variables, which name the parent's tab, so the child must not get them.
   readonly envPrefix: string;
-  // Whether each message waits until the one before it has been sent.
-  readonly sendsInTurn: boolean;
   open(opening: TabOpening): Promise<void>;
   send(tab: string, message: string): Promise<SteerOutcome>;
   screen(tab: string): Promise<string>;
@@ -187,7 +185,9 @@ export class TabChild implements AgentChild {
     if (this.settled || this.ending) return { kind: "missed" };
     // Counted before the send, so the run cannot settle while the message is on its way.
     this.steers++;
-    const sent = this.terminal.sendsInTurn ? this.sending.then(() => this.send(message)) : this.send(message);
+    // One at a time: each send runs the app's CLI, so two at once could land in
+    // either order, and pi's editor joins two pastes made before an Enter.
+    const sent = this.sending.then(() => this.send(message));
     this.sending = sent.catch(() => undefined);
     const outcome = await sent;
     if (outcome.kind !== "taken") this.steers--;

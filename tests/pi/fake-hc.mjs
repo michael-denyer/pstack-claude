@@ -9,7 +9,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 const dir = process.env.FAKE_HOST_DIR;
 const argv = process.argv.slice(2);
 const script = existsSync(join(dir, "script.json")) ? JSON.parse(readFileSync(join(dir, "script.json"), "utf8")) : {};
-const [pidFile, workingFile, steerFile, piLog] = ["hc-pid", "hc-working", "hc-steer", "pi.jsonl"].map((name) => join(dir, name));
+// `messages` says what else holds for one message, by its text.
+Object.assign(script, script.messages?.[argv.at(-1)]);
+const [pidFile, workingFile, inbox, piLog] = ["hc-pid", "hc-working", "inbox.jsonl", "pi.jsonl"].map((name) => join(dir, name));
+const typed = () => (existsSync(inbox) ? readFileSync(inbox, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
 const answer = (result) => {
   console.log(JSON.stringify(result));
   process.exit(0);
@@ -58,19 +61,20 @@ if (command === "run") {
     answer({ started: true, wait: turnEnded(null) });
   }
   let reply = `reply to ${prompt}`;
-  if (script.awaitSteer) {
-    while (alive() && !existsSync(steerFile)) await sleep(20);
-    const steer = readFileSync(steerFile, "utf8");
-    write("user", steer);
-    reply = `steered: ${steer}`;
+  if (script.steers) {
+    while (alive() && typed().length < script.steers) await sleep(20);
+    if (!alive()) answer({ started: true, wait: turnEnded(null) });
+    for (const steer of typed()) write("user", steer);
+    reply = `steered: ${typed().join(" | ")}`;
   }
   await sleep(script.replyDelay ?? 0);
   write("assistant", reply, "stop");
   rmSync(workingFile);
   answer({ started: true, wait: turnEnded("done") });
 } else if (command === "steer") {
+  await sleep(script.delay?.steer ?? 0);
   if (!existsSync(workingFile)) process.exit(1);
-  writeFileSync(steerFile, argv.at(-1));
+  appendFileSync(inbox, `${JSON.stringify(argv.at(-1))}\n`);
   await sleep(script.slow?.steer ?? 0);
 } else if (command === "read") {
   console.log("screen line one\nscreen line two");

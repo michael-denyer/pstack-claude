@@ -25,10 +25,9 @@ import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statS
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
-import { candidates, rethrowUnlessRemoved } from "../../reflect/scripts/find-transcript.mjs";
+import { candidates, invokedDirectly, rethrowUnlessRemoved } from "./shared/script-lib.mjs";
 
 const known = (value) => ({ known: true, value });
 const UNKNOWN = Object.freeze({ known: false });
@@ -617,16 +616,6 @@ function main(argv) {
   return 0;
 }
 
-// node leaves argv[1] unresolved and may set it to a non-file (`node -e ... arg`).
-function invokedDirectly() {
-  if (!process.argv[1]) return false;
-  try {
-    return fileURLToPath(import.meta.url) === realpathSync(process.argv[1]);
-  } catch {
-    return false;
-  }
-}
-
-if (invokedDirectly()) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }

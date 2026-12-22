@@ -135,15 +135,13 @@ export async function readSnapshot(args: {
       hadPreviousPassingCi: merge.hadPreviousPassingCi,
     };
     if (failed === null)
-      cancelLag = await readCancelLag({
-        reader: args.reader,
+      cancelLag = readCancelLag({
         facts,
         checks,
         pending,
         base,
         github: merge.github,
         confirmCancel,
-        expectedApps: args.expectedApps,
       });
     if (failed !== null)
       ci = {

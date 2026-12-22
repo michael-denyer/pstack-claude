@@ -50,7 +50,8 @@ jobs:
       # git log shows no content for a file that .gitattributes marks -diff, or
       # that holds a NUL byte, so --text makes it show every file as text.
       # git and gitleaks print text from the commits, which the runner could
-      # read as workflow commands. stop-commands turns those off until the token.
+      # read as workflow commands. stop-commands turns those off for the rest of
+      # the step, and the token turns them on again for the step's own error.
       - name: Scan new commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -75,7 +76,7 @@ jobs:
               -e 'See "git help gc" for manual housekeeping' \
               -e 'Auto packing the repository in background for optimum performance' \
               "$git_stderr" > /dev/null; then
-            echo "::$resume_token::"
+            printf '\n::%s::\n' "$resume_token"
             echo "::error::git log exited $status or wrote stderr that stops gitleaks scanning"
             exit 1
           fi

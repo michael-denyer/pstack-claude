@@ -9,7 +9,7 @@ import { join } from "node:path";
 const workflow = Bun.YAML.parse(readFileSync(new URL("../.github/workflows/gitleaks.yml", import.meta.url), "utf8"));
 const step = workflow.jobs.gitleaks.steps.find(({ name }) => name === "Scan new commits");
 const realGit = Bun.which("git");
-const RENAME_WARNING = "warning: exhaustive rename detection was skipped due to too many files.";
+const RENAME_WARNING = "warning: exhaustive rename detection was skipped due to too many files.\n";
 
 let dir;
 let repo;
@@ -62,8 +62,9 @@ function scan(base, extra = {}) {
     encoding: "utf8",
   });
   const logOpts = existsSync(scanned) ? readFileSync(scanned, "utf8").match(/^--log-opts=(.*)$/m)?.[1] : null;
-  const output = stdout + stderr;
-  return { passed: status === 0, logOpts, shown: existsSync(shown) ? readFileSync(shown, "utf8") : null, output, commands: commandsIn(output) };
+  // The runner reads stderr as a stream of its own, which it can handle before the step stops commands.
+  expect(stderr).toBe("");
+  return { passed: status === 0, logOpts, shown: existsSync(shown) ? readFileSync(shown, "utf8") : null, output: stdout, commands: commandsIn(stdout) };
 }
 
 // The commands the Actions runner would act on: `::name::` at the start of a line, or `##[name]` anywhere
@@ -72,7 +73,7 @@ function commandsIn(output) {
   const commands = [];
   let token = null;
   for (const line of output.split(/\r\n|\r|\n/)) {
-    const [, name, data] = line.match(/^\s*::([^\s:]+)[^:]*::(.*)/) ?? line.match(/##\[([^\s\]]+)[^\]]*\](.*)/) ?? [];
+    const [, name, data] = line.match(/^\s*::([^\s:]+).*?::(.*)/) ?? line.match(/##\[([^\s\]]+)[^\]]*\](.*)/) ?? [];
     if (!name) continue;
     if (token) {
       if (name === token) token = null;
@@ -86,7 +87,7 @@ function commandsIn(output) {
 function gitLogThat(stderr, status) {
   writeFileSync(
     join(dir, "bin/git"),
-    '#!/bin/bash\n[ "$1" = log ] || exec "$REAL_GIT" "$@"\n[ -z "$LOG_STDERR" ] || printf "%s\\n" "$LOG_STDERR" >&2\nexit "$LOG_STATUS"\n',
+    '#!/bin/bash\n[ "$1" = log ] || exec "$REAL_GIT" "$@"\n[ -z "$LOG_STDERR" ] || printf "%s" "$LOG_STDERR" >&2\nexit "$LOG_STATUS"\n',
     { mode: 0o755 },
   );
   return { REAL_GIT: realGit, LOG_STDERR: stderr, LOG_STATUS: String(status) };
@@ -133,6 +134,11 @@ describe("the secret scan step", () => {
     expect(scan(base, gitLogThat("", 128))).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
   });
 
+  test("reports a git log that stops in the middle of a message", () => {
+    const base = commit("a.txt", "one\n");
+    expect(scan(base, gitLogThat("fatal: cut o", 128))).toMatchObject({ passed: false, commands: ["error"] });
+  });
+
   test("passes on a warning that gitleaks tolerates", () => {
     const base = commit("a.txt", "one\n");
     const run = scan(base, gitLogThat(RENAME_WARNING, 0));
@@ -142,7 +148,7 @@ describe("the secret scan step", () => {
 
   test("fails on an unknown warning beside a tolerated one", () => {
     const base = commit("a.txt", "one\n");
-    expect(scan(base, gitLogThat(`${RENAME_WARNING}\nerror: something else`, 0))).toMatchObject({ passed: false, logOpts: null });
+    expect(scan(base, gitLogThat(`${RENAME_WARNING}error: something else\n`, 0))).toMatchObject({ passed: false, logOpts: null });
   });
 
   // gitleaks prints a message that it tolerates, so each of these reaches the log twice.
@@ -151,5 +157,12 @@ describe("the secret scan step", () => {
     const run = scan(base, gitLogThat(text + RENAME_WARNING, 0));
     expect(run).toMatchObject({ passed: true, commands: [] });
     expect(run.output.split(text)).toHaveLength(3);
+  });
+
+  test("turns commands on again only with a token that a commit cannot know", () => {
+    const base = commit("a.txt", "one\n");
+    const tokens = [scan(base), scan(base)].map(({ output }) => output.match(/^::stop-commands::([0-9a-f]{32})$/m)?.[1]);
+    expect(tokens).not.toContain(undefined);
+    expect(tokens[0]).not.toBe(tokens[1]);
   });
 });

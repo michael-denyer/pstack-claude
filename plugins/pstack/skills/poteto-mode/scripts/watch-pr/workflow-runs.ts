@@ -32,6 +32,9 @@ export type RunOrderKey = Pick<
   | "updatedAt"
 >;
 
+/** The Actions workflow runs of one head, as parseWorkflowRunPages reads them. */
+export type HeadRuns = readonly WorkflowRun[];
+
 export interface WorkflowRunResolution {
   readonly checks: readonly SuiteCheck[];
   readonly ownedSuiteIds: ReadonlySet<number>;
@@ -186,7 +189,7 @@ function ownCorrelatedSuites(
 
 // Every run in the pages of an `actions/runs?head_sha=` read, which must all
 // be on `head`.
-function runsOnHead(pages: unknown, head: string): WorkflowRun[] {
+export function parseWorkflowRunPages(pages: unknown, head: string): HeadRuns {
   if (!Array.isArray(pages) || pages.length === 0)
     missing("workflow run pages", pages);
   const runs: WorkflowRun[] = [];
@@ -222,8 +225,8 @@ export interface HeadRunStates {
 // decides, or may still decide. resolveWorkflowRunChecks also counts a run
 // still in progress as superseding, and hides a cancelled suite beside an
 // earlier success; this does neither.
-export function headRunStates(pages: unknown, head: string): HeadRunStates {
-  const runs = runsOnHead(pages, head).sort(compareRuns);
+export function headRunStates(headRuns: HeadRuns): HeadRunStates {
+  const runs = headRuns.toSorted(compareRuns);
   const replaced = new Set<number>();
   const unfinished = new Set<number>();
   const attempts = new Map<number, number>();
@@ -249,12 +252,9 @@ export function headRunStates(pages: unknown, head: string): HeadRunStates {
 
 // The suites on `head` of an agent's workflow, such as Copilot's code review,
 // which gh pr checks leaves out. A run with no path is not an agent's.
-export function agentSuiteIds(
-  pages: unknown,
-  head: string
-): ReadonlySet<number> {
+export function agentSuiteIds(headRuns: HeadRuns): ReadonlySet<number> {
   return new Set(
-    runsOnHead(pages, head)
+    headRuns
       .filter((run) => run.path.startsWith("dynamic/agents/"))
       .map((run) => run.checkSuiteId)
   );
@@ -267,12 +267,9 @@ export function agentSuiteIds(
 // pending run, success, or startup_failure supersedes an earlier run for the
 // same workflow, event, and head.
 export function resolveWorkflowRunChecks(
-  pages: unknown,
-  suites: ParsedSuiteRead,
-  head: string
+  headRuns: HeadRuns,
+  suites: ParsedSuiteRead
 ): WorkflowRunResolution {
-  if (!Array.isArray(pages) || pages.length === 0)
-    missing("workflow run pages", pages);
   const startupSuiteIds: number[] = [];
   for (const suite of suites.startupFailureSuites) {
     if (suite.latestCheckRunsCount === null)
@@ -281,7 +278,7 @@ export function resolveWorkflowRunChecks(
     startupSuiteIds.push(suite.id);
   }
   const runs: WorkflowRun[] = [];
-  for (const run of runsOnHead(pages, head)) {
+  for (const run of headRuns) {
     if (!suites.actionsSuites.has(run.checkSuiteId)) continue;
     if (run.status === "completed") {
       if (run.conclusion === null)

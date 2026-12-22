@@ -1,0 +1,136 @@
+// Runs the scan step of gitleaks.yml. gitleaks 8.30.1 reads only what git log shows it, and
+// can report no leaks and exit 0 when git log fails. The step has to cover both itself.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const workflow = Bun.YAML.parse(readFileSync(new URL("../.github/workflows/gitleaks.yml", import.meta.url), "utf8"));
+const step = workflow.jobs.gitleaks.steps.find(({ name }) => name === "Scan new commits");
+const realGit = Bun.which("git");
+const RENAME_WARNING = "warning: exhaustive rename detection was skipped due to too many files.";
+
+let dir;
+let repo;
+let env;
+
+const git = (...args) => execFileSync(realGit, args, { cwd: repo, env, encoding: "utf8", stdio: "pipe" }).trim();
+
+function commit(path, text) {
+  writeFileSync(join(repo, path), text);
+  git("add", path);
+  git("commit", "-m", path);
+  return git("rev-parse", "HEAD");
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "pstack-secret-scan-"));
+  repo = join(dir, "repo");
+  mkdirSync(repo);
+  mkdirSync(join(dir, "bin"));
+  env = {
+    PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+    HOME: dir,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  // This gitleaks records what it is asked to scan and what git log shows it, and never finds a leak.
+  writeFileSync(
+    join(dir, "bin/gitleaks"),
+    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN" 2> /dev/null\nexit 0\n',
+    { mode: 0o755 },
+  );
+  git("init", "--initial-branch=main");
+});
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function scan(base, extra = {}) {
+  const scanned = join(dir, "scanned");
+  const shown = join(dir, "shown");
+  // GitHub runs a step body as `bash -e <file>`.
+  writeFileSync(join(dir, "step.sh"), step.run);
+  const { status, stdout, stderr } = spawnSync("bash", ["-e", join(dir, "step.sh")], {
+    cwd: repo,
+    env: { ...env, BASE_SHA: base, RUNNER_TEMP: dir, SCANNED: scanned, SHOWN: shown, ...extra },
+    encoding: "utf8",
+  });
+  const logOpts = existsSync(scanned) ? readFileSync(scanned, "utf8").match(/^--log-opts=(.*)$/m)?.[1] : null;
+  return { passed: status === 0, logOpts, shown: existsSync(shown) ? readFileSync(shown, "utf8") : null, stdout, stderr };
+}
+
+// Puts a git on the path whose log prints `stderr` and exits with `status`.
+function gitLogThat(stderr, status) {
+  writeFileSync(
+    join(dir, "bin/git"),
+    '#!/bin/bash\n[ "$1" = log ] || exec "$REAL_GIT" "$@"\n[ -z "$LOG_STDERR" ] || printf "%s\\n" "$LOG_STDERR" >&2\nexit "$LOG_STATUS"\n',
+    { mode: 0o755 },
+  );
+  return { REAL_GIT: realGit, LOG_STDERR: stderr, LOG_STATUS: String(status) };
+}
+
+describe("the secret scan step", () => {
+  test("scans the commits after the base", () => {
+    const base = commit("a.txt", "one\n");
+    commit("b.txt", "two\n");
+    expect(scan(base)).toMatchObject({ passed: true, logOpts: `--diff-merges=first-parent ${base}..HEAD`, stdout: "", stderr: "" });
+  });
+
+  test("scans the full history when the base commit is absent", () => {
+    commit("a.txt", "one\n");
+    expect(scan("0".repeat(40))).toMatchObject({ passed: true, logOpts: "--diff-merges=first-parent --full-history --all" });
+  });
+
+  test.each(["-diff", "binary"])("shows gitleaks a text file that .gitattributes marks %s", (attribute) => {
+    const base = commit("a.txt", "one\n");
+    commit(".gitattributes", `hidden.txt ${attribute}\n`);
+    commit("hidden.txt", "content to scan\n");
+    const run = scan(base);
+    expect(run.passed).toBe(true);
+    expect(run.shown).toContain("+content to scan");
+  });
+
+  test("shows gitleaks a file that holds a NUL byte", () => {
+    const base = commit("a.txt", "one\n");
+    commit("data.dat", "\0\ncontent to scan\n");
+    expect(scan(base).shown).toContain("+content to scan");
+  });
+
+  test("fails when git log warns about a malformed .gitattributes line", () => {
+    const base = commit("a.txt", "one\n");
+    commit(".gitattributes", "* -\n");
+    const run = scan(base);
+    expect(run).toMatchObject({ passed: false, logOpts: null });
+    expect(run.stderr).toContain(".gitattributes:1");
+    expect(run.stdout).toContain("::error::git log exited 0");
+  });
+
+  test("fails when git log fails without a message", () => {
+    const base = commit("a.txt", "one\n");
+    expect(scan(base, gitLogThat("", 128))).toMatchObject({ passed: false, logOpts: null });
+  });
+
+  test("passes on a warning that gitleaks tolerates", () => {
+    const base = commit("a.txt", "one\n");
+    expect(scan(base, gitLogThat(RENAME_WARNING, 0))).toMatchObject({ passed: true, stderr: `[git] ${RENAME_WARNING}\n` });
+  });
+
+  test("fails on an unknown warning beside a tolerated one", () => {
+    const base = commit("a.txt", "one\n");
+    expect(scan(base, gitLogThat(`${RENAME_WARNING}\nerror: something else`, 0))).toMatchObject({ passed: false, logOpts: null });
+  });
+
+  test.each([
+    ["::add-mask::x", "[git] ::add-mask::x\n"],
+    ["a ##[warning]x ##[error]y", "[git] a ## [warning]x ## [error]y\n"],
+    ["a\r::warning::x", "[git] a?::warning::x\n"],
+  ])("keeps git's text %j from becoming a workflow command", (text, shown) => {
+    const base = commit("a.txt", "one\n");
+    expect(scan(base, gitLogThat(text, 0)).stderr).toBe(shown);
+  });
+});

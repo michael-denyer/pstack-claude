@@ -27,6 +27,10 @@ test("depth comes from the reader on each use and PI_CODING_AGENT_DIR moves the 
   expect(defaultSettings(() => 0, "").agentDir).toBe(join(homedir(), ".pi", "agent"));
 });
 
+test("a command to Orca or Rex gets 10 s, and making an Orca workspace 60 s", () => {
+  expect(defaultSettings(() => 0)).toMatchObject({ hostCallMs: 10_000, hostCreateMs: 60_000 });
+});
+
 test.each(["minimax", "minimax-cn"])("MiniMax aliases stay on %s across Pi catalog versions", (provider) => {
   const settings = defaultSettings(() => 0);
   const parent = `${provider}/parent`;

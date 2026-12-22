@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const dir = process.env.FAKE_ORCA_DIR;
+const dir = process.env.FAKE_HOST_DIR;
 const argv = process.argv.slice(2);
 const flag = (name) => argv[argv.indexOf(name) + 1];
 const script = existsSync(join(dir, "script.json")) ? JSON.parse(readFileSync(join(dir, "script.json"), "utf8")) : {};

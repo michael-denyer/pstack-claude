@@ -125,6 +125,8 @@ export function world({ script = {}, sheet = null } = {}) {
     depth: 0,
     killGraceMs: 300,
     exitGraceMs: 1500,
+    hostCallMs: 10_000,
+    hostCreateMs: 60_000,
   };
   const strays = [];
   return {
@@ -255,3 +257,6 @@ export async function withEnv(env, fn) {
 }
 
 export const readEntries = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+// The same for a log no fake may have written yet.
+export const entriesIn = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);

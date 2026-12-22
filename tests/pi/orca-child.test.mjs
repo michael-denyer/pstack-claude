@@ -1,78 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
-import { envScript } from "../../plugins/pstack/pi/hc-child.ts";
-import { DEFAULT_CALL_TIMEOUT_MS, DEFAULT_CREATE_TIMEOUT_MS, OrcaChild, orcaSession, SETTLE_POLL_MS, settledRun, withOrcaTimeouts } from "../../plugins/pstack/pi/orca-child.ts";
-import { alive, gitRepo, readEntries, waitFor, withEnv } from "./harness.mjs";
+import { OrcaTerminal, orcaSession } from "../../plugins/pstack/pi/orca-child.ts";
+import { envScript, settledRun } from "../../plugins/pstack/pi/tab-child.ts";
+import { sessionFile } from "../../plugins/pstack/pi/transcript.ts";
+import { GRACE, useTab } from "./fake-host.mjs";
+import { alive, waitFor, withEnv } from "./harness.mjs";
 import { expectNoneLeft, recordTimers, stopRecording } from "./timer-recorder.mjs";
 
 const FAKE_ORCA = fileURLToPath(new URL("./fake-orca.mjs", import.meta.url));
-const FAKE_PI = fileURLToPath(new URL("./fake-interactive-pi.mjs", import.meta.url));
-const GRACE = 300;
 afterEach(stopRecording);
 
-const scratch = [];
-const scratchDir = () => {
-  scratch.push(realpathSync(mkdtempSync(join(tmpdir(), "pstack-orca-"))));
-  return scratch.at(-1);
-};
-const children = [];
-afterEach(() => {
-  for (const child of children.splice(0)) child.signal("SIGKILL");
-  for (const dir of scratch.splice(0)) {
-    for (const { pid } of logged(dir, "pi.jsonl")) if (pid) kill(pid);
-    rmSync(dir, { recursive: true });
-  }
-  delete process.env.FAKE_ORCA_DIR;
-});
-
-const kill = (pid) => {
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {}
-};
-const logged = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);
-
-function launch(prompt, { script = {}, command = FAKE_PI, args = [], env = {}, cwdName = "work", create, repo = false, extraOpts = () => ({}) } = {}) {
-  const root = scratchDir();
-  const cwd = join(root, cwdName);
-  const identity = { sessionDir: join(root, "agents"), sessionId: randomUUID() };
-  mkdirSync(cwd);
-  mkdirSync(identity.sessionDir);
-  if (repo) gitRepo(cwd);
-  writeFileSync(join(root, "script.json"), JSON.stringify({ pollMs: SETTLE_POLL_MS, ...script }));
-  process.env.FAKE_ORCA_DIR = root;
-  const started = [];
-  const child = new OrcaChild(
-    command,
-    ["--session-id", identity.sessionId, "--session-dir", identity.sessionDir, ...args],
-    {
-      session: { cli: FAKE_ORCA, worktree: { id: "repo-1::/work/tree" } },
-      title: "--a title",
-      cwd,
-      env,
-      files: join(identity.sessionDir, "a1"),
-      graceMs: GRACE,
-      transcript: () => sessionFile(identity),
-      onStart: (pid) => started.push(pid),
-      create,
-      ...extraOpts(identity),
-    },
-    prompt,
-  );
-  children.push(child);
-  const calls = (command) => logged(root, "calls.jsonl").filter((argv) => argv[1] === command);
-  const leftovers = () => readdirSync(identity.sessionDir).filter((name) => name.startsWith("a1."));
-  return { child, root, cwd, identity, started, calls, leftovers, pi: () => logged(root, "pi.jsonl") };
+const tab = useTab(({ callMs = 10_000, create }) =>
+  new OrcaTerminal({ cli: FAKE_ORCA, worktree: { id: "repo-1::/work/tree" } }, callMs, create && { timeoutMs: 60_000, ...create }));
+const { scratchDir } = tab;
+function launch(prompt, options) {
+  const run = tab.launch(prompt, options);
+  return { ...run, calls: (command) => run.log().filter((argv) => argv[1] === command) };
 }
 
-describe("OrcaChild", () => {
+describe("TabChild in an Orca tab", () => {
   test("a run opens a terminal in the parent's workspace, settles on the reply, ends pi, and closes the tab", async () => {
     const run = await withEnv({ ORCA_PI_STATUS_OWNED: "1" }, () => launch("count the files", { env: { PSTACK_PROBE: "it's $HOME" } }));
     const exit = await run.child.exited;
@@ -123,11 +73,11 @@ describe("OrcaChild", () => {
   test("a steer is sent verbatim, and the run settles only once its turn is in", async () => {
     const run = launch("start", { script: { awaitSteer: true } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 1);
-    expect(await run.child.steer("--help me\ninstead")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("--help me\ninstead")).toEqual({ kind: "taken" });
     const exit = await run.child.exited;
     expect(exit).toMatchObject({ settled: true, finalText: "steered: --help me\ninstead" });
     expect(run.calls("send")).toEqual([["terminal", "send", "--terminal=term_child", "--text=--help me\ninstead", "--enter", "--json"]]);
-    expect(await run.child.steer("too late")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("too late")).toEqual({ kind: "missed" });
     expect(run.calls("send")).toHaveLength(1);
   }, 15_000);
 
@@ -136,9 +86,8 @@ describe("OrcaChild", () => {
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
     for (const message of ["!rm -rf x", "  /quit", "\n!!ls"]) {
       const answer = await run.child.steer(message);
-      expect(answer.taken).toBe(false);
-      expect(answer.response).toMatchObject({ success: false });
-      expect(answer.response.error).toContain("starts with ! or /");
+      expect(answer.kind).toBe("refused");
+      expect(answer.error).toContain("starts with ! or /");
     }
     expect(run.calls("send")).toEqual([]);
     run.child.end(GRACE);
@@ -159,8 +108,7 @@ describe("OrcaChild", () => {
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
     for (const message of ["", "  ", "\n\t \r\n"]) {
       const answer = await run.child.steer(message);
-      expect(answer.taken).toBe(false);
-      expect(answer.response).toMatchObject({ success: false });
+      expect(answer.kind).toBe("refused");
     }
     expect(run.calls("send")).toEqual([]);
     run.child.end(GRACE);
@@ -169,7 +117,7 @@ describe("OrcaChild", () => {
 
   test("a steer sent before Orca has answered terminal create is typed into the tab once it has, in the same run", async () => {
     const run = launch("start", { script: { awaitSteer: true, delay: { "terminal create": 1000 } } });
-    expect(await run.child.steer("early")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("early")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: early" });
     expect(run.calls("send")).toHaveLength(1);
   }, 15_000);
@@ -177,31 +125,24 @@ describe("OrcaChild", () => {
   test("a steer sent before pi has started is typed once pi has taken its prompt, since pi keeps earlier text in its editor unsubmitted", async () => {
     const run = launch("start", { script: { awaitSteer: true, startDelay: 1000 } });
     await waitFor(() => run.started.length === 1);
-    expect(await run.child.steer("early")).toEqual({ response: { success: true }, taken: true });
+    expect(await run.child.steer("early")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: early" });
   }, 15_000);
 
   test("a steer to a pi that fails to start is not taken, and does not wait", async () => {
     const run = launch("x", { script: { exit: 1, stderr: "no model" } });
-    expect(await run.child.steer("more")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("more")).toEqual({ kind: "missed" });
     expect(run.calls("send")).toEqual([]);
-  });
-
-  test("default Orca call and worktree-create timeouts stay at 10 s and 60 s", () => {
-    expect(DEFAULT_CALL_TIMEOUT_MS).toBe(10_000);
-    expect(DEFAULT_CREATE_TIMEOUT_MS).toBe(60_000);
   });
 
   test("a worktree create that Orca never answers fails the run once the call gives up, and no tab opens", async () => {
     const checkouts = [];
-    await withOrcaTimeouts({ createMs: 1_000 }, async () => {
-      const run = launch("x", { repo: true, script: { delay: { "worktree create": 10_000 } }, create: { name: "agent-a1", onWorktree: (checkout) => checkouts.push(checkout) } });
-      const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
-      expect(exit).toMatchObject({ settled: false, errorMessage: "orca worktree create did not answer within 1 s" });
-      expect(checkouts).toEqual([]);
-      expect(run.calls("create").map((argv) => argv[0])).toEqual(["worktree"]);
-      expect(run.leftovers()).toEqual([]);
-    });
+    const run = launch("x", { repo: true, script: { delay: { "worktree create": 10_000 } }, create: { name: "agent-a1", timeoutMs: 1_000, onWorktree: (checkout) => checkouts.push(checkout) } });
+    const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: false, errorMessage: "orca worktree create did not answer within 1 s" });
+    expect(checkouts).toEqual([]);
+    expect(run.calls("create").map((argv) => argv[0])).toEqual(["worktree"]);
+    expect(run.leftovers()).toEqual([]);
   }, 10_000);
 
   test("end while git reads the parent's HEAD makes no workspace and opens no tab", async () => {
@@ -230,34 +171,30 @@ describe("OrcaChild", () => {
   }, 15_000);
 
   test("end while terminal create hangs returns once the call gives up, and no tab runs pi", async () => {
-    await withOrcaTimeouts({ callMs: 1_000 }, async () => {
-      const run = launch("x", { script: { delay: { "terminal create": 10_000 } } });
-      await waitFor(() => run.calls("create").length === 1);
-      const at = Date.now();
-      run.child.end(GRACE);
-      const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
-      expect(exit).toMatchObject({ settled: false, errorMessage: "orca terminal create did not answer within 1 s" });
-      expect(Date.now() - at).toBeLessThan(3_000);
-      expect(run.started).toEqual([]);
-      expect(run.leftovers()).toEqual([]);
-    });
+    const run = launch("x", { callMs: 1_000, script: { delay: { "terminal create": 10_000 } } });
+    await waitFor(() => run.calls("create").length === 1);
+    const at = Date.now();
+    run.child.end(GRACE);
+    const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: false, errorMessage: "orca terminal create did not answer within 1 s" });
+    expect(Date.now() - at).toBeLessThan(3_000);
+    expect(run.started).toEqual([]);
+    expect(run.leftovers()).toEqual([]);
   }, 10_000);
 
   test("a run whose terminal close hangs still ends once the call gives up", async () => {
-    await withOrcaTimeouts({ callMs: 1_000 }, async () => {
-      const run = launch("x", { script: { delay: { "terminal close": 10_000 } } });
-      const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
-      expect(exit).toMatchObject({ settled: true, finalText: "reply to x" });
-    });
+    const run = launch("x", { callMs: 1_000, script: { delay: { "terminal close": 10_000 } } });
+    const exit = await Promise.race([run.child.exited, Bun.sleep(5_000).then(() => "still waiting")]);
+    expect(exit).toMatchObject({ settled: true, finalText: "reply to x" });
   }, 10_000);
 
   test("a steer too long for one command-line argument is refused, and the run goes on", async () => {
     const run = launch("start", { script: { awaitSteer: true } });
     await waitFor(() => run.started.length === 1);
     const answer = await run.child.steer("x".repeat(2 * 1024 * 1024));
-    expect(answer.taken).toBe(false);
-    expect(answer.response.error).toContain("put it in a file");
-    expect(await run.child.steer("short")).toEqual({ response: { success: true }, taken: true });
+    expect(answer.kind).toBe("refused");
+    expect(answer.error).toContain("put it in a file");
+    expect(await run.child.steer("short")).toEqual({ kind: "taken" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: short" });
   }, 15_000);
 
@@ -266,13 +203,13 @@ describe("OrcaChild", () => {
     await waitFor(() => run.started.length === 1);
     const steer = run.child.steer("late");
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: late" });
-    expect(await steer).toEqual({ response: { success: true }, taken: true });
+    expect(await steer).toEqual({ kind: "taken" });
   }, 15_000);
 
   test("a steer Orca does not take is not waited for", async () => {
     const run = launch("start", { script: { hang: true, fail: { "terminal send": "no pane" } } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);
-    expect(await run.child.steer("more")).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("more")).toEqual({ kind: "missed" });
     writeFileSync(sessionFile(run.identity), `${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" } })}\n`, { flag: "a" });
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "done" });
   });
@@ -283,8 +220,8 @@ describe("OrcaChild", () => {
     const inFlight = run.child.steer("first");
     await waitFor(() => run.calls("send").length === 1);
     run.child.end(GRACE);
-    expect(await run.child.steer("second")).toEqual({ response: undefined, taken: false });
-    expect(await inFlight).toEqual({ response: undefined, taken: false });
+    expect(await run.child.steer("second")).toEqual({ kind: "missed" });
+    expect(await inFlight).toEqual({ kind: "missed" });
     expect(run.calls("send")).toHaveLength(1);
     expect((await run.child.exited).settled).toBe(false);
   });

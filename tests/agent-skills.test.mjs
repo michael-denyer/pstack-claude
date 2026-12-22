@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { withoutNodeModules } from "../installer/lib/bundle.mjs";
 import { plan, PORTABLE_ASSETS, problems } from "../tools/generate.mjs";
 import { codexModelNamesSection } from "../tools/harnesses/codex.mjs";
 import { resolveModels } from "../tools/models.mjs";
@@ -374,6 +376,30 @@ describe("shared Agent Skills tree", () => {
       } else {
         expect(metadata).toBeUndefined();
       }
+    }
+  });
+
+  test.each([
+    ["poteto-mode", "check-playbooks.mjs", [], 0, "No project playbooks to check"],
+    ["poteto-mode", "codex-session-effort.mjs", [], 1, '"effort":null'],
+    ["poteto-mode", "worktree-audit.mjs", [], 1, "not in a git repo"],
+    ["reflect", "claude-project-dir.mjs", ["one", "two"], 2, "usage: claude-project-dir.mjs"],
+    ["reflect", "find-transcript.mjs", [], 2, "usage: find-transcript.mjs"],
+    ["reflect", "index-transcript.mjs", [], 2, "usage: index-transcript.mjs"],
+  ])("%s copied without any other skill still runs %s", (skill, script, args, status, message) => {
+    const root = mkdtempSync(join(tmpdir(), "pstack-one-skill-"));
+    try {
+      const installed = join(root, skill);
+      cpSync(join(skillsDir, skill), installed, { recursive: true, filter: withoutNodeModules(skillsDir) });
+      const result = spawnSync("node", [join(installed, "scripts", script), ...args], {
+        cwd: root,
+        env: { PATH: process.env.PATH, HOME: root },
+        encoding: "utf8",
+      });
+      expect(result.stdout + result.stderr).toContain(message);
+      expect(result.status).toBe(status);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

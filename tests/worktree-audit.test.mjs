@@ -6,7 +6,7 @@ import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
-import { candidates } from "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs";
+import { candidates } from "../plugins/pstack/skills/reflect/scripts/script-lib.mjs";
 
 import { defaultSettings, PSTACK_STATE_DIR } from "../plugins/pstack/pi/config.ts";
 import { audit, classify, defaultTranscriptRoots, duSize, lastChats, pathSpellings, symlinkTargets } from "../plugins/pstack/skills/poteto-mode/scripts/worktree-audit.mjs";

@@ -4,7 +4,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -15,7 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -40,7 +39,7 @@ import { fenceUnder, parseFrontmatter } from "../tools/markdown.mjs";
 import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 import { walk } from "../tools/validate-skills.mjs";
-import { scratch } from "./scratch.mjs";
+import { scratch, scratchCheckout } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const models = loadModels();
@@ -490,8 +489,7 @@ describe("lead lines", () => {
 
 describe("plan, changes, apply", () => {
   const repoCopy = () => {
-    const dir = scratch("pstack-generate-");
-    cpSync(repoRoot, dir, { recursive: true, filter: (src) => ![".git", "node_modules"].includes(basename(src)) });
+    const dir = scratchCheckout("pstack-generate-");
     symlinkSync(join(repoRoot, "node_modules"), join(dir, "node_modules"));
     return dir;
   };

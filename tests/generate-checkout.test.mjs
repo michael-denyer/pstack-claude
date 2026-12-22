@@ -1,17 +1,13 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { changes, plan, problems } from "../tools/generate.mjs";
-import { scratch } from "./scratch.mjs";
-
-const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+import { scratchCheckout } from "./scratch.mjs";
 
 test("an autocrlf checkout keeps generator inputs current and binary assets intact", () => {
-  const root = scratch("pstack-generate-checkout-");
-  cpSync(repoRoot, root, { recursive: true, filter: (src) => ![".git", "node_modules"].includes(basename(src)) });
+  const root = scratchCheckout("pstack-generate-checkout-");
   const binary = Buffer.from([0, 10, 13, 10, 255]);
   writeFileSync(join(root, "binary.dat"), binary);
   const git = (...args) => {

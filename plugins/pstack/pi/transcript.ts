@@ -28,40 +28,46 @@ export function sessionFile({ sessionDir, sessionId }: { sessionDir: string; ses
   }
 }
 
-export function assistantText(content: unknown[]): string {
-  return content
-    .filter((part) => Value.Check(textPart, part))
-    .map((part) => part.text)
-    .join("\n")
-    .trim();
-}
-
-export function replyIn(file: string | undefined, from: number): Pick<ChildExit, "finalText" | "errorMessage"> {
-  return replyOf(file ? jsonLines(readFileSync(file).subarray(from).toString("utf8")) : []);
-}
-
-export function replyOf(entries: unknown[]): Pick<ChildExit, "finalText" | "errorMessage"> {
-  const reply = { finalText: "", errorMessage: "" };
-  for (const entry of entries) {
-    if (!Value.Check(transcriptReply, entry)) continue;
-    const { message } = entry;
-    const text = assistantText(message.content);
-    if (text) reply.finalText = text;
-    reply.errorMessage = message.errorMessage ?? (text ? "" : `(the last assistant message had no text; stop reason: ${String(message.stopReason)})`);
-  }
-  return reply;
-}
-
 export function sizeOf(file: string | undefined): number {
   return file ? statSync(file).size : 0;
 }
 
-export function jsonLines(text: string): unknown[] {
-  return text.split("\n").flatMap((line) => {
+// What was written past `from`, the file's size when the run began.
+export function entriesFrom(file: string | undefined, from: number): unknown[] {
+  if (!file) return [];
+  const lines = readFileSync(file).subarray(from).toString("utf8").split("\n");
+  return lines.flatMap((line) => {
     try {
       return [JSON.parse(line)];
     } catch {
       return [];
     }
   });
+}
+
+// An assistant message's text, and the error a run that ends on it has. A
+// tool-call-only message is normal mid-run and the next text clears the note; a
+// run that ends on one has no answer, only earlier text.
+export function readMessage({ content, stopReason, errorMessage }: { content: unknown[]; stopReason?: unknown; errorMessage?: string }): { text: string; errorMessage: string } {
+  const text = content
+    .filter((part) => Value.Check(textPart, part))
+    .map((part) => part.text)
+    .join("\n")
+    .trim();
+  return { text, errorMessage: errorMessage ?? (text ? "" : `(the last assistant message had no text; stop reason: ${String(stopReason)})`) };
+}
+
+export function replyOf(entries: unknown[]): Pick<ChildExit, "finalText" | "errorMessage"> {
+  const reply = { finalText: "", errorMessage: "" };
+  for (const entry of entries) {
+    if (!Value.Check(transcriptReply, entry)) continue;
+    const { text, errorMessage } = readMessage(entry.message);
+    if (text) reply.finalText = text;
+    reply.errorMessage = errorMessage;
+  }
+  return reply;
+}
+
+export function replyIn(file: string | undefined, from: number): Pick<ChildExit, "finalText" | "errorMessage"> {
+  return replyOf(entriesFrom(file, from));
 }

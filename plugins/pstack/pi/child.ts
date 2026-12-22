@@ -9,7 +9,7 @@ import { Value } from "typebox/value";
 import type { Activity, ChildExit, Fate, HostPolicy } from "./agent-child.ts";
 import type { RunningRecord } from "./agents.ts";
 import { alive, signalGroup, terminateGroup } from "./process.ts";
-import { assistantText } from "./transcript.ts";
+import { readMessage } from "./transcript.ts";
 
 const STDERR_CAP = 8 * 1024;
 const CLOSE_AFTER_EXIT_MS = 2000;
@@ -210,16 +210,13 @@ export class PiChild {
       this.pending.get(parsed.id)?.(Value.Check(responseSchema, parsed) ? parsed : malformed);
       this.pending.delete(parsed.id);
     } else if (Value.Check(assistantEndLine, parsed)) {
-      // A tool-call-only message is normal mid-run and the next text clears
-      // the note; a run that ends on one has no answer, only earlier text.
       const { message } = parsed;
-      const text = assistantText(message.content);
+      const { text, errorMessage } = readMessage({ ...message, errorMessage: Value.Check(failedMessage, message) ? message.errorMessage : undefined });
       if (text) {
         this.finalText = text;
         this.note({ said: cap(oneLine(text.split("\n")[0]), SAID_CAP) });
       }
-      if (Value.Check(failedMessage, message)) this.errorMessage = message.errorMessage;
-      else this.errorMessage = text ? "" : `(the last assistant message had no text; stop reason: ${String(message.stopReason)})`;
+      this.errorMessage = errorMessage;
     } else if (Value.Check(toolStartLine, parsed)) {
       this.toolCallId = parsed.toolCallId;
       this.note({ tool: { name: parsed.toolName, args: summarizeArgs(parsed.args), running: true } });

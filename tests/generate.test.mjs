@@ -35,7 +35,6 @@ import {
   stampLeadLine,
   fenceUnder,
   loadModels,
-  parseFrontmatter,
   publicSkills,
   slashCommands,
   regions,
@@ -44,6 +43,7 @@ import {
   strayModelSlugs,
   tableRows,
 } from "../tools/generate.mjs";
+import { parseFrontmatter } from "../tools/markdown.mjs";
 import { piModelNamesSection, RUNTIMES } from "../tools/runtimes.mjs";
 import { walk } from "../tools/validate-skills.mjs";
 
@@ -1001,6 +1001,18 @@ describe("plan, changes, apply", () => {
     );
     expect(problems(root)).toEqual([
       expect.stringMatching(/^agent frontmatter is not readable YAML:\n\.\/agents\/comment-sicko\.md: /),
+    ]);
+  });
+
+  test.each(["", "2026"])("problems reports an agent whose description is not text: %p", (value) => {
+    const root = repoCopy();
+    const agent = "plugins/pstack/agents/comment-sicko.md";
+    writeFileSync(
+      join(root, agent),
+      readFileSync(join(root, agent), "utf8").replace(/^description: .*$/m, `description: ${value}`),
+    );
+    expect(problems(root)).toEqual([
+      expect.stringContaining("./agents/comment-sicko.md: frontmatter needs a name and a description"),
     ]);
   });
 

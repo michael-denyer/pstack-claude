@@ -49,13 +49,15 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
+import { parseFrontmatter } from "./markdown.mjs";
+import { pluginAgents } from "./plugin-layout.mjs";
 import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
 import {
   autoRoutingRuntimesSentence,
@@ -176,14 +178,6 @@ export function assertChangesHeading(changelog, version) {
   if (repeated.length) throw new Error(`CHANGES.md heads two entries with one version:\n${repeated.join("\n")}`);
 }
 
-// Split a Markdown file into its YAML frontmatter and the text after it.
-// `data` is null when the file does not open with a frontmatter block.
-export function parseFrontmatter(text) {
-  const block = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!block) return { data: null, body: text };
-  return { data: Bun.YAML.parse(block[1]) ?? {}, body: text.slice(block[0].length) };
-}
-
 // Validate the shared subset of the Agent Skills contract before deriving any
 // runtime-specific views. Runtime-only frontmatter keys may be ignored by other
 // consumers, but every skill needs a portable name and description.
@@ -223,7 +217,7 @@ export function agentSkills(skillsDir) {
 }
 
 // Layout invariants that live outside any one skill.
-export function validatePluginLayout(pluginRoot) {
+export function validatePluginLayout(pluginRoot, agents) {
   // CHANGES 0.9.13 (#22): Claude Code lists a plugin's commands and its
   // user-invocable skills in the slash menu, so a command trampoline beside a
   // same-named skill shows twice.
@@ -245,7 +239,7 @@ export function validatePluginLayout(pluginRoot) {
   }
   // #58: a plugin's agents register under the plugin namespace, so a dispatch
   // of the bare name errors at runtime with "Agent type 'x' not found".
-  const agents = pluginAgentPaths(pluginRoot).map((p) => basename(p, ".md"));
+  const agentNames = agents.map(({ name }) => name);
   const bareDispatches = [];
   for (const file of markdownFiles(join(pluginRoot, "skills"))) {
     readFileSync(file, "utf8").split("\n").forEach((line, i) => {
@@ -254,7 +248,7 @@ export function validatePluginLayout(pluginRoot) {
       // The text before the key is consumed, not asserted, because a leading
       // lookbehind scanned a long line about nine times slower.
       for (const [, name] of line.matchAll(/(?:^|\W|\\[a-z])subagent_type[\s\\"'`*]*[:=][\s\\"'`*]*([a-z0-9-]+)(?![\w-]|\.\w)/g)) {
-        if (agents.includes(name)) {
+        if (agentNames.includes(name)) {
           bareDispatches.push(`${repoRelative(pluginRoot, file)}:${i + 1}: subagent_type: "${name}" (use "pstack:${name}")`);
         }
       }
@@ -774,34 +768,6 @@ export function effortSection(levels, defaultEffort) {
   );
 }
 
-// Every agent file the plugin ships. Claude Code registers the agents/
-// directory by default, so plugin.json carries no "agents" list.
-export function pluginAgentPaths(pluginRoot) {
-  const dir = join(pluginRoot, "agents");
-  return existsSync(dir)
-    ? readdirSync(dir)
-        .filter((f) => f.endsWith(".md"))
-        .sort()
-        .map((f) => `./agents/${f}`)
-    : [];
-}
-
-// Claude Code's loader tolerates frontmatter that strict YAML rejects, so an
-// agent file can load locally and still be unreadable to another parser.
-function validateAgentFrontmatter(pluginRoot) {
-  const failures = pluginAgentPaths(pluginRoot).flatMap((path) => {
-    try {
-      const { data } = parseFrontmatter(readFileSync(join(pluginRoot, path), "utf8"));
-      if (!data?.name || !data?.description) return [`${path}: frontmatter needs a name and a description`];
-      const file = basename(path, ".md");
-      return data.name === file ? [] : [`${path}: frontmatter name "${data.name}" != file name "${file}"`];
-    } catch (err) {
-      return [`${path}: ${err.message}`];
-    }
-  });
-  if (failures.length) throw new Error(`agent frontmatter is not readable YAML:\n${failures.join("\n")}`);
-}
-
 function setupModelsSection(models) {
   return (
     "Stamped from `plugins/pstack/models.json` (edit there, rerun `tools/generate.mjs`).\n\n" +
@@ -959,28 +925,6 @@ export function validateHooks(hooksJson, { statOf, file = "hooks/hooks.json", ro
   if (faults.length) throw new Error(`${file}:\n  ${faults.join("\n  ")}`);
 }
 
-// Every file the generator writes, as exact text by repo-relative path,
-// computed from the sources under `root` without writing. Any other entry in
-// an owned directory is an orphan. Throws when a source cannot be planned.
-// Without `models`, plan loads the model policy from `root` itself.
-// The Claude agents, as Vibe's native plugin format needs them: the frontmatter
-// name and description, and the body after the frontmatter as instructions.
-export function claudeAgents(root) {
-  const dir = `${PLUGIN}/agents`;
-  return readdirSync(join(root, dir))
-    .filter((file) => file.endsWith(".md"))
-    .sort()
-    .map((file) => {
-      const text = readFileSync(join(root, dir, file), "utf8");
-      const front = text.match(/^---\n([\s\S]*?)\n---\n/);
-      if (!front) throw new Error(`${dir}/${file}: no frontmatter`);
-      const name = front[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
-      const description = front[1].match(/^description:\s*(.+)$/m)?.[1]?.trim();
-      if (!name || !description) throw new Error(`${dir}/${file}: frontmatter needs name and description`);
-      return { file: `${dir}/${file}`, name, description, instructions: text.slice(front[0].length).trim() };
-    });
-}
-
 const requiredHookMandateCopies = [
   "kimi-instructions.md",
   "session-start-agy.md",
@@ -1002,6 +946,10 @@ function routingCriteriaRange(lines, file) {
   return [start, end + 2];
 }
 
+// Every file the generator writes, as exact text by repo-relative path,
+// computed from the sources under `root` without writing. Any other entry in
+// an owned directory is an orphan. Throws when a source cannot be planned.
+// Without `models`, plan loads the model policy from `root` itself.
 export function plan(root, models) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
   const version = read("VERSION").trim();
@@ -1033,7 +981,7 @@ export function plan(root, models) {
   // Checked here so a table that disagrees with the public skills fails before anything is written.
   slashCommands(read(COMMANDS_DOC), publicSkills(join(root, SKILLS)));
   const skills = agentSkills(join(root, SKILLS));
-  const agents = claudeAgents(root);
+  const agents = pluginAgents(join(root, PLUGIN));
   for (const runtime of RUNTIMES.filter((r) => r.stampManifest)) {
     stamp(runtime.manifest, (text) =>
       runtime.stampManifest(text, { skills: skills.map(({ name }) => name) }),
@@ -1199,8 +1147,8 @@ export function problems(root, models) {
   // still verify them, and every host checks that the hook paths exist.
   const checkExecutable = process.platform !== "win32";
   for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
-  attempt(() => validatePluginLayout(pluginRoot));
-  attempt(() => validateAgentFrontmatter(pluginRoot));
+  const agents = attempt(() => pluginAgents(pluginRoot)) ?? [];
+  attempt(() => validatePluginLayout(pluginRoot, agents));
   const hooksFiles = [
     { file: "hooks/hooks.json" },
     ...packages.flatMap(({ runtime, manifest }) =>

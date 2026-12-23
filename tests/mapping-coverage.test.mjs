@@ -137,7 +137,6 @@ export const DECLARED = {
     unmapped: {
       "plugin-dev": noPluginDev("dsh-tools.md", "DeepSeek Harness"),
       "CLAUDE.md": "dsh-tools.md names no instruction file DeepSeek Harness reads in place of `CLAUDE.md`",
-      ".claude/skills": noSkillsFolder("dsh-tools.md", "DeepSeek Harness"),
       "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "dsh-tools.md names no place DeepSeek Harness keeps session transcripts",
       mcp__: MCP_DESKTOP_ONLY,
     },
@@ -255,7 +254,6 @@ describe("declared mapping coverage", () => {
       "Grok Build: .claude/skills",
       "DeepSeek Harness: plugin-dev",
       "DeepSeek Harness: CLAUDE.md",
-      "DeepSeek Harness: .claude/skills",
       "DeepSeek Harness: ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects",
       "DeepSeek Harness: mcp__",
       "OpenCode 2: mcp__",

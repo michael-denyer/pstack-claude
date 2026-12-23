@@ -93,7 +93,6 @@ describe("declared obligations", () => {
       "Kimi Code CLI: reflect",
       "Kimi Code CLI: wakeUp",
       "Grok Build: reflect",
-      "DeepSeek Harness: reflect",
       "DeepSeek Harness: wakeUp",
       "OpenCode 2: wakeUp",
       "Vibe: reflect",
@@ -374,17 +373,15 @@ describe("a declared wake-up answer the mapping does not state", () => {
     expect(faultsOf("Vibe", {}, over)).toEqual([`Vibe: wakeUp (any session) ${vibe} does not say "${said}"`]);
   });
 
-  // #667 gave DeepSeek Harness's row its answer. Before it, the row's words
-  // counted the session neither way, so no declaration could pass.
-  test("fails DeepSeek Harness's wake-up row as it stood before #667", () => {
-    const { tools } = row("DeepSeek Harness");
+  test("fails DeepSeek Harness's wake-up rows without the scheduler wording", () => {
+    const { tools, wakeUp } = row("DeepSeek Harness");
     const before =
       "| `ScheduleWakeup` / recurring `loop` | No one-to-one equivalent. Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. |";
     const over = edited(tools, (text) => text.replace(/^\| `ScheduleWakeup` \/ recurring `loop` \|.*$/m, () => before));
     expect(over[tools]).toContain(before);
-    expect(faultsOf("DeepSeek Harness", {}, over)).toEqual([
-      `DeepSeek Harness: wakeUp (any session) ${tools} does not say "so count the session as unable to wake itself"`,
-    ]);
+    expect(faultsOf("DeepSeek Harness", {}, over)).toEqual(
+      wakeUp.map(({ when, stated }) => `DeepSeek Harness: wakeUp (${when}) ${tools} does not say "${stated}"`),
+    );
     expect(Object.values(WAKE_UP_ANSWERS).some((words) => words.test(before))).toBe(false);
   });
 });

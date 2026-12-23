@@ -23,17 +23,40 @@ export default {
   routing: "none",
   envOptOut: "none",
   mapping: "dsh-tools.md",
+  preamble:
+    "On DeepSeek Harness, read the [platform mapping](../poteto-mode/references/dsh-tools.md), including its per-skill notes, " +
+    "before following this skill. If the relative link is missing, find `poteto-mode` in the skill catalog and open " +
+    "`references/dsh-tools.md` from its directory.",
   modelNames: dshModelNamesSection,
   windowsHook: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   sheetReaders: { none: "no sheet reader: dsh-tools.md says this integration has no automatic per-role sheet reader" },
-  reflect: { unknown: "dsh-tools.md has no reflect row and names no folder DeepSeek Harness loads project skills from" },
+  reflect: {
+    folder: "`.agents/skills/<skill>/`",
+    stated: "the repository's `.agents/skills/<skill>/` for a project copy",
+  },
   sessionHookOff: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   wakeUp: [
     {
-      when: "any session",
+      when: "a non-delegated SDK session with the schedule tools and an explicit scheduling request",
+      answer: "able",
+      stated: "Count a non-delegated SDK session with the schedule tools and such a request as able to wake itself while a Host runs",
+      evidence:
+        "apps/cli/tests/profiles/sdk/schedule-resume.e2e.ts L12-L73 and docs/subsystems/schedule.md L125-L142 " +
+        "in deepseek-ai/deepseek-harness at dsh-v0.3.0-rc.4, read and not run",
+    },
+    {
+      when: "a session in any other profile with the schedule tools",
       answer: "unknown",
-      why: "dsh-tools.md does not show that a `schedule_create` run returns to this session",
-      stated: "so count the session as unable to wake itself",
+      why:
+        "apps/web/tests/schedule-after.e2e.ts at dsh-v0.3.0-rc.4 delivers to a web session that is still loaded, " +
+        "and docs/user/guide/schedule.md L80 describes a delivery after a Host restart that no test read here covers outside the SDK profile",
+      stated: "in any other profile, or when you cannot tell which one this is, count the session as unable to wake itself",
+    },
+    {
+      when: "a session without the schedule tools or an explicit scheduling request, or a delegated subagent",
+      answer: "unable",
+      stated: "Without the schedule tools, in a delegated session, or without an explicit scheduling request, count the session as unable to wake itself",
+      evidence: "packages/schedule/tool-schedule/README.md in deepseek-ai/deepseek-harness at dsh-v0.3.0-rc.4, read and not run",
     },
   ],
   // Skills-only: the filesystem provider reads the shared tree; no native

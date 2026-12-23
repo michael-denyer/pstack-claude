@@ -49,7 +49,7 @@ export default {
       answer: "unknown",
       why:
         "apps/web/tests/schedule-after.e2e.ts at dsh-v0.3.0-rc.4 delivers to a web session that is still loaded, " +
-        "and nothing read here shows a delivery after a Host restart outside the SDK profile",
+        "and docs/user/guide/schedule.md L80 describes a delivery after a Host restart that no test read here covers outside the SDK profile",
       stated: "in any other profile, or when you cannot tell which one this is, count the session as unable to wake itself",
     },
     {

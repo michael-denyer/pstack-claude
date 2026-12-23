@@ -25,6 +25,7 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | Cancel a background job | `job_kill`, for a job rather than an agent or Host. |
 | Long-running objective | `create_goal`, only for a direct human long-running objective under DSH's goal contract. |
 | `ScheduleWakeup` / recurring `loop` | No one-to-one equivalent. Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. Nothing here shows that a schedule returns to this session after the turn ends, so count the session as unable to wake itself. |
+| Locate the Autopilot program store (`~/.claude/orchestrate/<slug>/`) | Use `pstack/orchestrate/<slug>/` under the Git common directory that [Resume storage](resume-storage.md) uses, for both the objective and the decision trail, so linked worktrees share the same store. |
 
 ## Subagent policy
 

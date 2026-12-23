@@ -92,6 +92,16 @@ describe("agy-tools.md Subagent policy", () => {
     expect(policy).toContain("`thermo-nuclear-code-quality-review/SKILL.md`");
   });
 
+  // research has no file-writing tool. self has them, so a reviewer sent there
+  // is read-only by request alone.
+  test("keeps every read-only role on research, whatever else it needs", () => {
+    const bullet = (start) => policy.split("\n").find((line) => line.startsWith(start));
+    for (const text of [bullet("- `readonly: true`"), bullet("- `pstack:thermo-nuclear-review-subagent`"), noteRow("thermos")]) {
+      expect(text).toContain('`TypeName: "research"`');
+      expect(text).not.toContain('"self"');
+    }
+  });
+
   test("routes no-comments and thermos per-skill notes through built-in self and research", () => {
     const noComments = noteRow("no-comments");
     expect(noComments).toContain('`TypeName: "self"`');

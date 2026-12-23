@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { DONE, OTHER } from "../../plugins/pstack/pi/ask.ts";
-import { resultText, useWorld } from "./harness.mjs";
+import { resultText, useWorld, waitFor } from "./harness.mjs";
 
 const setup = useWorld();
 
@@ -362,6 +362,22 @@ describe("/loop", () => {
     return { pi, ctx, ui, run: (args) => pi.commands.get("loop").handler(args, { ...ctx, ui }) };
   }
 
+  // A session Pi reports busy before any agent_start: it is starting a run (automatic compaction and
+  // the before_agent_start hooks come first) or compacting on /compact. ctx.isIdle() cannot tell which.
+  function busySession() {
+    let idle = false;
+    let becameIdle;
+    const nextIdle = new Promise((resolve) => (becameIdle = resolve));
+    return {
+      ctx: { idle: () => idle, waitForIdle: () => nextIdle },
+      async end() {
+        idle = true;
+        becameIdle();
+        await nextIdle;
+      },
+    };
+  }
+
   test("a fixed interval runs now and then on every interval until /loop stop", async () => {
     const { pi, run } = loop();
     await run("5m check the deploy");
@@ -503,29 +519,135 @@ describe("/loop", () => {
     expect(pi.userMessages.map((m) => m.content)).toEqual(["check the deploy"]);
   });
 
-  // During a manual compaction isIdle() is false with no run in flight, and
-  // no agent_settled follows when it ends.
+  test("a self-paced loop asked for while Pi is still starting a run waits for that run, which can neither replace nor cancel it", async () => {
+    const session = busySession();
+    const { pi, ctx, run, ui } = loop(session.ctx);
+    const wake = (params) => pi.call("schedule_wakeup", params, { ...ctx, ui });
+    await run("watch new");
+    expect(ui.calls.at(-1).message).toBe("The loop starts once the session is idle.");
+    await pi.emit("agent_start", {}, ctx);
+    expect((await wake({ delaySeconds: 60, prompt: "/loop watch old" })).details).toEqual({ refused: true });
+    expect((await wake({ stop: true })).details).toEqual({ cancelled: false });
+    await pi.emit("agent_settled", {}, ctx);
+    await session.end();
+    jest.advanceTimersByTime(1_000);
+    expect(pi.userMessages.map((m) => m.content)).toEqual([expect.stringContaining("watch new\n")]);
+  });
+
+  test("/loop stop while Pi is still starting a run cuts that run off, and a run after it settles schedules a wakeup again", async () => {
+    const session = busySession();
+    const { pi, ctx, run, ui } = loop(session.ctx);
+    const wake = () => pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "/loop watch old" }, { ...ctx, ui });
+    await run("stop");
+    await pi.emit("agent_start", {}, ctx);
+    expect((await wake()).details).toEqual({ refused: true });
+    await pi.emit("agent_settled", {}, ctx);
+    await session.end();
+    await pi.emit("agent_start", {}, ctx);
+    expect(resultText(await wake())).toContain("Wakeup scheduled");
+  });
+
+  // No agent_settled follows a manual compaction, or a start that fails before agent_start.
   test("a self-paced loop started during a manual compaction waits for idle, then re-arms after its first iteration", async () => {
-    let idle = false;
-    const { pi, ctx, run, ui } = loop({ idle: () => idle });
+    const session = busySession();
+    const { pi, ctx, run, ui } = loop(session.ctx);
     await run("watch the deploy");
     expect(ui.calls.at(-1).message).toBe("The loop starts once the session is idle.");
-    idle = true;
+    await session.end();
     jest.advanceTimersByTime(1_000);
     expect(pi.userMessages).toHaveLength(1);
-    idle = false;
     await pi.emit("agent_start", {}, ctx);
     const rearm = await pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "/loop watch the deploy" }, { ...ctx, ui });
     expect(resultText(rearm)).toContain("Wakeup scheduled");
   });
 
-  test("/loop stop during a manual compaction does not refuse the next run's wakeup", async () => {
+  // After /tree, Pi reads idle while other extensions' session_tree handlers run, and resolves waitForIdle only then.
+  test("a self-paced loop whose first iteration starts before Pi resolves waitForIdle can still re-arm", async () => {
     let idle = false;
-    const { pi, ctx, run, ui } = loop({ idle: () => idle });
+    const { pi, ctx, run, ui } = loop({ idle: () => idle, waitForIdle: () => new Promise(() => {}) });
+    await run("watch the deploy");
+    idle = true;
+    jest.advanceTimersByTime(1_000);
+    expect(pi.userMessages).toHaveLength(1);
+    await pi.emit("agent_start", {}, ctx);
+    const rearm = await pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "/loop watch the deploy" }, { ...ctx, ui });
+    expect(resultText(rearm)).toContain("Wakeup scheduled");
+  });
+
+  test("a self-paced loop asked for on an idle session can re-arm, though Pi has not resolved the wait of an earlier /loop stop", async () => {
+    let idle = false;
+    const { pi, ctx, run, ui } = loop({ idle: () => idle, waitForIdle: () => new Promise(() => {}) });
     await run("stop");
+    idle = true;
+    await run("watch the deploy");
+    expect(pi.userMessages).toHaveLength(1);
+    await pi.emit("agent_start", {}, ctx);
+    const rearm = await pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "/loop watch the deploy" }, { ...ctx, ui });
+    expect(resultText(rearm)).toContain("Wakeup scheduled");
+  });
+
+  test("/loop stop during a manual compaction, or a start that fails, does not refuse the next run's wakeup", async () => {
+    const session = busySession();
+    const { pi, ctx, run, ui } = loop(session.ctx);
+    await run("stop");
+    await session.end();
     await pi.emit("agent_start", {}, ctx);
     const wake = await pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "later" }, { ...ctx, ui });
     expect(resultText(wake)).toContain("Wakeup scheduled");
+  });
+
+  test("a /loop on an idle session starts at once when Pi answers that the entry does not exist", async () => {
+    const { pi, run } = loop({ navigateTree: (id) => Promise.reject(new Error(`Entry ${id} not found`)) });
+    await run("5m check the deploy");
+    expect(pi.userMessages.map((m) => m.content)).toEqual(["check the deploy"]);
+  });
+
+  test("the wait of a /loop typed during a compaction does not end the refusal a later /loop asked for", async () => {
+    jest.useRealTimers();
+    let doing = "compaction or tree navigation";
+    let settle;
+    const idleAgain = new Promise((resolve) => (settle = resolve));
+    const { pi, ctx, run } = loop({
+      idle: () => doing !== "compaction or tree navigation",
+      waitForIdle: () => idleAgain,
+      navigateTree: () => Promise.reject(new Error(doing ? `Wait for the current ${doing} to finish before navigating the session tree.` : "Entry not found")),
+    });
+    const wake = () => pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "later" }, { ...ctx, ui: scriptedUi([]) });
+    await run("stop");
+    await pi.emit("agent_start", {}, ctx);
+    // Pi is still preparing a second prompt when the run settles.
+    doing = "response";
+    await run("stop");
+    await pi.emit("agent_settled", {}, ctx);
+    settle();
+    // Both waits see the session idle before this resolves.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect((await wake()).details).toEqual({ refused: true });
+    doing = undefined;
+    await waitFor(async () => (await wake()).details.refused === undefined);
+    await pi.emit("session_shutdown", { reason: "quit" }, ctx);
+  });
+
+  // Pi exits on a rejection that nothing handles. /loop with no prompt seals nothing, so it must not wait at all.
+  test("/loop and /loop stop while Pi prepares a prompt leave no failing wait when Pi replaces the session, whose context then throws", async () => {
+    jest.useRealTimers();
+    let replaced = false;
+    const whileLive = (answer) => () => {
+      if (replaced) throw new Error("This extension context is stale.");
+      return answer();
+    };
+    const { pi, ctx, run } = loop({
+      idle: whileLive(() => true),
+      waitForIdle: whileLive(() => Promise.resolve()),
+      navigateTree: whileLive(() => Promise.reject(new Error("Wait for the current response to finish before navigating the session tree."))),
+    });
+    const wake = () => pi.call("schedule_wakeup", { delaySeconds: 60, prompt: "later" }, { ...ctx, ui: scriptedUi([]) });
+    await run("");
+    await run("stop");
+    expect((await wake()).details).toEqual({ refused: true });
+    replaced = true;
+    await waitFor(async () => (await wake()).details.refused === undefined);
+    await pi.emit("session_shutdown", { reason: "new" }, ctx);
   });
 
   for (const [what, started, prompt, sent] of [

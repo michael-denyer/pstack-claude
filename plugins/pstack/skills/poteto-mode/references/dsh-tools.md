@@ -25,41 +25,47 @@ DeepSeek Harness (DSH) uses this mapping regardless of its model provider. This 
 | Wait for shell output | `job_output`, with the background job ID and `wait: true` when blocked. |
 | Cancel a background job | `job_kill`, for a job rather than an agent or Host. |
 | Long-running objective | `create_goal`, only for a direct human long-running objective under DSH's goal contract. |
-| `ScheduleWakeup` / recurring `loop` | Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields. When a non-delegated session exposes the schedule tools and the user has explicitly requested scheduling, `target: "this_session"` queues a follow-up to this conversation; DSH restores the Session when the Host runs and the delivery is due, so count this session as able to wake itself while the Host runs. Minimal and chat presets omit the tools, and a delegated subagent's calls are refused. Without exposed schedule tools, in a delegated session, or without an explicit scheduling request, count the session as unable to wake itself. Follow the playbook's unable-to-wake rules, keeping checks inside the active turn and starting no unattended work. |
-| `reflect` | DSH discovers project skills from `.dsh/skills/<skill>/` and `.agents/skills/<skill>/`, and user skills from `~/.dsh/skills/<skill>/` and `~/.agents/skills/<skill>/`. For an edited skill copy, use the repository's `.agents/skills/<skill>/` for a project copy or `~/.agents/skills/<skill>/` for a personal copy. The project root is the nearest ancestor containing `.git`, or the working directory when none exists. This mapping names no DSH session transcript store; work from the conversation in context. |
+| `ScheduleWakeup` / recurring `loop` | Use `schedule_create` only for an explicit scheduling request, with its time-zone and recurrence fields and `target: "this_session"`. Count a non-delegated SDK session with the schedule tools and such a request as able to wake itself while a Host runs. DSH's [SDK resume test](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/apps/cli/tests/profiles/sdk/schedule-resume.e2e.ts#L12-L73) restarts the client, and the overdue delivery reaches the model in the saved Session. That test runs with full access, so it does not show whether a woken turn stops at an approval prompt. A [delivery receipt](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/subsystems/schedule.md#L125-L142) confirms an inbox write, not a finished turn. Nothing here shows a delivery after a Host restart in another profile, so in any other profile, or when you cannot tell which one this is, count the session as unable to wake itself. The minimal and chat presets omit the schedule tools, and DSH refuses a delegated subagent's calls. Without the schedule tools, in a delegated session, or without an explicit scheduling request, count the session as unable to wake itself. A session that counts as unable follows the playbook's unable-to-wake rules: keep checks inside the active turn and start no unattended work. |
+| Locate the Autopilot program store (`~/.claude/orchestrate/<slug>/`) | Use `pstack/orchestrate/<slug>/` under the Git common directory that [Resume storage](resume-storage.md) uses, for both the objective and the decision trail, so linked worktrees share the same store. |
 
 ## Subagent policy
 
-- `subagent` takes a short `description` and a complete `prompt`. DSH starts the child in the caller's workspace directory and takes no directory argument. `subagent_fork` inherits conversation context and uses its own schema; use `subagent` for independent reviews. Both return the child's name immediately and run asynchronously.
+- `subagent` takes a short `description` and a complete `prompt`. DSH starts the child in the caller's workspace directory. `subagent_fork` inherits conversation context and uses its own schema; use `subagent` for independent reviews. Both return the child's name immediately and run asynchronously.
 - Neither tool takes Claude Code's `subagent_type`, `readonly`, `isolation`, `run_in_background`, or `cwd`.
 - Names such as `general-purpose`, `pstack:poteto-agent`, and `pstack:comment-sicko` are role instructions, not DSH agent types. Put the role, task boundary, skill paths, and expected result in the prompt.
 - For a read-only reviewer, include that restriction in the brief; DSH has no `readonly` dispatch field. Report when filesystem enforcement is unavailable.
 - For separate writing worktrees, prepare them before dispatch and give each worker its absolute worktree path in the brief. The child must address that worktree explicitly.
 - Model overrides belong on `subagent` only when its live schema accepts them. Supply `provider` and `model` together, and select `reasoning_effort` from the catalog for that pair. Do not attach these fields to `subagent_fork` when its schema omits them.
 - Delegation depth can remove child tools. A required independent review remains unverified when no child level is available.
-- Completion arrives through the runtime. Follow the messaging, interruption, and waiting rows in Tool actions. Observe actual completion before reusing a child's worktree. When only waiting remains, end the turn instead of polling.
+- Completion arrives through the runtime. Observe actual completion before reusing a child's worktree. When only waiting remains, end the turn instead of polling.
+
+## Skill locations
+
+Where a pstack skill names `.claude/skills/`, on DSH project skills live under `.agents/skills/` or `.dsh/skills/` at the project root, and personal skills under `${DSH_HOME:-~/.dsh}/skills/` or `~/.agents/skills/`. The project root is the nearest ancestor that contains `.git`, or the working directory when none does.
+
+When several folders hold a skill of the same name, DSH loads the first one [in this order](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/subsystems/skills.md#L64-L77): the project's `.dsh/skills/`, the project's `.agents/skills/`, `${DSH_HOME:-~/.dsh}/skills/`, then `~/.agents/skills/`. DSH skips a folder that it cannot read until that folder recovers, so the next folder's copy loads instead.
 
 ## Per-skill notes
 
 | Skill | On DeepSeek Harness |
 | --- | --- |
-| `reflect` | Work from the conversation in context instead of running the Claude Code transcript finder. Use the reflect row in Tool actions for project or personal skill destinations. |
+| `reflect` | Work from the conversation in your context instead of running the Claude Code transcript finder, because this mapping names no DSH transcript store. For a pstack skill, show the destination before approval, and after approval copy the skill folder there: the repository's `.agents/skills/<skill>/` for a project copy, or `${DSH_HOME:-~/.dsh}/skills/<skill>/` for a personal one. DSH loads either copy ahead of the installed skill (see [Skill locations](#skill-locations)). The shared skills installation makes `~/.agents/skills/<skill>` a link into the pstack install, so do not copy to or edit through it. Edit a project or personal skill where it already lives. |
 | `babysit` | Follow the scheduler row in Tool actions. If the scheduler row counts the session as unable to wake itself, use blocking checks where available while the turn is active and report the last observed state when it ends. |
-| `arena` | Dispatch candidates and cross-judge using Subagent policy and Model names below. |
-| `interrogate` | Dispatch the independent panel using Subagent policy and Model names below. |
-| `architect` | For arena fan-out, follow Subagent policy and Model names below. |
-| `how` | Brief the read-only investigator using Subagent policy. |
-| `no-comments` | Give the reviewer role in the subagent prompt. |
-| `thermos` | Brief each reviewer independently using Subagent policy. |
-| `teach` | Dispatch how and why using Subagent policy. |
-| `create-verification-skill` | Write the project driver and feature map under the repository's `.agents/skills/verify/` directory. |
-| `maintain-verification-skill` | Use the DSH project skill roots in the reflect row and follow Subagent policy for source readers. |
-| `create-formal-verification-skill` | Write the project skill under the repository's `.agents/skills/<area>/`. |
-| `maintain-formal-verification-skill` | Locate the project skill in the DSH project roots in the reflect row. |
-| `automate-me` | Use the project and user skill roots in the reflect row. Work from available conversation context and report any unavailable history. |
+| `arena` | Dispatch the candidates and the cross-judge with `subagent`, following Subagent policy and Model names below. |
+| `interrogate` | Dispatch the independent panel with `subagent`, following Subagent policy and Model names below. |
+| `architect` | For arena fan-out, dispatch with `subagent`, following Subagent policy and Model names below. |
+| `how` | Dispatch the read-only investigator with `subagent`, following Subagent policy. |
+| `no-comments` | DSH has no `pstack:comment-sicko` agent type. Dispatch the reviewer with `subagent`, and put the role and the skill path in the prompt. |
+| `thermos` | DSH has no agent type for either reviewer. Dispatch each one with `subagent`, and put its role and skill path in the prompt. |
+| `teach` | Dispatch how and why with `subagent`, following Subagent policy. |
+| `create-verification-skill` | Write the project driver and feature map under `.agents/skills/verify/` at the project root (see [Skill locations](#skill-locations)). |
+| `maintain-verification-skill` | Look for the project skill in both project folders in [Skill locations](#skill-locations), and follow Subagent policy for source readers. |
+| `create-formal-verification-skill` | Write the project skill under `.agents/skills/<area>/` at the project root (see [Skill locations](#skill-locations)). |
+| `maintain-formal-verification-skill` | Look for the project skill in both project folders in [Skill locations](#skill-locations). |
+| `automate-me` | Use the project and personal folders in [Skill locations](#skill-locations). Work from available conversation context and report any unavailable history. |
 | `recall` | Use available conversation context and the shared-record sweep; report unavailable history without searching Claude Code transcripts. |
 | `show-me-your-work` | Audit against available conversation context and report any unavailable transcript evidence. Follow Subagent policy for the independent reviewer. |
-| `setup-pstack` | Skip the Claude-specific sheet and hook steps (steps 1–8); use `list_subagent_models` when exposed and native delegation defaults. The optional verification skill offers still apply. |
+| `setup-pstack` | This integration has no role sheet and no session hook, so skip the role mapping, the hook choice, and writing and wiring in the sheet. To detect models, use `list_subagent_models` when exposed. Otherwise use the native delegation defaults. The optional verification skill offers still apply. |
 | `swarm` | Follow Subagent policy for separate writing worktrees. |
 
 ## Model names

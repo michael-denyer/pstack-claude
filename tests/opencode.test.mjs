@@ -1,12 +1,15 @@
 import { describe, test, expect } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
-import { loadModels, noteSkills } from "../tools/generate.mjs";
-import { openCodeModelNamesSection, roleSkills, RUNTIMES, validateOpenCodePackage } from "../tools/runtimes.mjs";
+import { noteSkills } from "../tools/generate.mjs";
+import { openCodeModelNamesSection, validateOpenCodePackage } from "../tools/harnesses/opencode.mjs";
+import { roleSkills } from "../tools/harnesses/shared.mjs";
+import { loadModels } from "../tools/models.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
+import { scratch } from "./scratch.mjs";
 
 // OpenCode 2.3.2's agent editor: update creates a missing agent as primary, with
 // allow-all permissions, then applies the change. opencode.json applies after
@@ -83,7 +86,7 @@ test("registers every skill directory's whole SKILL.md body, and each noted skil
 
 test("routes root sessions when the router belongs to the plugin", async () => {
   const oldConfig = process.env.XDG_CONFIG_HOME;
-  const dir = mkdtempSync(join(tmpdir(), "pstack-opencode-"));
+  const dir = scratch("pstack-opencode-");
   process.env.XDG_CONFIG_HOME = dir;
   try {
     const { skills, context } = await setup();
@@ -121,7 +124,6 @@ test("routes root sessions when the router belongs to the plugin", async () => {
   } finally {
     if (oldConfig === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = oldConfig;
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -143,7 +145,7 @@ test("preserves a preexisting router from another installation and suppresses ro
 
 for (const { name, sheet, off } of sheetCasesFor("OpenCode 2", "plugins/pstack/opencode/index.js", "tests/opencode.test.mjs")) {
   test(`matches the shared hook switch for ${name}`, async () => {
-    const dir = mkdtempSync(join(tmpdir(), "pstack-opencode-sheet-"));
+    const dir = scratch("pstack-opencode-sheet-");
     const oldConfig = process.env.XDG_CONFIG_HOME;
     process.env.XDG_CONFIG_HOME = dir;
     try {
@@ -157,7 +159,6 @@ for (const { name, sheet, off } of sheetCasesFor("OpenCode 2", "plugins/pstack/o
     } finally {
       if (oldConfig === undefined) delete process.env.XDG_CONFIG_HOME;
       else process.env.XDG_CONFIG_HOME = oldConfig;
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 }

@@ -1,13 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { candidates, findTranscript, openingPrompt } from "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs";
+import { findTranscript, openingPrompt } from "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs";
+import { candidates } from "../plugins/pstack/skills/reflect/scripts/script-lib.mjs";
 import { removeDuring } from "./remove-during.mjs";
+import { scratch } from "./scratch.mjs";
 
 const script = join(import.meta.dir, "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs");
+const scriptLib = join(import.meta.dir, "../plugins/pstack/skills/reflect/scripts/script-lib.mjs");
 const noNode = spawnSync("node", ["--version"]).status !== 0;
 
 const meta = JSON.stringify({ type: "bridge-session", sessionId: "abc" });
@@ -16,15 +18,8 @@ const user = (text) => JSON.stringify({ type: "user", message: { role: "user", c
 const userString = (text) => JSON.stringify({ type: "user", message: { role: "user", content: text } });
 const assistant = JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } });
 
-const fixtures = [];
-afterEach(() => {
-  for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 function tempDir() {
-  const dir = mkdtempSync(join(tmpdir(), "reflect-"));
-  fixtures.push(dir);
-  return dir;
+  return scratch("reflect-");
 }
 
 function transcript(dir, rel, lines, mtimeSeconds) {
@@ -115,7 +110,7 @@ describe("find-transcript", () => {
       const kept = transcript(dir, "kept.jsonl", [meta], 100);
       const flat = transcript(dir, "flat.jsonl", [meta], 200);
       transcript(dir, "s1/s1.jsonl", [meta], 300);
-      const body = `const { candidates } = await import(${JSON.stringify(script)});
+      const body = `const { candidates } = await import(${JSON.stringify(scriptLib)});
         console.log(JSON.stringify(candidates(${JSON.stringify(dir)}).map(({ path }) => path)));`;
       const run = removeDuring("readdirSync", dir, [join(dir, "s1"), flat], body);
       expect(run.stderr).toBe("");

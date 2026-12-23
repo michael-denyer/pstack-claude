@@ -83,7 +83,7 @@ export function fakePi() {
   };
 }
 
-export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id: "parent-model" }, mode = "tui", hasUI = false, ui = { notify() {} }, idle = true, pending = () => false, auth = "configured", asyncEntries = false } = {}) {
+export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id: "parent-model" }, mode = "tui", hasUI = false, ui = { notify() {} }, idle = true, waitForIdle = async () => {}, navigateTree = async () => ({ cancelled: false }), pending = () => false, auth = "configured", asyncEntries = false } = {}) {
   return {
     cwd,
     mode,
@@ -95,6 +95,9 @@ export function fakeCtx({ cwd, entries = [], model = { provider: "anthropic", id
       getAvailableOfType: async () => (auth === "none" ? [] : [model]),
     },
     isIdle: () => (typeof idle === "function" ? idle() : idle),
+    // The defaults are Pi's own for a host that binds no command actions.
+    waitForIdle,
+    navigateTree,
     hasPendingMessages: pending,
     // asyncEntries: omo's SessionManager returns the entries as a Promise.
     sessionManager: { getSessionId: () => "parent-session", getEntries: () => (asyncEntries ? Promise.resolve(entries) : entries) },
@@ -123,6 +126,8 @@ export function world({ script = {}, sheet = null } = {}) {
     depth: 0,
     killGraceMs: 300,
     exitGraceMs: 1500,
+    hostCallMs: 10_000,
+    hostCreateMs: 60_000,
   };
   const strays = [];
   return {
@@ -253,3 +258,6 @@ export async function withEnv(env, fn) {
 }
 
 export const readEntries = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+// The same for a log no fake may have written yet.
+export const entriesIn = (dir, name) => (existsSync(join(dir, name)) ? readEntries(join(dir, name)) : []);

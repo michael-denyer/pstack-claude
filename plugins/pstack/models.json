@@ -31,6 +31,12 @@
   "pi": {
     "fallback": "anthropic",
     "minimaxFlagship": "MiniMax-M4",
+    "preferred": {
+      "anthropic": {
+        "opus": "anthropic/claude-opus-5-6",
+        "sonnet": "anthropic/claude-sonnet-5-6"
+      }
+    },
     "models": {
       "anthropic": {
         "opus": "anthropic/claude-opus-5-5",

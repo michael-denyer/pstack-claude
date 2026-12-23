@@ -1,5 +1,11 @@
 import type { ParsedSuiteRead } from "./check-suites.ts";
-import { isRecord, missing } from "./query-error.ts";
+import {
+  list,
+  missing,
+  optionalString,
+  record,
+  string,
+} from "./query-error.ts";
 import type { SuiteCheck, SuiteRead } from "./types.ts";
 
 interface WorkflowRun {
@@ -32,6 +38,9 @@ export type RunOrderKey = Pick<
   | "updatedAt"
 >;
 
+/** The Actions workflow runs of one head, as parseWorkflowRunPages reads them. */
+export type HeadRuns = readonly WorkflowRun[];
+
 export interface WorkflowRunResolution {
   readonly checks: readonly SuiteCheck[];
   readonly ownedSuiteIds: ReadonlySet<number>;
@@ -56,15 +65,6 @@ function positiveInteger(value: unknown, path: string): number {
   return value;
 }
 
-function string(value: unknown, path: string): string {
-  if (typeof value !== "string") missing(path, value);
-  return value;
-}
-
-function optionalString(value: unknown, path: string): string | null {
-  return value === null ? null : string(value, path);
-}
-
 function optionalPositiveInteger(
   value: unknown,
   path: string,
@@ -73,11 +73,14 @@ function optionalPositiveInteger(
   return value === undefined ? fallback : positiveInteger(value, path);
 }
 
-function optionalIsoDate(value: unknown, path: string): string | null {
-  if (value === undefined || value === null) return null;
+function isoDate(value: unknown, path: string): string {
   const text = string(value, path);
   if (!Number.isFinite(Date.parse(text))) missing(path, text);
   return text;
+}
+
+function optionalIsoDate(value: unknown, path: string): string | null {
+  return value === undefined || value === null ? null : isoDate(value, path);
 }
 
 function workflowDisplayName(run: Record<string, unknown>): string {
@@ -88,9 +91,7 @@ function workflowDisplayName(run: Record<string, unknown>): string {
 }
 
 function parseWorkflowRun(run: Record<string, unknown>): WorkflowRun {
-  const createdAt = string(run.created_at, "workflow run.created_at");
-  if (!Number.isFinite(Date.parse(createdAt)))
-    missing("workflow run.created_at", createdAt);
+  const createdAt = isoDate(run.created_at, "workflow run.created_at");
   const status = string(run.status, "workflow run.status").toLowerCase();
   const conclusion =
     optionalString(run.conclusion, "workflow run.conclusion")?.toLowerCase() ??
@@ -186,18 +187,14 @@ function ownCorrelatedSuites(
 
 // Every run in the pages of an `actions/runs?head_sha=` read, which must all
 // be on `head`.
-function runsOnHead(pages: unknown, head: string): WorkflowRun[] {
+export function parseWorkflowRunPages(pages: unknown, head: string): HeadRuns {
   if (!Array.isArray(pages) || pages.length === 0)
     missing("workflow run pages", pages);
   const runs: WorkflowRun[] = [];
   for (const page of pages) {
-    if (!isRecord(page)) missing("workflow_runs", page);
-    if (!("workflow_runs" in page)) missing("workflow_runs");
-    if (!Array.isArray(page.workflow_runs))
-      missing("workflow_runs", page.workflow_runs);
-    for (const value of page.workflow_runs) {
-      if (!isRecord(value)) missing("workflow run", value);
-      const run = parseWorkflowRun(value);
+    const rows = record(page, "workflow_runs").workflow_runs;
+    for (const value of list(rows, "workflow_runs")) {
+      const run = parseWorkflowRun(record(value, "workflow run"));
       if (run.headSha !== head)
         missing(
           "workflow run.head_sha must match the queried head",
@@ -218,12 +215,12 @@ export interface HeadRunStates {
   readonly attempts: ReadonlyMap<number, number>;
 }
 
-// The runs on `head` whose outcome a later run of the same workflow and event
-// decides, or may still decide. resolveWorkflowRunChecks also counts a run
-// still in progress as superseding, and hides a cancelled suite beside an
-// earlier success; this does neither.
-export function headRunStates(pages: unknown, head: string): HeadRunStates {
-  const runs = runsOnHead(pages, head).sort(compareRuns);
+// The runs whose outcome a later run of the same workflow and event decides, or
+// may still decide. resolveWorkflowRunChecks also counts a run still in progress
+// as superseding, and hides a cancelled suite beside an earlier success; this
+// does neither.
+export function headRunStates(headRuns: HeadRuns): HeadRunStates {
+  const runs = headRuns.toSorted(compareRuns);
   const replaced = new Set<number>();
   const unfinished = new Set<number>();
   const attempts = new Map<number, number>();
@@ -247,41 +244,46 @@ export function headRunStates(pages: unknown, head: string): HeadRunStates {
   return { replaced, unfinished, attempts };
 }
 
-// The suites on `head` of an agent's workflow, such as Copilot's code review,
-// which gh pr checks leaves out. A run with no path is not an agent's.
-export function agentSuiteIds(
-  pages: unknown,
-  head: string
-): ReadonlySet<number> {
+// The suites of an agent's workflow, such as Copilot's code review, which gh pr
+// checks leaves out. A run with no path is not an agent's.
+export function agentSuiteIds(headRuns: HeadRuns): ReadonlySet<number> {
   return new Set(
-    runsOnHead(pages, head)
+    headRuns
       .filter((run) => run.path.startsWith("dynamic/agents/"))
       .map((run) => run.checkSuiteId)
   );
 }
+
+// GitHub can list a run seconds after its suite, and until then a later run
+// that replaced it may be missing too, so the read is retried. It also stops
+// listing some runs for good: of 679 grafana/grafana heads with a cancelled
+// run, 29 had a suite that failed to start and no run for it (2026-12-22). Past
+// this age the suite is reported by itself.
+export const UNLISTED_RUN_GRACE_MS = 120_000;
 
 // Check suites with a zero-run startup_failure cannot name the workflow or
 // event, so Actions workflow runs supply the identity while the already-parsed
 // suite evidence proves the zero-run case. Sorting runs chronologically makes
 // superseding independent of the API's newest-first order: only a later
 // pending run, success, or startup_failure supersedes an earlier run for the
-// same workflow, event, and head.
+// same workflow, event, and head. now is the local clock against GitHub's
+// timestamps: a clock fast by more than UNLISTED_RUN_GRACE_MS reports an
+// unlisted run without a retry, and a slow one retries that much longer, which
+// can use up the watch's query-error limit.
 export function resolveWorkflowRunChecks(
-  pages: unknown,
+  headRuns: HeadRuns,
   suites: ParsedSuiteRead,
-  head: string
+  now: number
 ): WorkflowRunResolution {
-  if (!Array.isArray(pages) || pages.length === 0)
-    missing("workflow run pages", pages);
-  const startupSuiteIds: number[] = [];
+  const startupSuites = new Map<number, unknown>();
   for (const suite of suites.startupFailureSuites) {
     if (suite.latestCheckRunsCount === null)
       missing("check suite.latest_check_runs_count", suite.rawRunsCount);
     if (suite.id === null) missing("check suite.id", suite.rawId);
-    startupSuiteIds.push(suite.id);
+    startupSuites.set(suite.id, suite.rawUpdatedAt);
   }
   const runs: WorkflowRun[] = [];
-  for (const run of runsOnHead(pages, head)) {
+  for (const run of headRuns) {
     if (!suites.actionsSuites.has(run.checkSuiteId)) continue;
     if (run.status === "completed") {
       if (run.conclusion === null)
@@ -291,18 +293,31 @@ export function resolveWorkflowRunChecks(
     }
     runs.push(run);
   }
+  const checks: SuiteCheck[] = [];
+  const ownedSuiteIds = new Set<number>();
   const matchedSuiteIds = new Set(runs.map((run) => run.checkSuiteId));
-  for (const suiteId of startupSuiteIds)
-    if (!matchedSuiteIds.has(suiteId))
+  for (const [suiteId, rawUpdatedAt] of startupSuites) {
+    if (matchedSuiteIds.has(suiteId)) continue;
+    const updatedAt = isoDate(rawUpdatedAt, "check suite.updated_at");
+    if (now - Date.parse(updatedAt) <= UNLISTED_RUN_GRACE_MS)
       missing("workflow runs for failed check suite", suiteId);
+    ownedSuiteIds.add(suiteId);
+    checks.push({
+      source: "check-suites",
+      name: "GitHub Actions check suite",
+      kind: "failed",
+      reportedState: STARTUP_FAILURE.toUpperCase(),
+      description: "failed to start; GitHub does not list its workflow run",
+      link: "",
+      workflow: "",
+    });
+  }
   runs.sort(compareRuns);
   const latest = new Map<string, WorkflowRun>();
   for (const run of runs) {
     const identity = runIdentity(run);
     if (!latest.has(identity) || canSupersede(run)) latest.set(identity, run);
   }
-  const checks: SuiteCheck[] = [];
-  const ownedSuiteIds = new Set<number>();
   for (const run of latest.values()) {
     const details = {
       source: "check-suites" as const,

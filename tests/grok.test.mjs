@@ -2,8 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentSkills } from "../tools/generate.mjs";
-import { validateGrokPlugin } from "../tools/runtimes.mjs";
+import { validateGrokPlugin } from "../tools/harnesses/grok.mjs";
+import { agentSkills } from "../tools/plugin-layout.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "pstack-grok-"));
 const plugin = "plugins/pstack";

@@ -101,9 +101,9 @@ export default {
   // Copilot reads .github/plugin/plugin.json before .claude-plugin/plugin.json,
   // so it gets its own hooks file and never runs the Claude Code hooks.
   manifest: `${PLUGIN}/.github/plugin/plugin.json`,
-  validate: ({ manifest, read, pathExists }) =>
-    validateCopilotManifest(manifest, { claude: JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`)), pathExists }),
-  hooks: (manifest) => [manifest.hooks],
+  validate: ({ manifest, claude, pathExists }) => validateCopilotManifest(manifest, { claude, pathExists }),
+  hookSources: (manifest) => [manifest.hooks],
+  hookSchema: "claude",
   pluginRootVar: "COPILOT_PLUGIN_ROOT",
   extraRegions(models, { lineStartingWith, tableRows }) {
     return [

@@ -129,8 +129,8 @@ export default {
   checkModels: tierExamples("muse"),
   skillPreambles: true,
   manifest: `${PLUGIN}/.muse-plugin/plugin.json`,
-  validate: ({ manifest, read, pathExists }) =>
-    validateMuseManifest(manifest, { claude: JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`)), pathExists }),
+  validate: ({ manifest, claude, pathExists }) => validateMuseManifest(manifest, { claude, pathExists }),
   hookSources: (manifest) => (manifest.capabilities?.hooks?.length ? [".muse-plugin/plugin.json"] : []),
+  mandate: "hooks/session-start-muse.md",
   stampManifest: stampMuseManifest,
 };

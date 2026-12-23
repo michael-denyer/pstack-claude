@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const installerRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const entryExists = (path) => {
+export const entryExists = (path) => {
   try {
     lstatSync(path);
     return true;

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -6,8 +6,11 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sessionFile } from "../../plugins/pstack/pi/agents.ts";
-import { envScript, HcChild, replyIn, terminalTermination } from "../../plugins/pstack/pi/hc-child.ts";
+import { HcChild, terminalTermination } from "../../plugins/pstack/pi/hc-child.ts";
+import { envScript } from "../../plugins/pstack/pi/tab-child.ts";
+import { replyIn, sessionFile } from "../../plugins/pstack/pi/transcript.ts";
+import { INTERACTIVE_PI, useFakeHost } from "./fake-host.mjs";
+import { alive, waitFor } from "./harness.mjs";
 
 const entry = (role, content, extra = {}) => JSON.stringify({ type: "message", id: randomUUID().slice(0, 8), message: { role, content, ...extra } });
 const text = (value) => [{ type: "text", text: value }];
@@ -42,6 +45,11 @@ test("a run that ends on a failed message keeps its earlier text and reports the
   expect(replyIn(undefined, 0)).toEqual({ finalText: "", errorMessage: "" });
 });
 
+test("a transcript message whose errorMessage is not a string is skipped, text and all", () => {
+  const file = transcript([entry("assistant", text("kept"), { stopReason: "stop" }), entry("assistant", text("skipped"), { stopReason: "stop", errorMessage: null })]);
+  expect(replyIn(file, 0)).toEqual({ finalText: "kept", errorMessage: "" });
+});
+
 test("Windows and pid-less hc terminals are terminated through herdr-core", () => {
   expect(terminalTermination("win32", 42)).toEqual({ kind: "hc" });
   expect(terminalTermination("linux", undefined)).toEqual({ kind: "hc" });
@@ -56,6 +64,125 @@ test("the env file sets the parent's variables, quoted for sh, and leaves the te
   const result = spawnSync("sh", ["-c", read, "sh", file], { encoding: "utf8", env: { PATH: process.env.PATH, TERM: "xterm", HC_TERMINAL_ID: "t9" } });
   expect(result.stdout).toBe(`${tricky}||xterm|t9|unset`);
   expect(readFileSync(file, "utf8")).not.toContain("BAD-NAME");
+});
+
+describe("HcChild on a fake hc", () => {
+  const PATH = process.env.PATH;
+  const host = useFakeHost();
+  afterEach(() => {
+    process.env.PATH = PATH;
+  });
+
+  function launch(prompt, script = {}) {
+    // hc types the prompt and waits for the reply, so the pi in the terminal only has to stay up.
+    const { root, identity, piArgs, pi, log } = host.start({ startDelay: 600_000, ...script });
+    for (const dir of ["bin", "work"]) mkdirSync(join(root, dir));
+    symlinkSync(fileURLToPath(new URL("./fake-hc.mjs", import.meta.url)), join(root, "bin", "hc"));
+    process.env.PATH = `${join(root, "bin")}:${PATH}`;
+    const started = [];
+    const envFile = join(identity.sessionDir, "a1.env");
+    const options = { cwd: join(root, "work"), env: { PSTACK_PROBE: "it's $HOME" }, envFile, graceMs: 300, transcript: () => sessionFile(identity), onStart: (pid) => started.push(pid) };
+    const child = new HcChild("a1", INTERACTIVE_PI, piArgs, options, prompt);
+    const calls = (command) => log().filter((argv) => argv[0] === command);
+    return { child, envFile, started, calls, working: () => existsSync(join(root, "hc-working")), pi };
+  }
+
+  test("a run settles on its reply, keeps the environment off argv, and leaves no pi, terminal, or env file", async () => {
+    const run = launch("count the files");
+    expect(await run.child.exited).toEqual({ exitCode: null, settled: true, finalText: "reply to count the files", errorMessage: "", stderr: "" });
+    const [pi] = run.pi();
+    expect(run.started).toEqual([pi.pid]);
+    expect(pi.env.PSTACK_PROBE).toBe("it's $HOME");
+    expect(JSON.stringify(run.calls("run"))).not.toContain("$HOME");
+    expect(run.calls("send")).toEqual([["send", "--json", "--wait", "--", "a1", "count the files"]]);
+    expect(run.calls("rm")).toEqual([["rm", "a1"]]);
+    expect(alive(pi.pid)).toBe(false);
+    expect(existsSync(run.envFile)).toBe(false);
+  });
+
+  test("a steer goes to a working child only, and the run ends on the steered reply", async () => {
+    const run = launch("start", { steers: 1 });
+    await waitFor(run.working);
+    expect(await run.child.steer("--help me")).toEqual({ kind: "taken" });
+    expect(run.calls("send").at(-1)).toEqual(["send", "--json", "--if", "working", "--", "a1", "--help me"]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: --help me" });
+    expect(await run.child.steer("too late")).toEqual({ kind: "missed" });
+    expect(run.calls("send")).toHaveLength(2);
+  });
+
+  test("a steer hc refuses, since the child is not working, is not taken, and the run goes on", async () => {
+    const run = launch("start", { replyDelay: 1000, fail: { steer: "not working" } });
+    await waitFor(run.working);
+    expect(await run.child.steer("more")).toEqual({ kind: "missed" });
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "reply to start" });
+  });
+
+  test("a steer hc answers only after the run has settled is not taken", async () => {
+    const run = launch("start", { steers: 1, slow: { steer: 3000 } });
+    await waitFor(run.working);
+    const steer = run.child.steer("late");
+    expect((await run.child.exited).settled).toBe(true);
+    expect((await steer).kind).toBe("missed");
+  }, 15_000);
+
+  test("a second steer waits for the first, so pi reads them in the order they were sent", async () => {
+    const run = launch("start", { steers: 2, messages: { first: { delay: { steer: 1000 } } } });
+    await waitFor(run.working);
+    const taken = { kind: "taken" };
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([taken, taken]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: first | second" });
+  }, 15_000);
+
+  test("a steer hc fails neither holds up nor drops the one behind it", async () => {
+    const run = launch("start", { steers: 1, messages: { first: { fail: { steer: "no such agent" } } } });
+    await waitFor(run.working);
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([{ kind: "missed" }, { kind: "taken" }]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: second" });
+  }, 15_000);
+
+  test("a steer hc never answers is given up when the run settles, and the one behind it is never sent", async () => {
+    const run = launch("start", { replyDelay: 1000, delay: { steer: 60_000 } });
+    await waitFor(run.working);
+    const missed = { kind: "missed" };
+    expect(await Promise.all([run.child.steer("first"), run.child.steer("second")])).toEqual([missed, missed]);
+    expect(run.calls("send").map((argv) => argv.at(-1))).toEqual(["start", "first"]);
+    expect(await run.child.exited).toMatchObject({ settled: true, finalText: "reply to start" });
+  }, 15_000);
+
+  test("a steer in flight or waiting its turn when the run is ended is not taken, and the waiting one is never sent", async () => {
+    const run = launch("start", { hang: true, delay: { steer: 1000 } });
+    await waitFor(run.working);
+    const steers = [run.child.steer("first"), run.child.steer("second")];
+    await waitFor(() => run.calls("send").length === 2);
+    run.child.end(300);
+    const missed = { kind: "missed" };
+    expect(await Promise.all([...steers, run.child.steer("third")])).toEqual([missed, missed, missed]);
+    expect(run.calls("send").map((argv) => argv.at(-1))).toEqual(["start", "first"]);
+    await run.child.exited;
+  }, 15_000);
+
+  test("end during a run ends pi and removes the terminal, with no screen in the result", async () => {
+    const run = launch("start", { hang: true });
+    await waitFor(run.working);
+    run.child.end(300);
+    expect(await run.child.exited).toMatchObject({ settled: false, finalText: "working", stderr: "" });
+    expect(alive(run.started[0])).toBe(false);
+    expect(run.calls("read")).toEqual([]);
+    expect(run.calls("rm")).toHaveLength(1);
+  });
+
+  test("a pi that exits before it is ready fails the run with the terminal's screen", async () => {
+    const run = launch("x", { exit: 1 });
+    expect(await run.child.exited).toMatchObject({ settled: false, finalText: "", stderr: "screen line one\nscreen line two\n" });
+    expect(run.calls("send")).toEqual([]);
+  });
+
+  test("an hc failure is the run's error, and no env file is left", async () => {
+    const run = launch("x", { fail: { run: "no core is running" } });
+    expect(await run.child.exited).toMatchObject({ settled: false, errorMessage: "no core is running" });
+    expect(run.started).toEqual([]);
+    expect(existsSync(run.envFile)).toBe(false);
+  });
 });
 
 const LIVE = process.env.PSTACK_PI_HC_LIVE === "1" && Boolean(process.env.HC_TERMINAL_ID);
@@ -165,7 +292,7 @@ suite("HcChild on a live hc core", () => {
     async () => {
       const { child } = launch("Run `sleep 20` with bash and wait for it, then reply with the word done, unless I tell you otherwise.");
       await Bun.sleep(10_000);
-      expect((await child.steer("When the sleep ends, reply with the word steered instead, and nothing else.")).taken).toBe(true);
+      expect((await child.steer("When the sleep ends, reply with the word steered instead, and nothing else.")).kind).toBe("taken");
       const exit = await child.exited;
       expect(exit.settled).toBe(true);
       expect(exit.finalText.toLowerCase()).toContain("steered");

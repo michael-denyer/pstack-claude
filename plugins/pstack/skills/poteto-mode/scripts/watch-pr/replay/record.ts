@@ -59,6 +59,7 @@ const SUITE_FIELDS = [
   "status",
   "conclusion",
   "latest_check_runs_count",
+  "updated_at",
 ];
 const RUN_FIELDS = [
   "id",

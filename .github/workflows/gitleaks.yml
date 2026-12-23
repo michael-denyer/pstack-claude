@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# Give each push to main its own concurrency group so consecutive pushes never
+# cancel an earlier push's commit-range scan, while PR runs still cancel stale pushes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   gitleaks:
@@ -37,13 +39,64 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # Scans only the commits this event adds; falls back to full history when
-      # the base commit is absent (first push of a branch, force push).
+      # the base commit is absent (first push of a branch, force push). git log
+      # shows no diff for merge commits by default, so --diff-merges=first-parent
+      # is needed to scan secrets added while merging.
+      # gitleaks can report no leaks and exit 0 without reading every commit
+      # when its git log fails or writes a stderr line it does not tolerate, so
+      # run the same git log first and fail on either. The tolerated lines are
+      # copied from listenForStdErr in gitleaks 8.30.1 sources/git.go; check
+      # them when the version changes.
+      # git log shows no content for a file that .gitattributes marks -diff, or
+      # that holds a NUL byte, so --text makes it show every file as text.
+      # git log shows only the edits to a renamed file, and gitleaks may have
+      # skipped the old name, such as *.svg. --no-renames shows the whole file.
+      # gitleaks skips a file, without an error, when its name ends in a
+      # backslash, so fail on those too.
+      # A commit cannot turn the scan off for itself: gitleaks reads neither its
+      # .gitleaks.toml, nor its .gitleaksignore, nor its gitleaks:allow comments.
+      # To allow a false positive, extend the config that the step writes.
+      # git and gitleaks print text from the commits, which the runner could
+      # read as workflow commands. stop-commands turns those off for the rest of
+      # the step, and the token turns them on again for the step's own error.
       - name: Scan new commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          exec 2>&1
+          resume_token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$resume_token"
+          fail() {
+            printf '\n::%s::\n::error::%s\n' "$resume_token" "$1"
+            exit 1
+          }
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            gitleaks git --redact --no-banner --verbose --log-opts="$BASE_SHA..HEAD"
+            log_opts="--text --no-renames --diff-merges=first-parent $BASE_SHA..HEAD"
           else
-            gitleaks git --redact --no-banner --verbose
+            log_opts="--text --no-renames --diff-merges=first-parent --full-history --all"
           fi
+          git_stderr="$RUNNER_TEMP/git-log.stderr"
+          status=0
+          # shellcheck disable=SC2086 # gitleaks splits --log-opts on spaces too
+          git log -p -U0 $log_opts > /dev/null 2> "$git_stderr" || status=$?
+          cat "$git_stderr"
+          if [ "$status" -ne 0 ] || grep -v -F \
+              -e 'exhaustive rename detection was skipped' \
+              -e 'inexact rename detection was skipped' \
+              -e 'you may want to set your diff.renameLimit' \
+              -e 'See "git help gc" for manual housekeeping' \
+              -e 'Auto packing the repository in background for optimum performance' \
+              "$git_stderr" > /dev/null; then
+            fail "git log exited $status or wrote stderr that stops gitleaks scanning"
+          fi
+          names="$RUNNER_TEMP/git-log.names"
+          # shellcheck disable=SC2086
+          git log --format= --name-status -z --diff-filter=d $log_opts > "$names"
+          if LC_ALL=C tr '\n\0' ' \n' < "$names" | LC_ALL=C grep '\\$'; then
+            fail "gitleaks cannot scan a file whose name ends in a backslash"
+          fi
+          config="$RUNNER_TEMP/gitleaks.toml"
+          printf '[extend]\nuseDefault = true\n' > "$config"
+          # No option stops gitleaks reading this file.
+          rm -f .gitleaksignore
+          gitleaks git --config="$config" --ignore-gitleaks-allow --redact --no-banner --verbose --log-opts="$log_opts"

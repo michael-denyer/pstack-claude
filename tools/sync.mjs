@@ -75,13 +75,36 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { deriveSkill, isObject, loadLeadLines, loadModels } from "./generate.mjs";
-import { isMain, repoRelative } from "./plugin.mjs";
+import { deriveSkill, loadLeadLines } from "./generate.mjs";
+import { loadModels } from "./models.mjs";
+import { isMain, isObject, repoRelative } from "./plugin.mjs";
 import { walk } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const RULE_FIELDS = new Set(["pattern", "regex", "files", "replacement", "rationale"]);
+// The checks the registry parsers share. `fail` throws an error naming the entry.
+const checkFields = (entry, fields, fail) => {
+  if (!isObject(entry)) fail("must be an object");
+  const unknown = Object.keys(entry).filter((field) => !fields.includes(field));
+  if (unknown.length) fail(`unknown field ${unknown.map((f) => `"${f}"`).join(", ")}`);
+};
+
+const checkOneMatcher = (literal, entry, fail) => {
+  const source = entry[literal] ?? entry.regex;
+  if ((entry[literal] == null) === (entry.regex == null) || typeof source !== "string" || !source) {
+    fail(`needs exactly one of a non-empty ${literal} or regex`);
+  }
+};
+
+const compileRegex = (field, source, fail, flags) => {
+  try {
+    return new RegExp(source, flags);
+  } catch (error) {
+    fail(`${field} ${JSON.stringify(source)} is not a valid regex: ${error.message}`);
+  }
+};
+
+const RULE_FIELDS = ["pattern", "regex", "files", "replacement", "rationale"];
 
 // A rule matches a literal `pattern` or a `regex`, optionally only in files
 // whose upstream-relative path matches `files`, and rewrites each match to the
@@ -92,33 +115,21 @@ export function parseRule(rule, i) {
   const fail = (message) => {
     throw new Error(`substitutions[${i}]: ${message}`);
   };
-  if (!isObject(rule)) fail("must be an object");
-  const unknown = Object.keys(rule).filter((field) => !RULE_FIELDS.has(field));
-  if (unknown.length) fail(`unknown field ${unknown.map((f) => `"${f}"`).join(", ")}`);
+  checkFields(rule, RULE_FIELDS, fail);
+  checkOneMatcher("pattern", rule, fail);
   const { pattern, regex, files, replacement, rationale } = rule;
-  const source = pattern ?? regex;
-  if ((pattern == null) === (regex == null) || typeof source !== "string" || !source) {
-    fail("needs exactly one of a non-empty pattern or regex");
-  }
   if (typeof replacement !== "string") fail("needs a replacement string");
   if (typeof rationale !== "string" || !rationale) fail("needs a rationale");
   if (files != null && typeof files !== "string") fail("files must be a regex source string");
-  const compile = (field, src, flags) => {
-    try {
-      return new RegExp(src, flags);
-    } catch (error) {
-      fail(`${field} ${JSON.stringify(src)} is not a valid regex: ${error.message}`);
-    }
-  };
   return {
     key: pattern ?? (files ? `${regex} in ${files}` : regex),
-    match: pattern ?? compile("regex", regex, "g"),
-    files: files ? compile("files", files) : null,
+    match: pattern ?? compileRegex("regex", regex, fail, "g"),
+    files: files ? compileRegex("files", files, fail) : null,
     replacement,
   };
 }
 
-const DENY_FIELDS = new Set(["token", "regex", "hint"]);
+const DENY_FIELDS = ["token", "regex", "hint"];
 
 // A denylist entry matches a literal `token` or a `regex` and carries a `hint`.
 // Parse fails naming the entry when the shape is wrong or the regex does not
@@ -127,24 +138,12 @@ export function parseDenylistEntry(entry, i) {
   const fail = (message) => {
     throw new Error(`denylist[${i}]: ${message}`);
   };
-  if (!isObject(entry)) fail("must be an object");
-  const unknown = Object.keys(entry).filter((field) => !DENY_FIELDS.has(field));
-  if (unknown.length) fail(`unknown field ${unknown.map((f) => `"${f}"`).join(", ")}`);
+  checkFields(entry, DENY_FIELDS, fail);
+  checkOneMatcher("token", entry, fail);
   const { token, regex, hint } = entry;
-  const source = token ?? regex;
-  if ((token == null) === (regex == null) || typeof source !== "string" || !source) {
-    fail("needs exactly one of a non-empty token or regex");
-  }
   if (typeof hint !== "string" || !hint) fail("needs a hint");
-  let match = null;
-  if (regex != null) {
-    try {
-      match = new RegExp(regex);
-    } catch (error) {
-      fail(`regex ${JSON.stringify(regex)} is not a valid regex: ${error.message}`);
-    }
-  }
-  return { token: token ?? null, match, label: source, hint };
+  const match = regex == null ? null : compileRegex("regex", regex, fail);
+  return { token: token ?? null, match, label: token ?? regex, hint };
 }
 
 // substitutions.json is an object with a substitutions array and an optional
@@ -220,9 +219,7 @@ export function parseForks(registry, components) {
           throw new Error(`forks.json ${component} "${path}": ${message}`);
         };
         if (!path.startsWith(prefix)) fail(`not under ${spec.localPath}`);
-        if (!isObject(entry)) fail("must be an object");
-        const unknown = Object.keys(entry).filter((field) => !FORK_FIELDS.includes(field));
-        if (unknown.length) fail(`unknown field ${unknown.map((f) => `"${f}"`).join(", ")}`);
+        checkFields(entry, FORK_FIELDS, fail);
         const missing = FORK_FIELDS.filter((field) => entry[field] == null);
         if (missing.length) fail(`missing field ${missing.map((f) => `"${f}"`).join(", ")}`);
         if (!FORK_KINDS.has(entry.kind)) fail(`unknown kind "${entry.kind}"; use port-feature or policy`);
@@ -406,10 +403,40 @@ const FORK_OUTCOMES = new Set(["forked", "mode-only", "merged", "conflicted"]);
 // an entry `dir` lists under another spelling.
 const lstatIn = (dir, name) => lstatSync(join(dir, name), { throwIfNoEntry: false });
 
-// The one rule for a sync that must stop. The write gate and the exit code
-// both read it, so a run cannot print FAIL and still move the pin.
-const blocked = (report, atPin) =>
-  Boolean(report.hits.length || report.binaryConflicts.length || report.collisions.length || report.undeclared.length || (atPin && (report.stale.length || report.written.length)));
+// Every condition that stops a sync, in the order main prints them. The write
+// gate, the exit code and the FAIL lines all read this table, so a run cannot
+// print FAIL and still move the pin, or stop without saying why.
+const SYNC_STOPS = [
+  {
+    heading: () =>
+      "binary files changed upstream and in the port cannot carry conflict markers;\n" +
+      "replace each with upstream's version or add it to exclude in tools/upstream.json",
+    found: (report) => report.binaryConflicts,
+  },
+  {
+    heading: () => "port paths the tree cannot hold next to upstream's; rename or delete each",
+    found: (report) => report.collisions.map(({ rel, reason }) => `${rel} (${reason})`),
+  },
+  {
+    heading: () => "Cursor-isms in synced files; add a substitution or rewrite by hand",
+    found: (report) => report.hits,
+  },
+  {
+    heading: (component) => `tools/forks.json declares paths under ${component} that are not forked at the pinned SHA; delete each entry`,
+    found: (report, atPin) => (atPin ? report.stale.map(({ rel, reason }) => `${rel} ${reason}`) : []),
+  },
+  {
+    heading: () => "upstream files the port lacks at the pinned SHA; restore each or add it to exclude in tools/upstream.json",
+    found: (report, atPin) => (atPin ? report.written.map(({ rel }) => rel) : []),
+  },
+  {
+    heading: (component) => `forks with no entry under ${component} in tools/forks.json; declare each or restore upstream's form`,
+    found: (report) => report.undeclared,
+  },
+];
+
+const stopsIn = (report, atPin) =>
+  SYNC_STOPS.map(({ heading, found }) => ({ heading, lines: found(report, atPin) })).filter(({ lines }) => lines.length);
 
 // Compare old-upstream vs new-upstream vs local for one component tree.
 // `derive(rel, text)` turns substituted upstream text into the port's form;
@@ -568,7 +595,7 @@ export function syncComponent({
     }
   }
 
-  if (blocked(report, atPin) || dryRun) return report;
+  if (dryRun || stopsIn(report, atPin).length) return report;
   for (const { rel, kind, write } of outcomes) {
     const localFile = join(localDir, rel);
     if (write) {
@@ -743,36 +770,17 @@ function main() {
         console.log(`  ${spec.localPath}/${c.rel} (${detail})`);
       }
     }
-    if (report.binaryConflicts.length) {
-      console.error(`\nFAIL: binary files changed upstream and in the port cannot carry conflict markers;`);
-      console.error(`replace each with upstream's version or add it to exclude in tools/upstream.json, then rerun:`);
-      for (const rel of report.binaryConflicts) console.error(`  ${spec.localPath}/${rel}`);
+    const stops = stopsIn(report, atPin);
+    for (const { heading, lines } of stops) {
+      console.error(`\nFAIL: ${heading(component)}, then rerun:`);
+      for (const line of lines) console.error(`  ${spec.localPath}/${line}`);
     }
-    if (report.collisions.length) {
-      console.error(`\nFAIL: port paths the tree cannot hold next to upstream's; rename or delete each, then rerun:`);
-      for (const { rel, reason } of report.collisions) console.error(`  ${spec.localPath}/${rel} (${reason})`);
-    }
-    if (report.hits.length) {
-      console.error(`\nFAIL: Cursor-isms in synced files; add a substitution or rewrite by hand, then rerun:`);
-      for (const h of report.hits) console.error(`  ${spec.localPath}/${h}`);
-    }
-    if (atPin && report.stale.length) {
-      console.error(`\nFAIL: tools/forks.json declares paths under ${component} that are not forked at the pinned SHA; delete each entry, then rerun:`);
-      for (const { rel, reason } of report.stale) console.error(`  ${spec.localPath}/${rel} ${reason}`);
-    } else {
+    if (!atPin) {
       for (const { rel, reason } of report.stale) {
         console.error(`warning: tools/forks.json declares ${spec.localPath}/${rel} under ${component}, but it ${reason}; delete the entry`);
       }
     }
-    if (atPin && report.written.length) {
-      console.error(`\nFAIL: upstream files the port lacks at the pinned SHA; restore each or add it to exclude in tools/upstream.json, then rerun:`);
-      for (const { rel } of report.written) console.error(`  ${spec.localPath}/${rel}`);
-    }
-    if (report.undeclared.length) {
-      console.error(`\nFAIL: forks with no entry under ${component} in tools/forks.json; declare each or restore upstream's form, then rerun:`);
-      for (const rel of report.undeclared) console.error(`  ${spec.localPath}/${rel}`);
-    }
-    if (blocked(report, atPin)) {
+    if (stops.length) {
       process.exitCode = 1;
       return;
     }

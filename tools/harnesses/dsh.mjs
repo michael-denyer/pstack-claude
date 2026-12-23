@@ -37,14 +37,26 @@ export default {
   sessionHookOff: { form: "none", why: "no hook: the skills-only integration ships the skill tree and nothing that runs" },
   wakeUp: [
     {
-      when: "a non-delegated session with schedule tools and an explicit scheduling request",
+      when: "a non-delegated SDK session with the schedule tools and an explicit scheduling request",
       answer: "able",
-      stated: "so count this session as able to wake itself while the Host runs",
+      stated: "Count a non-delegated SDK session with the schedule tools and such a request as able to wake itself while a Host runs",
+      evidence:
+        "apps/cli/tests/profiles/sdk/schedule-resume.e2e.ts L12-L73 and docs/subsystems/schedule.md L125-L142 " +
+        "in deepseek-ai/deepseek-harness at dsh-v0.3.0-rc.4, read and not run",
     },
     {
-      when: "a session without schedule tools, a delegated subagent, or a session without an explicit scheduling request",
+      when: "a session in any other profile with the schedule tools",
+      answer: "unknown",
+      why:
+        "apps/web/tests/schedule-after.e2e.ts at dsh-v0.3.0-rc.4 delivers to a web session that is still loaded, " +
+        "and nothing read here shows a delivery after a Host restart outside the SDK profile",
+      stated: "in any other profile, or when you cannot tell which one this is, count the session as unable to wake itself",
+    },
+    {
+      when: "a session without the schedule tools or an explicit scheduling request, or a delegated subagent",
       answer: "unable",
-      stated: "Without exposed schedule tools, in a delegated session, or without an explicit scheduling request, count the session as unable to wake itself",
+      stated: "Without the schedule tools, in a delegated session, or without an explicit scheduling request, count the session as unable to wake itself",
+      evidence: "packages/schedule/tool-schedule/README.md in deepseek-ai/deepseek-harness at dsh-v0.3.0-rc.4, read and not run",
     },
   ],
   // Skills-only: the filesystem provider reads the shared tree; no native

@@ -16,6 +16,7 @@ export const CLAUDE_CODE = {
     why: "the hook's one command starts a .sh script; nothing here says which shell Claude Code runs a plugin hook with on Windows",
   },
   hookSources: () => ["hooks/hooks.json"],
+  hookSchema: "claude",
   sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
   reflect: {
     folder: "`.claude/skills/<skill>/`",

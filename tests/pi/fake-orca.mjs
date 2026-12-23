@@ -4,10 +4,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = process.env.FAKE_ORCA_DIR;
+const dir = process.env.FAKE_HOST_DIR;
 const argv = process.argv.slice(2);
 const script = existsSync(join(dir, "script.json")) ? JSON.parse(readFileSync(join(dir, "script.json"), "utf8")) : {};
 const value = (name) => argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+// `messages` says what else holds for one message, by its text.
+Object.assign(script, script.messages?.[value("text")]);
 const answer = async (result) => {
   if (script.lost?.includes(command)) process.exit(1);
   if (script.slow?.[command]) await new Promise((resolve) => setTimeout(resolve, script.slow[command]));

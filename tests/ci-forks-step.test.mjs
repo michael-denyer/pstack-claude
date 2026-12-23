@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { scratch } from "./scratch.mjs";
 
 const workflow = Bun.YAML.parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
 const step = workflow.jobs.forks.steps.find(({ name }) => name === "Check every fork from upstream is declared");
@@ -10,24 +11,20 @@ const step = workflow.jobs.forks.steps.find(({ name }) => name === "Check every 
 // GitHub runs a step body as `bash -e <file>`. The bun on the path is a stub
 // that records each sync it is asked for and fails for one component.
 function runStep(upstream, failing = "") {
-  const dir = mkdtempSync(join(tmpdir(), "pstack-forks-step-"));
-  try {
-    const calls = join(dir, "calls");
-    mkdirSync(join(dir, "tools"));
-    mkdirSync(join(dir, "bin"));
-    if (upstream !== null) writeFileSync(join(dir, "tools/upstream.json"), upstream);
-    writeFileSync(calls, "");
-    writeFileSync(join(dir, "step.sh"), step.run);
-    writeFileSync(join(dir, "bin/bun"), '#!/bin/bash\necho "$2 $3" >> "$CALLS"\n[ "$2" != "$FAILING" ]\n', { mode: 0o755 });
-    const { status, stdout } = spawnSync("bash", ["-e", "step.sh"], {
-      cwd: dir,
-      env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, RUNNER_TEMP: dir, CALLS: calls, FAILING: failing },
-      encoding: "utf8",
-    });
-    return { passed: status === 0, stdout, synced: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = scratch("pstack-forks-step-");
+  const calls = join(dir, "calls");
+  mkdirSync(join(dir, "tools"));
+  mkdirSync(join(dir, "bin"));
+  if (upstream !== null) writeFileSync(join(dir, "tools/upstream.json"), upstream);
+  writeFileSync(calls, "");
+  writeFileSync(join(dir, "step.sh"), step.run);
+  writeFileSync(join(dir, "bin/bun"), '#!/bin/bash\necho "$2 $3" >> "$CALLS"\n[ "$2" != "$FAILING" ]\n', { mode: 0o755 });
+  const { status, stdout } = spawnSync("bash", ["-e", "step.sh"], {
+    cwd: dir,
+    env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, RUNNER_TEMP: dir, CALLS: calls, FAILING: failing },
+    encoding: "utf8",
+  });
+  return { passed: status === 0, stdout, synced: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
 }
 
 const pins = JSON.stringify({ components: { a: { sha: "111" }, b: { sha: "222" } } });

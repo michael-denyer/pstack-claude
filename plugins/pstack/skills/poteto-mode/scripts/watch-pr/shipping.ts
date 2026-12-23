@@ -4,7 +4,7 @@ import {
   nullableText,
   object,
   oneOf,
-  text,
+  nonEmptyText,
   parseLandingRevision,
   sameLandingRevision,
   type LandingRevision,
@@ -49,7 +49,7 @@ export function parseLandingRecord(value: unknown): LandingRecord {
   const autoMerge = flag(pending.autoMerge, "autoMerge state");
   return {
     revision: parseLandingRevision(record.revision),
-    pullRequestId: text(record.pullRequestId, "pullRequestId"),
+    pullRequestId: nonEmptyText(record.pullRequestId, "pullRequestId"),
     state: oneOf(record.state, STATES, "PR state"),
     pending: {
       autoMerge,
@@ -166,7 +166,7 @@ export class GhShippingService implements ShippingService {
       fields.autoMergeRequest === null
         ? false
         : Boolean(
-            text(
+            nonEmptyText(
               object(fields.autoMergeRequest, "autoMergeRequest").enabledAt,
               "enabledAt"
             )
@@ -174,29 +174,29 @@ export class GhShippingService implements ShippingService {
     const queueEntryId =
       fields.mergeQueueEntry === null
         ? null
-        : text(
+        : nonEmptyText(
             object(fields.mergeQueueEntry, "mergeQueueEntry").id,
             "queue entry id"
           );
     return {
       revision: {
         context,
-        headRefOid: text(fields.headRefOid, "headRefOid"),
-        baseRefName: text(fields.baseRefName, "baseRefName"),
-        baseRefOid: text(
+        headRefOid: nonEmptyText(fields.headRefOid, "headRefOid"),
+        baseRefName: nonEmptyText(fields.baseRefName, "baseRefName"),
+        baseRefOid: nonEmptyText(
           state === "OPEN"
             ? currentBaseOid
             : (currentBaseOid ?? fields.baseRefOid),
           "baseRef.target.oid"
         ),
       },
-      pullRequestId: text(fields.id, "pull request id"),
+      pullRequestId: nonEmptyText(fields.id, "pull request id"),
       state,
       pending: { autoMerge, queueEntryId },
       mergeCommitOid:
         fields.mergeCommit === null
           ? null
-          : text(
+          : nonEmptyText(
               object(fields.mergeCommit, "mergeCommit").oid,
               "merge commit oid"
             ),

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { scratch } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -15,15 +16,11 @@ test.each([
   ["sync.mjs", 2],
   ["release.mjs", 1],
 ])("%s runs when its path crosses a symlink", (tool, usageExit) => {
-  const dir = mkdtempSync(join(tmpdir(), "pstack-linked-repo-"));
-  try {
-    const linked = join(dir, "repo");
-    symlinkSync(repoRoot, linked);
-    const result = spawnSync("node", [join(linked, "tools", tool)], { encoding: "utf8" });
-    expect(result.error).toBeUndefined();
-    expect({ status: result.status, stdout: result.stdout }).toEqual({ status: usageExit, stdout: "" });
-    expect(result.stderr).toContain(`tools/${tool}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = scratch("pstack-linked-repo-");
+  const linked = join(dir, "repo");
+  symlinkSync(repoRoot, linked);
+  const result = spawnSync("node", [join(linked, "tools", tool)], { encoding: "utf8" });
+  expect(result.error).toBeUndefined();
+  expect({ status: result.status, stdout: result.stdout }).toEqual({ status: usageExit, stdout: "" });
+  expect(result.stderr).toContain(`tools/${tool}`);
 });

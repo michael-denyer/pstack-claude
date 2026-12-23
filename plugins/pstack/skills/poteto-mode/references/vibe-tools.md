@@ -24,6 +24,7 @@ Vibe loads pstack as a native plugin. Its manifest registers each skill as `psta
 | Wait for shell output | `process.output`, with the process id and cursor. |
 | Cancel a background command | `process.stop`. |
 | `ScheduleWakeup` / recurring `loop` | No equivalent. Do not substitute a schedule for a single wake-up. Count the session as unable to wake itself. |
+| Locate the Autopilot program store (`~/.claude/orchestrate/<slug>/`) | Use `pstack/orchestrate/<slug>/` under the Git common directory that [Resume storage](resume-storage.md) uses, for both the objective and the decision trail, so linked worktrees share the same store. |
 
 ## Subagent policy
 

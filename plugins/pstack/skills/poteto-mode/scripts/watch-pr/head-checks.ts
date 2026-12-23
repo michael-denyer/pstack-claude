@@ -1,3 +1,9 @@
+import {
+  alwaysConfirmsCancel,
+  isHeldCancel,
+  type CancelConfirmer,
+  type CancelId,
+} from "./cancel-confirm.ts";
 import { resolveChecks } from "./github.ts";
 import type { LandingRevision } from "./landing.ts";
 import {
@@ -9,45 +15,22 @@ import {
 } from "./types.ts";
 import { headRunStates } from "./workflow-runs.ts";
 
-export interface CancelConfirmer {
-  /** Pure check: true while `cancelId` has already been observed on `head` in an accepted snapshot. */
-  isActive(
-    head: Pick<LandingRevision, "context" | "headRefOid">,
-    cancelId: string
-  ): boolean;
-  /** Pure check: true once `cancelId` has persisted on `head` for the confirmation window across accepted snapshots. */
-  isConfirmed(
-    head: Pick<LandingRevision, "context" | "headRefOid">,
-    cancelId: string
-  ): boolean;
-  /** Commit the active confirmation IDs of an accepted snapshot, clearing any that are no longer active. */
-  observe(
-    head: Pick<LandingRevision, "context" | "headRefOid">,
-    activeCancelIds: ReadonlySet<string>
-  ): void;
-}
-
-const alwaysConfirmsCancel: CancelConfirmer = {
-  isActive: () => false,
-  isConfirmed: () => true,
-  observe: () => {},
+export type HeadChecks = CheckRead & {
+  readonly queuedWithoutRuns: readonly SuiteApp[];
+  readonly unfollowedCancelIds: ReadonlySet<CancelId>;
+  readonly replacedCancels: readonly Check[];
 };
 
 // No check read shows a suite with no runs, such as a fork workflow waiting for
 // maintainer approval, so the head's suites are read before its CI counts as
-// clean or absent.
+// clean or absent. They are also read while a cancel is held, whatever else is
+// pending, since a hold can last as long as the run that may replace it.
 export async function resolveHeadChecks(
   reader: GitHubReader,
   facts: Pick<LandingRevision, "context" | "headRefOid">,
   expectedApps: readonly string[] = [],
   confirmCancel: CancelConfirmer = alwaysConfirmsCancel
-): Promise<
-  CheckRead & {
-    readonly queuedWithoutRuns: readonly SuiteApp[];
-    readonly unfollowedCancelIds: ReadonlySet<string>;
-    readonly replacedCancels: readonly Check[];
-  }
-> {
+): Promise<HeadChecks> {
   const { read, unfollowedCancelIds, replacedCancels, allReplaced } =
     await withoutReplacedCancels(
       reader,
@@ -57,9 +40,9 @@ export async function resolveHeadChecks(
     );
   if (
     !allReplaced &&
-    read.checks.some(
-      (check) => check.kind === "failed" || check.kind === "pending"
-    )
+    (read.checks.some((check) => check.kind === "failed") ||
+      (read.checks.some((check) => check.kind === "pending") &&
+        !read.checks.some(isHeldCancel)))
   )
     return {
       ...read,
@@ -160,11 +143,11 @@ async function withoutReplacedCancels(
   confirmCancel: CancelConfirmer
 ): Promise<{
   readonly read: CheckRead;
-  readonly unfollowedCancelIds: ReadonlySet<string>;
+  readonly unfollowedCancelIds: ReadonlySet<CancelId>;
   readonly replacedCancels: readonly Check[];
   readonly allReplaced: boolean;
 }> {
-  const unfollowedCancelIds = new Set<string>();
+  const unfollowedCancelIds = new Set<CancelId>();
   const replacedCancels: Check[] = [];
   if (
     read.kind !== "reported" ||
@@ -180,8 +163,7 @@ async function withoutReplacedCancels(
       allReplaced: false,
     };
   const { replaced, unfinished, attempts } = headRunStates(
-    await reader.workflowRunPages(facts.context, facts.headRefOid),
-    facts.headRefOid
+    await reader.workflowRunPages(facts.context, facts.headRefOid)
   );
   const checks = nonEmpty(
     read.checks.flatMap((check): Check[] => {
@@ -200,7 +182,7 @@ async function withoutReplacedCancels(
             description: "cancelled while its workflow is still running",
           },
         ];
-      const cancelId = `unfollowed:${runId}:${attempt}`;
+      const cancelId: CancelId = `unfollowed:${runId}:${attempt}`;
       unfollowedCancelIds.add(cancelId);
       if (!confirmCancel.isConfirmed(facts, cancelId))
         return [

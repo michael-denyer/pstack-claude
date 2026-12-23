@@ -1,8 +1,8 @@
 # Mutations for mutate.py. Each one swaps a piece of PiScheduler.tla for a
 # plausible bug in schedule.ts and names the one property that must fail on
 # it. Each mutation runs on one host where the unmutated spec passes every
-# property it checks, strict unless the bug needs CompactCmd, so a DETECTED
-# line is the mutation's doing.
+# property it checks, strict unless the bug needs CompactCmd or StartGap, so a
+# DETECTED line is the mutation's doing.
 
 mutation scheduleWakeup does not cancel the pending wakeup first
 detects OneWakeup
@@ -31,28 +31,70 @@ only strict w=2
 mutation agent_settled does not clear sealed
 detects SealedOnlyAgainstCutRun
 only strict w=2
-- /\ sealed' = FALSE
-+ /\ sealed' = sealed
+-   /\ running' = FALSE
+-   /\ sealed' = FALSE
++   /\ running' = FALSE
++   /\ sealed' = sealed
 
-mutation stopAll seals whether or not a run is in flight
+mutation stopAll seals an idle session too
 detects FreshRunNotRefused
 only strict w=2
-- /\ sealed' = (sealed \/ running)
+- /\ sealed' = midRun
 + /\ sealed' = TRUE
 
-# The bug before the fix: a /loop during a manual compaction sealed the slot
+# A bug this port had: Pi is busy before it emits agent_start, and a /loop typed
+# then did not seal the slot. The run re-armed the loop /loop stop had ended...
+mutation /loop seals only once agent_start has come
+detects NoRearmByCutRun
+only strict w=2
+- /\ sealed' = midRun
++ /\ sealed' = running
+
+# ...or replaced the start of a new loop.
+mutation /loop seals only once agent_start has come, so the run replaces a new loop's start
+detects StartSurvivesRuns
+only strict w=2
+- /\ sealed' = midRun
++ /\ sealed' = running
+
+# A bug this port had: Pi reads idle while it prepares a prompt, and a /loop typed
+# then did not seal the slot. The run re-armed the loop /loop stop had ended.
+mutation /loop does not see a prompt in transit
+detects NoRearmByCutRun
+only host=gap
+- LET midRun == ~Idle \/ run = "transit" IN
++ LET midRun == ~Idle IN
+
+mutation a due wakeup is delivered beside the prompt in transit that /loop cut off
+detects NoRearmByCutRun
+only host=gap
+-   /\ ~sealed
+-   /\ wtimer' = [wtimer EXCEPT ![w] = "off"]
++   /\ wtimer' = [wtimer EXCEPT ![w] = "off"]
+
+mutation a seal outlasts a prompt that led to no run
+detects FreshRunNotRefused
+only host=gap
+-   /\ ~down /\ run = "transit"
+-   /\ run' = "none" /\ startedBy' = None
+-   /\ IdleUnseals
++   /\ ~down /\ run = "transit"
++   /\ run' = "none" /\ startedBy' = None
++   /\ sealed' = sealed
+
+# A bug this port had: a /loop during a manual compaction sealed the slot
 # against a run that was not there, and the next run was refused.
-mutation /loop seals whenever the session is not idle, compaction included
+mutation a seal set before agent_start ends only with agent_settled
 detects FreshRunNotRefused
 only host=compact
-- /\ sealed' = (sealed \/ running)
-+ /\ sealed' = (sealed \/ midRun)
+- IdleUnseals == sealed' = (sealed /\ running)
++ IdleUnseals == sealed' = sealed
 
-mutation /loop seals during a compaction, so the loop it starts cannot re-arm
-detects reach:CompactionLoopRearmed
-only host=compact
-- /\ sealed' = (sealed \/ running)
-+ /\ sealed' = (sealed \/ midRun)
+mutation a seal outlasts a start that fails
+detects FreshRunNotRefused
+only strict w=2
+- IdleUnseals == sealed' = (sealed /\ running)
++ IdleUnseals == sealed' = sealed
 
 mutation agent_settled does not clear the running flag
 detects SealedOnlyAgainstCutRun
@@ -123,5 +165,5 @@ only strict w=2
 mutation /loop during a run fires at once and does not take the slot
 detects reach:StartBehindCutRun
 only strict w=2
-- /\ IF c # "stop" /\ midRun THEN Arm(IF running THEN "cmd" ELSE "compact", "plain") ELSE Cancel
+- /\ IF c # "stop" /\ midRun THEN Arm(IF compacting THEN "compact" ELSE "cmd", "plain") ELSE Cancel
 + /\ IF FALSE THEN Arm("cmd", "plain") ELSE Cancel

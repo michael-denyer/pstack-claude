@@ -1,21 +1,11 @@
-import {
-  betweenJobsCheck,
-  parseSuiteRead,
-  suiteReadOf,
-  unsettledSuiteChecks,
-  type SuiteCheckEntry,
-} from "./check-suites.ts";
-import { baseRefTargetOid, text } from "./landing.ts";
-import {
-  agentSuiteIds,
-  mergeWorkflowRunChecks,
-  resolveWorkflowRunChecks,
-} from "./workflow-runs.ts";
+import { readUnsettledSuites } from "./check-suites.ts";
+import { baseRefTargetOid, nonEmptyText } from "./landing.ts";
 import { spawn } from "node:child_process";
 import { DeadlineExceeded, type WatchDeadline } from "./deadline.ts";
 import { GRAPHQL_REFUSAL, WatcherQueryError } from "./query-error.ts";
 import type * as T from "./types.ts";
 import { nonEmpty, parsePrNumber } from "./types.ts";
+import { parseWorkflowRunPages } from "./workflow-runs.ts";
 export const REVIEW_THREADS_QUERY =
   "\nquery ReviewThreads($owner: String!, $repo: String!, $pr: Int!, $after: String) {\n  repository(owner: $owner, name: $repo) {\n    pullRequest(number: $pr) {\n      reviewThreads(first: 100, after: $after) {\n        pageInfo {\n          hasNextPage\n          endCursor\n        }\n        nodes {\n          id\n          isResolved\n          comments(first: 10) {\n            nodes {\n              body\n              createdAt\n              path\n              line\n              author { login }\n            }\n          }\n        }\n      }\n    }\n  }\n}\n";
 export const PR_COMMIT_STATUS_QUERY =
@@ -534,9 +524,9 @@ export function parsePullRequest(
     ? {
         ...facts,
         state: facts.state,
-        headRefOid: text(facts.headRefOid, "headRefOid"),
-        baseRefName: text(facts.baseRefName, "baseRefName"),
-        baseRefOid: text(facts.baseRefOid, "baseRefOid"),
+        headRefOid: nonEmptyText(facts.headRefOid, "headRefOid"),
+        baseRefName: nonEmptyText(facts.baseRefName, "baseRefName"),
+        baseRefOid: nonEmptyText(facts.baseRefOid, "baseRefOid"),
       }
     : { ...facts, state: facts.state };
 }
@@ -767,64 +757,31 @@ export class GhGitHubReader implements T.GitHubReader {
       };
     });
   }
-  async unsettledSuites(
+  unsettledSuites(
     context: T.PrContext,
     head: string,
     checksRead: T.CheckRead["kind"],
     expectedApps: readonly string[]
   ): Promise<T.SuiteRead> {
-    const result = await this.slurp(
-      `repos/${context.owner}/${context.repo}/commits/${head}/check-suites?per_page=100`
-    );
-    const read = parseSuiteRead(
-      commandJson(result, "gh api check-suites"),
+    return readUnsettledSuites({
+      slurp: (path, label) => this.slurp(path, label),
+      workflowRunPages: () => this.workflowRunPages(context, head),
+      now: this.now,
+      context,
       head,
       checksRead,
-      expectedApps
-    );
-    const betweenJobs: SuiteCheckEntry[] = [];
-    for (const suite of read.runningActionsSuites) {
-      const path = `repos/${context.owner}/${context.repo}/check-suites/${suite.id}/check-runs?filter=latest&per_page=100`;
-      const check = betweenJobsCheck(
-        suite,
-        commandJson(
-          await this.slurp(path),
-          `gh api --paginate --slurp ${path}`
-        ),
-        this.now()
-      );
-      if (check !== null) betweenJobs.push({ suiteId: suite.id, check });
-    }
-    // gh does not list Copilot's code review, whose job starts queued.
-    let workflowPages =
-      betweenJobs.length > 0
-        ? await this.workflowRunPages(context, head)
-        : null;
-    const agents: ReadonlySet<number | null> =
-      workflowPages === null ? new Set() : agentSuiteIds(workflowPages, head);
-    const parsed = {
-      ...read,
-      entries: [
-        ...read.entries,
-        ...betweenJobs.filter((entry) => !agents.has(entry.suiteId)),
-      ],
-    };
-    if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
-    workflowPages ??= await this.workflowRunPages(context, head);
-    return mergeWorkflowRunChecks(
-      parsed,
-      resolveWorkflowRunChecks(workflowPages, parsed, head)
-    );
+      expectedApps,
+    });
   }
-  async workflowRunPages(context: T.PrContext, head: string): Promise<unknown> {
+  async workflowRunPages(context: T.PrContext, head: string) {
     const path = `repos/${context.owner}/${context.repo}/actions/runs?head_sha=${head}&per_page=100`;
-    return commandJson(
-      await this.slurp(path),
-      `gh api --paginate --slurp ${path}`
-    );
+    return parseWorkflowRunPages(await this.slurp(path), head);
   }
   // gh before 2.48 has no --slurp, which every paginated REST read here uses.
-  private async slurp(path: string): Promise<CommandResult> {
+  private async slurp(
+    path: string,
+    label = `gh api --paginate --slurp ${path}`
+  ): Promise<unknown> {
     const result = await this.run(["gh", "api", "--paginate", "--slurp", path]);
     if (
       result.code !== 0 &&
@@ -835,11 +792,9 @@ export class GhGitHubReader implements T.GitHubReader {
         retryable: false,
         detail: "gh api rejected --slurp. Upgrade GitHub CLI to 2.48 or later.",
       });
-    return result;
+    return commandJson(result, label);
   }
 }
-
-export { unsettledSuiteChecks };
 export async function resolveChecks(
   reader: T.GitHubReader,
   context: T.PrContext

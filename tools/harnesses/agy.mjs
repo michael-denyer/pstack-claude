@@ -101,12 +101,10 @@ export default {
   manifest: `${PLUGIN}/.antigravity-plugin/plugin.json`,
   configureInstall(profile) {
     return {
-      validate: ({ manifest, read, statOf, checkExecutable }) =>
-        validateAgyManifest(manifest, {
-          claude: JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`)),
-          read, statOf, checkExecutable, exclude: profile?.layout?.exclude,
-        }),
+      validate: ({ manifest, claude, read, statOf, checkExecutable }) =>
+        validateAgyManifest(manifest, { claude, read, statOf, checkExecutable, exclude: profile?.layout?.exclude }),
     };
   },
   hookSources: () => ["hooks.json"],
+  mandate: "hooks/session-start-agy.md",
 };

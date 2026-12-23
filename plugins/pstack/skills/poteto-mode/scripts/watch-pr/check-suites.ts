@@ -1,6 +1,18 @@
 import { isRecord, missing } from "./query-error.ts";
-import { text } from "./landing.ts";
-import type { CheckRead, SuiteApp, SuiteCheck, SuiteRead } from "./types.ts";
+import { nonEmptyText } from "./landing.ts";
+import type {
+  CheckRead,
+  PrContext,
+  SuiteApp,
+  SuiteCheck,
+  SuiteRead,
+} from "./types.ts";
+import {
+  agentSuiteIds,
+  mergeWorkflowRunChecks,
+  resolveWorkflowRunChecks,
+  type HeadRuns,
+} from "./workflow-runs.ts";
 
 export interface ActionsSuiteEvidence {
   readonly id: number;
@@ -13,6 +25,7 @@ export interface StartupFailureSuite {
   readonly rawId: unknown;
   readonly latestCheckRunsCount: number | null;
   readonly rawRunsCount: unknown;
+  readonly rawUpdatedAt: unknown;
 }
 
 export interface SuiteCheckEntry {
@@ -67,12 +80,12 @@ export function betweenJobsCheck(
       missing("check_runs", page);
     for (const run of page.check_runs) {
       if (!isRecord(run)) missing("check run", run);
-      const status = text(run.status, "check run.status").toLowerCase();
+      const status = nonEmptyText(run.status, "check run.status").toLowerCase();
       const done = status === "completed";
       finished ||= done;
       unstarted ||= !done && status !== "in_progress";
       const field = done ? "completed_at" : "started_at";
-      const at = text(
+      const at = nonEmptyText(
         run[field],
         `check run.${field} of ${done ? "a completed" : "an unfinished"} run`
       );
@@ -225,10 +238,13 @@ export function parseSuiteRead(
           continue;
         }
       }
-      const status = text(value.status, "check suite.status").toLowerCase();
+      const status = nonEmptyText(
+        value.status,
+        "check suite.status"
+      ).toLowerCase();
       const conclusion =
         status === "completed"
-          ? text(
+          ? nonEmptyText(
               value.conclusion,
               "check suite.conclusion of a completed suite"
             ).toLowerCase()
@@ -247,6 +263,7 @@ export function parseSuiteRead(
             rawId: value.id,
             latestCheckRunsCount: runs,
             rawRunsCount: value.latest_check_runs_count,
+            rawUpdatedAt: value.updated_at,
           });
       }
       const check = classifySuite(
@@ -283,4 +300,55 @@ export function suiteReadOf(parsed: ParsedSuiteRead): SuiteRead {
     checks: parsed.entries.map((entry) => entry.check),
     queuedWithoutRuns: parsed.queuedWithoutRuns,
   };
+}
+
+export async function readUnsettledSuites(args: {
+  /** Every page of a REST list, parsed. `label` names the read in an error. */
+  readonly slurp: (path: string, label?: string) => Promise<unknown>;
+  readonly workflowRunPages: () => Promise<HeadRuns>;
+  readonly now: () => number;
+  readonly context: PrContext;
+  readonly head: string;
+  readonly checksRead: CheckRead["kind"];
+  readonly expectedApps: readonly string[];
+}): Promise<SuiteRead> {
+  const { slurp, workflowRunPages, head } = args;
+  const repo = `repos/${args.context.owner}/${args.context.repo}`;
+  const read = parseSuiteRead(
+    await slurp(
+      `${repo}/commits/${head}/check-suites?per_page=100`,
+      "gh api check-suites"
+    ),
+    head,
+    args.checksRead,
+    args.expectedApps
+  );
+  const betweenJobs: SuiteCheckEntry[] = [];
+  for (const suite of read.runningActionsSuites) {
+    const check = betweenJobsCheck(
+      suite,
+      await slurp(
+        `${repo}/check-suites/${suite.id}/check-runs?filter=latest&per_page=100`
+      ),
+      args.now()
+    );
+    if (check !== null) betweenJobs.push({ suiteId: suite.id, check });
+  }
+  // gh does not list Copilot's code review, whose job starts queued.
+  let headRuns = betweenJobs.length > 0 ? await workflowRunPages() : null;
+  const agents: ReadonlySet<number | null> =
+    headRuns === null ? new Set() : agentSuiteIds(headRuns);
+  const parsed = {
+    ...read,
+    entries: [
+      ...read.entries,
+      ...betweenJobs.filter((entry) => !agents.has(entry.suiteId)),
+    ],
+  };
+  if (parsed.startupFailureSuites.length === 0) return suiteReadOf(parsed);
+  headRuns ??= await workflowRunPages();
+  return mergeWorkflowRunChecks(
+    parsed,
+    resolveWorkflowRunChecks(headRuns, parsed, args.now())
+  );
 }

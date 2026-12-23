@@ -1,29 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  agentSkills,
-  PORTABLE_ASSETS,
-  plan,
-  problems,
-  publicSkills,
-  resolveModels,
-} from "../tools/generate.mjs";
-import { codexModelNamesSection } from "../tools/runtimes.mjs";
+import { withoutNodeModules } from "../installer/lib/bundle.mjs";
+import { plan, PORTABLE_ASSETS, problems } from "../tools/generate.mjs";
+import { codexModelNamesSection } from "../tools/harnesses/codex.mjs";
+import { resolveModels } from "../tools/models.mjs";
+import { agentSkills, publicSkills } from "../tools/plugin-layout.mjs";
 import { validateProsePaths, validateSkillsTree, walk } from "../tools/validate-skills.mjs";
+import { scratch } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const skillsDir = join(repoRoot, "plugins/pstack/skills");
@@ -47,86 +42,70 @@ describe("shared Agent Skills tree", () => {
   });
 
   test("prose naming a real plugin file outside the skills tree fails the boundary check", () => {
-    const plugin = mkdtempSync(join(tmpdir(), "pstack-prose-paths-"));
+    const plugin = scratch("pstack-prose-paths-");
     const root = join(plugin, "skills");
-    try {
-      mkdirSync(join(plugin, "agents"), { recursive: true });
-      writeFileSync(join(plugin, "agents/comment-sicko.md"), "# agent\n");
-      const skill = join(root, "example");
-      mkdirSync(skill, { recursive: true });
-      for (const prose of [
-        "Read `agents/comment-sicko.md` in full first.",
-        "Read `./agents/comment-sicko.md` in full first.",
-        "The `agents/comment-sicko.md` file ships only with the plugin.",
-        "Open `../../agents/comment-sicko.md`.",
-      ]) {
-        writeFileSync(join(skill, "SKILL.md"), `# Example\n\n${prose}\n`);
-        expect(() => validateProsePaths(root)).toThrow("agents/comment-sicko.md is not installed with the skills tree");
-      }
-    } finally {
-      rmSync(plugin, { recursive: true, force: true });
+    mkdirSync(join(plugin, "agents"), { recursive: true });
+    writeFileSync(join(plugin, "agents/comment-sicko.md"), "# agent\n");
+    const skill = join(root, "example");
+    mkdirSync(skill, { recursive: true });
+    for (const prose of [
+      "Read `agents/comment-sicko.md` in full first.",
+      "Read `./agents/comment-sicko.md` in full first.",
+      "The `agents/comment-sicko.md` file ships only with the plugin.",
+      "Open `../../agents/comment-sicko.md`.",
+    ]) {
+      writeFileSync(join(skill, "SKILL.md"), `# Example\n\n${prose}\n`);
+      expect(() => validateProsePaths(root)).toThrow("agents/comment-sicko.md is not installed with the skills tree");
     }
   });
 
   test("prose paths that resolve inside the tree or to nothing are left alone", () => {
-    const plugin = mkdtempSync(join(tmpdir(), "pstack-prose-allowed-"));
+    const plugin = scratch("pstack-prose-allowed-");
     const root = join(plugin, "skills");
-    try {
-      mkdirSync(join(plugin, "hooks"), { recursive: true });
-      mkdirSync(join(root, "mode/playbooks"), { recursive: true });
-      mkdirSync(join(root, "mode/references"), { recursive: true });
-      writeFileSync(join(root, "mode/playbooks/babysit.md"), "# playbook\n");
-      writeFileSync(
-        join(root, "mode/references/triage.md"),
-        [
-          "# Reference",
-          "",
-          "Read `../playbooks/babysit.md` first.",
-          "Write the log to `/tmp/<slug>-resume.md` and run `/setup-pstack`.",
-          "Edit `plugins/pstack/models.json`, then rerun `tools/generate.mjs`.",
-          "Cursor keeps rules in `.cursor/rules/`; Claude Code has no `hooks/nope.md`.",
-        ].join("\n"),
-      );
-      expect(() => validateProsePaths(root)).not.toThrow();
-    } finally {
-      rmSync(plugin, { recursive: true, force: true });
-    }
+    mkdirSync(join(plugin, "hooks"), { recursive: true });
+    mkdirSync(join(root, "mode/playbooks"), { recursive: true });
+    mkdirSync(join(root, "mode/references"), { recursive: true });
+    writeFileSync(join(root, "mode/playbooks/babysit.md"), "# playbook\n");
+    writeFileSync(
+      join(root, "mode/references/triage.md"),
+      [
+        "# Reference",
+        "",
+        "Read `../playbooks/babysit.md` first.",
+        "Write the log to `/tmp/<slug>-resume.md` and run `/setup-pstack`.",
+        "Edit `plugins/pstack/models.json`, then rerun `tools/generate.mjs`.",
+        "Cursor keeps rules in `.cursor/rules/`; Claude Code has no `hooks/nope.md`.",
+      ].join("\n"),
+    );
+    expect(() => validateProsePaths(root)).not.toThrow();
   });
 
   test("walk returns a sorted listing regardless of directory order", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-walk-"));
-    try {
-      for (const name of ["zeta", "alpha", "mid"]) {
-        mkdirSync(join(root, name));
-        writeFileSync(join(root, name, "SKILL.md"), "# x\n");
-      }
-      expect(walk(root).map((p) => p.slice(root.length + 1))).toEqual([
-        "alpha/SKILL.md",
-        "mid/SKILL.md",
-        "zeta/SKILL.md",
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+    const root = scratch("pstack-walk-");
+    for (const name of ["zeta", "alpha", "mid"]) {
+      mkdirSync(join(root, name));
+      writeFileSync(join(root, name, "SKILL.md"), "# x\n");
     }
+    expect(walk(root).map((p) => p.slice(root.length + 1))).toEqual([
+      "alpha/SKILL.md",
+      "mid/SKILL.md",
+      "zeta/SKILL.md",
+    ]);
   });
 
   test("an installed node_modules under a skill is not validated", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-skills-links-"));
+    const root = scratch("pstack-skills-links-");
     const vendored = join(root, "example/scripts/node_modules/dep");
     mkdirSync(vendored, { recursive: true });
     writeFileSync(join(root, "example/SKILL.md"), "# Example\n");
     writeFileSync(join(vendored, "Readme.md"), "[docs](./docs/missing.md)\nRead `../../../../etc/passwd`.\n");
 
-    try {
-      expect(() => validateSkillsTree(root)).not.toThrow();
-      expect(() => validateProsePaths(root)).not.toThrow();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(() => validateSkillsTree(root)).not.toThrow();
+    expect(() => validateProsePaths(root)).not.toThrow();
   });
 
   test("a bare missing markdown target fails the boundary check", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-skills-links-"));
+    const root = scratch("pstack-skills-links-");
     const skill = join(root, "example");
     mkdirSync(skill);
     writeFileSync(
@@ -134,15 +113,11 @@ describe("shared Agent Skills tree", () => {
       "[missing](missing.md)\n[external](https://example.com/reference)\n",
     );
 
-    try {
-      expect(() => validateSkillsTree(root)).toThrow("example/SKILL.md -> missing.md (missing)");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(() => validateSkillsTree(root)).toThrow("example/SKILL.md -> missing.md (missing)");
   });
 
   test("bare, dotted, and reference-style local links resolve inside the boundary", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-skills-links-"));
+    const root = scratch("pstack-skills-links-");
     const skill = join(root, "example");
     const references = join(skill, "references");
     mkdirSync(references, { recursive: true });
@@ -159,26 +134,18 @@ describe("shared Agent Skills tree", () => {
       ].join("\n"),
     );
 
-    try {
-      expect(() => validateSkillsTree(root)).not.toThrow();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(() => validateSkillsTree(root)).not.toThrow();
   });
 
   // A throwaway skills tree: each key is a path under the root, each value
-  // that file's text. Removed after `run` returns or throws.
+  // that file's text.
   function withSkillTree(files, run) {
-    const root = mkdtempSync(join(tmpdir(), "pstack-skills-links-"));
-    try {
-      for (const [path, text] of Object.entries(files)) {
-        mkdirSync(dirname(join(root, path)), { recursive: true });
-        writeFileSync(join(root, path), text);
-      }
-      return run(root);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+    const root = scratch("pstack-skills-links-");
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
     }
+    return run(root);
   }
 
   test.each([
@@ -296,22 +263,18 @@ describe("shared Agent Skills tree", () => {
   });
 
   test("an escaping markdown target fails the boundary check", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-skills-links-"));
+    const root = scratch("pstack-skills-links-");
     const skill = join(root, "example");
     mkdirSync(skill);
     writeFileSync(join(skill, "SKILL.md"), "[escape](../../outside.md)\n");
 
-    try {
-      expect(() => validateSkillsTree(root)).toThrow(
-        "example/SKILL.md -> ../../outside.md (escapes skills tree)",
-      );
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(() => validateSkillsTree(root)).toThrow(
+      "example/SKILL.md -> ../../outside.md (escapes skills tree)",
+    );
   });
 
   test("a markdown symlink target cannot escape the boundary", () => {
-    const parent = mkdtempSync(join(tmpdir(), "pstack-skills-links-"));
+    const parent = scratch("pstack-skills-links-");
     const root = join(parent, "skills");
     const skill = join(root, "example");
     const outside = join(parent, "outside.md");
@@ -320,13 +283,9 @@ describe("shared Agent Skills tree", () => {
     symlinkSync(outside, join(skill, "linked.md"));
     writeFileSync(join(skill, "SKILL.md"), "[escape](linked.md)\n");
 
-    try {
-      expect(() => validateSkillsTree(root)).toThrow(
-        "example/SKILL.md -> linked.md (escapes skills tree through symlink)",
-      );
-    } finally {
-      rmSync(parent, { recursive: true, force: true });
-    }
+    expect(() => validateSkillsTree(root)).toThrow(
+      "example/SKILL.md -> linked.md (escapes skills tree through symlink)",
+    );
   });
 
   test("every vendored subagent definition has a skill that tells Codex to read it", () => {
@@ -382,40 +341,52 @@ describe("shared Agent Skills tree", () => {
     }
   });
 
+  test.each([
+    ["poteto-mode", "check-playbooks.mjs", [], 0, "No project playbooks to check"],
+    ["poteto-mode", "codex-session-effort.mjs", [], 1, '"effort":null'],
+    ["poteto-mode", "worktree-audit.mjs", [], 1, "not in a git repo"],
+    ["reflect", "claude-project-dir.mjs", ["one", "two"], 2, "usage: claude-project-dir.mjs"],
+    ["reflect", "find-transcript.mjs", [], 2, "usage: find-transcript.mjs"],
+    ["reflect", "index-transcript.mjs", [], 2, "usage: index-transcript.mjs"],
+  ])("%s copied without any other skill still runs %s", (skill, script, args, status, message) => {
+    const root = scratch("pstack-one-skill-");
+    const installed = join(root, skill);
+    cpSync(join(skillsDir, skill), installed, { recursive: true, filter: withoutNodeModules(skillsDir) });
+    const result = spawnSync("node", [join(installed, "scripts", script), ...args], {
+      cwd: root,
+      env: { PATH: process.env.PATH, HOME: root },
+      encoding: "utf8",
+    });
+    expect(result.stdout + result.stderr).toContain(message);
+    expect(result.status).toBe(status);
+  });
+
   test("linked skills keep their own resources and sibling principle leaves", () => {
-    const root = mkdtempSync(join(tmpdir(), "pstack-agent-skills-"));
+    const root = scratch("pstack-agent-skills-");
     const installed = join(root, "unrelated-home", ".agents", "skills");
     mkdirSync(installed, { recursive: true });
 
-    try {
-      for (const { name } of agentSkills(skillsDir)) {
-        symlinkSync(join(skillsDir, name), join(installed, name), "dir");
-      }
+    for (const { name } of agentSkills(skillsDir)) {
+      symlinkSync(join(skillsDir, name), join(installed, name), "dir");
+    }
 
-      const poteto = join(installed, "poteto-mode");
-      for (const file of [
-        join(poteto, "SKILL.md"),
-        join(poteto, "references", "codex-tools.md"),
-        join(poteto, "..", "principle-model-the-domain", "SKILL.md"),
-      ]) {
-        expect(readFileSync(file, "utf8").length).toBeGreaterThan(0);
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+    const poteto = join(installed, "poteto-mode");
+    for (const file of [
+      join(poteto, "SKILL.md"),
+      join(poteto, "references", "codex-tools.md"),
+      join(poteto, "..", "principle-model-the-domain", "SKILL.md"),
+    ]) {
+      expect(readFileSync(file, "utf8").length).toBeGreaterThan(0);
     }
   });
 });
 
 describe("agentSkills reads frontmatter as YAML", () => {
   function readSkill(name, text) {
-    const root = mkdtempSync(join(tmpdir(), "pstack-frontmatter-"));
-    try {
-      mkdirSync(join(root, name));
-      writeFileSync(join(root, name, "SKILL.md"), text);
-      return agentSkills(root)[0];
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = scratch("pstack-frontmatter-");
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, "SKILL.md"), text);
+    return agentSkills(root)[0];
   }
 
   test("a folded block scalar description is read as its folded value", () => {

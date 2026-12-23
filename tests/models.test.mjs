@@ -4,11 +4,12 @@
 // override sheet the user writes and the prose that tells the agent which role
 // to look up.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadModels, parseModels, regions } from "../tools/generate.mjs";
+import { regions } from "../tools/generate.mjs";
+import { effortSection, loadModels, parseModels } from "../tools/models.mjs";
 import { code } from "../tools/plugin.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 import { markdownFiles } from "../tools/validate-skills.mjs";
@@ -148,8 +149,17 @@ describe("parseModels", () => {
   test("each pi provider table must map exactly the available aliases to that provider's models", () => {
     expect(parse((p) => delete p.pi)).toThrow('models.json: "pi" must be an object');
     expect(parse((p) => delete p.pi.models)).toThrow('models.json: pi needs a "models" object');
-    expect(parse((p) => (p.pi.extra = 1))).toThrow('models.json: pi names "extra"; its keys are "fallback", "models" and "minimaxFlagship"');
+    expect(parse((p) => (p.pi.extra = 1))).toThrow('models.json: pi names "extra"; its keys are "fallback", "models", "preferred" and "minimaxFlagship"');
     expect(parse((p) => (p.pi.minimaxFlagship = "minimax/model"))).toThrow("models.json: pi.minimaxFlagship must be a bare MiniMax model ID");
+    expect(parse((p) => (p.pi.preferred = "anthropic/claude"))).toThrow("models.json: pi.preferred must be an object");
+    expect(parse((p) => (p.pi.preferred = { google: {} }))).toThrow('models.json: pi.preferred "google" is not a provider in pi.models');
+    expect(parse((p) => (p.pi.preferred.anthropic = "anthropic/claude"))).toThrow("models.json: pi.preferred.anthropic must be an object");
+    expect(parse((p) => (p.pi.preferred.anthropic.gpt = "anthropic/gpt"))).toThrow(
+      'models.json: pi.preferred.anthropic names "gpt", which is not in available',
+    );
+    expect(parse((p) => (p.pi.preferred.anthropic.opus = "claude-opus"))).toThrow(
+      'models.json: pi.preferred.anthropic "opus" is "claude-opus", not a anthropic/<id>',
+    );
     expect(parse((p) => (p.pi.fallback = "google"))).toThrow('models.json: pi.fallback "google" is not a provider in pi.models');
     expect(parse((p) => (p.pi.models.openai = "openai/gpt"))).toThrow("models.json: pi.models.openai must be an object");
     expect(parse((p) => delete p.pi.models["openai-codex"].haiku)).toThrow(
@@ -225,4 +235,34 @@ test("moving a skill's roles off the panel tier drops it from every runtime's pa
   expect(before.length).toBeGreaterThan(0);
   for (const list of before) expect(list).toContain(code(skill));
   for (const list of panelLists(moved)) expect(list).not.toContain(code(skill));
+});
+
+describe("effort section", () => {
+  const pluginRoot = join(fileURLToPath(new URL("..", import.meta.url)), "plugins/pstack");
+
+  test("plugin.json carries no agents list, so Claude Code registers agents/ by default", () => {
+    expect(JSON.parse(readFileSync(join(pluginRoot, ".claude-plugin/plugin.json"), "utf8"))).not.toHaveProperty("agents");
+  });
+
+  test("no effort-agents directory ships", () => {
+    expect(existsSync(join(pluginRoot, "effort-agents"))).toBe(false);
+  });
+
+  test("the stamped section names every level, the default, and the effort field of Claude Code and Codex", () => {
+    const text = effortSection(["low", "max"], "high");
+    for (const level of ["low", "max", "high"]) expect(text).toContain(`\`${level}\``);
+    expect(text).toContain("`effort` on the Claude Code `Agent` call");
+    expect(text).toContain("`reasoning_effort`");
+    expect(text).not.toContain("effort-<level>");
+  });
+
+  test("Codex model and effort fields defer to the platform mapping's schema check", () => {
+    const text = effortSection(["low", "max"], "high");
+    expect(text).toContain("On Codex, pass `model` and `reasoning_effort` only as the platform mapping's schema check allows");
+  });
+
+  test("session effort outside Claude Code defers to the platform mapping", () => {
+    const text = effortSection(["low", "max"], "session");
+    expect(text).toContain("On other runtimes, follow the platform mapping for `session`");
+  });
 });

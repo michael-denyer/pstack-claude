@@ -52,6 +52,11 @@ describe("reflect's copy destinations", () => {
       "do not copy to or edit through it",
       "`pstack:<skill>`",
     ],
+    "DeepSeek Harness": [
+      "`${DSH_HOME:-~/.dsh}/skills/<skill>/`",
+      "`~/.agents/skills/<skill>` a link into the pstack install",
+      "do not copy to or edit through it",
+    ],
   };
   test.each(Object.entries(wording))("%s: the reflect row sends the edited copy to a folder the runtime loads", (name, phrases) => {
     const subject = OBLIGED.find((row) => row.name === name);

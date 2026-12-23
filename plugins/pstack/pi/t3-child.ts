@@ -3,7 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { alive, type ChildExit, type Fate, type HostCheckout } from "./child.ts";
+import type { AgentChild, ChildExit, HostCheckout, HostPolicy, SteerOutcome } from "./agent-child.ts";
+import { alive } from "./process.ts";
 
 const PROTOCOL = "2025-06-18";
 const WAIT_MS = 30_000;
@@ -47,7 +48,7 @@ export function t3Session(): T3Session | undefined {
   return endpoint && token ? { endpoint, token } : undefined;
 }
 
-export interface T3Task {
+interface T3Task {
   threadId: string;
   taskId: string;
 }
@@ -79,9 +80,7 @@ export function t3Brief(agent: { subagentType: string; systemPromptFile?: string
   return parts.filter(Boolean).join("\n\n");
 }
 
-export class T3Child {
-  readonly pid = undefined;
-  readonly activity = undefined;
+export class T3Child implements AgentChild {
   readonly exited: Promise<ChildExit>;
   private readonly mcp: T3Mcp;
   private readonly onStart: (task: T3Task) => void;
@@ -103,9 +102,9 @@ export class T3Child {
     this.exited = this.drive(launch, prompt);
   }
 
-  async steer(message: string): Promise<{ response: { success: boolean; error?: string } | undefined; taken: boolean }> {
+  async steer(message: string): Promise<SteerOutcome> {
     const threadId = this.threadId;
-    if (this.done || this.ending || threadId === undefined) return { response: undefined, taken: false };
+    if (this.done || this.ending || threadId === undefined) return { kind: "missed" };
     const send = this.steers.then(async () => {
       if (this.ending) return;
       this.stopWaiting.signal.throwIfAborted();
@@ -119,14 +118,14 @@ export class T3Child {
       if (this.ending || this.done) void this.cancel();
     });
     this.steers = send.catch(() => undefined);
-    if (!(await this.steersAnswered())) return { response: undefined, taken: false };
+    if (!(await this.steersAnswered())) return { kind: "missed" };
     try {
       await send;
-      if (this.ending) return { response: undefined, taken: false };
-      return this.done ? { response: { success: false, error: LATE_STEER }, taken: false } : { response: { success: true }, taken: true };
+      if (this.ending) return { kind: "missed" };
+      return this.done ? { kind: "refused", error: LATE_STEER } : { kind: "taken" };
     } catch (e) {
-      if ((e as Error).name !== "TimeoutError") return { response: undefined, taken: false };
-      return { response: { success: false, error: `T3 Code had not answered after ${(10 * this.graceMs) / 1000} s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.` }, taken: false };
+      if ((e as Error).name !== "TimeoutError") return { kind: "missed" };
+      return { kind: "refused", error: `T3 Code had not answered after ${(10 * this.graceMs) / 1000} s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.` };
     }
   }
 
@@ -267,16 +266,14 @@ export async function cancelOrphan(orphan: T3Task | T3Request): Promise<boolean>
   }
 }
 
-type T3Record = { parentPid: number; t3TaskId?: string; t3RequestId?: string; agent: { description: string; t3ThreadId?: string } };
-
-export const t3Host = {
-  fate: ({ t3TaskId, t3RequestId, parentPid }: T3Record): Fate =>
+export const t3Policy: HostPolicy = {
+  fate: ({ t3TaskId, t3RequestId, parentPid }) =>
     t3TaskId === undefined && t3RequestId === undefined ? "gone" : parentPid !== process.pid && alive(parentPid) ? "kept" : "orphan",
-  reap: async ({ t3TaskId, t3RequestId, agent }: T3Record): Promise<Fate> => {
+  reap: async ({ t3TaskId, t3RequestId, agent }) => {
     const orphan = t3TaskId && agent.t3ThreadId ? { taskId: t3TaskId, threadId: agent.t3ThreadId } : t3RequestId && { requestId: t3RequestId, title: agent.description };
     return orphan && (await cancelOrphan(orphan)) ? "gone" : "orphan";
   },
-  notEnded: ({ t3TaskId, t3RequestId }: T3Record): string => `T3 Code task ${t3TaskId ?? `of launch request ${t3RequestId}`} has not been cancelled`,
+  notEnded: ({ t3TaskId, t3RequestId }) => `T3 Code task ${t3TaskId ?? `of launch request ${t3RequestId}`} has not been cancelled`,
 };
 
 async function settled(mcp: T3Mcp, threadId: string, runId?: string, signal?: AbortSignal): Promise<void> {

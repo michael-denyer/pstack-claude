@@ -4,11 +4,11 @@
 // caller looks up.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import type { Activity } from "./agent-child.ts";
 import type { AgentRecord, EndedRecord } from "./agents.ts";
-import type { Activity } from "./child.ts";
+import { NOTICE_TYPE } from "./config.ts";
+import { hostNamed } from "./hosts.ts";
 
-export const NOTICE_TYPE = "pstack-agent";
-export const AGENTS_ENTRY = "pstack-agents";
 export const OUTPUT_CAP_BYTES = 50 * 1024;
 
 export function truncateUtf8(text: string, cap: number): string {
@@ -27,9 +27,7 @@ function header({ agent, ...record }: EndedRecord, transcript: string | undefine
   }
   if (agent.hostWorktree?.path) {
     const branch = agent.hostWorktree.branch ? `branch ${agent.hostWorktree.branch}; ` : "";
-    // Not "orca worktree ...": on Linux a bare orca is the screen reader.
-    const removal = agent.host === "t3" ? "T3 Code's cleanup settings decide when it is removed" : "Orca keeps it until you remove the workspace, e.g. with the Orca CLI's worktree rm";
-    lines.push(`worktree: ${agent.hostWorktree.path} (${branch}${removal})`);
+    lines.push(`worktree: ${agent.hostWorktree.path} (${branch}${hostNamed(agent.host).ownCheckout?.removal})`);
   } else if (agent.hostWorktree && agent.t3ThreadId) {
     lines.push(`worktree: not reported (isolation "worktree" was asked for, but T3 Code did not report a checkout for the agent's thread, so the agent may have run in the session thread's folder)`);
   }

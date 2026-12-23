@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadLeadLines, loadModels, noteSkills, section } from "../tools/generate.mjs";
-import { agyModelNamesSection, roleSkills, RUNTIMES } from "../tools/runtimes.mjs";
+import { loadLeadLines, noteSkills } from "../tools/generate.mjs";
+import { agyModelNamesSection } from "../tools/harnesses/agy.mjs";
+import { roleSkills } from "../tools/harnesses/shared.mjs";
+import { section } from "../tools/markdown.mjs";
+import { loadModels } from "../tools/models.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const codex = RUNTIMES.find((runtime) => runtime.name === "Codex");
@@ -86,6 +90,16 @@ describe("agy-tools.md Subagent policy", () => {
     expect(policy).toContain("`thermo-nuclear-review/SKILL.md`");
     expect(policy).toContain("`pstack:thermo-nuclear-code-quality-review-subagent`");
     expect(policy).toContain("`thermo-nuclear-code-quality-review/SKILL.md`");
+  });
+
+  // research has no file-writing tool. self has them, so a reviewer sent there
+  // is read-only by request alone.
+  test("keeps every read-only role on research, whatever else it needs", () => {
+    const bullet = (start) => policy.split("\n").find((line) => line.startsWith(start));
+    for (const text of [bullet("- `readonly: true`"), bullet("- `pstack:thermo-nuclear-review-subagent`"), noteRow("thermos")]) {
+      expect(text).toContain('`TypeName: "research"`');
+      expect(text).not.toContain('"self"');
+    }
   });
 
   test("routes no-comments and thermos per-skill notes through built-in self and research", () => {

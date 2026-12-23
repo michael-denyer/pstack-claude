@@ -24,6 +24,7 @@ pstack skills are written in Claude Code tool language (the `Skill` tool, the `A
 | Ask the human a fixed-choice question (`AskUserQuestion`) | `request_user_input` with two or three options per question. When it is withheld for the run, ask in plain text. |
 | Schedule a self-paced re-invocation (`ScheduleWakeup`, the `loop` skill) | `cron_create` for a cadence, or `monitor` to watch a long-running source. There is no one-shot wake-up call. |
 | Read this workspace's session transcripts (Claude Code's `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`) | Muse sessions live at `${XDG_DATA_HOME:-~/.local/share}/muse/sessions/YYYY/MM/DD/<session-id>/session.jsonl`. Read only the sessions for this workspace, never a glob across every project. |
+| Locate the Autopilot program store (`~/.claude/orchestrate/<slug>/`) | Use `pstack/orchestrate/<slug>/` under the Git common directory that [Resume storage](resume-storage.md) uses, for both the objective and the decision trail, so linked worktrees share the same store. |
 
 A skills-only setup (the skills without the plugin) still has every tool above, since they are Muse's own tools. It lacks the plugin's agent definitions and routing hook, so read the Subagent policy fallback there.
 

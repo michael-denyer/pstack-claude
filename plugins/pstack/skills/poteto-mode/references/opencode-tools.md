@@ -19,6 +19,7 @@ OpenCode 2 loads the native pstack plugin, which registers each skill as `pstack
 | Stop a subagent (`TaskStop`) | Use `cancel` only if the session exposes it (requires experimental full Code Mode); follow the stop rules below either way |
 | Wake-up (`ScheduleWakeup`, the `loop` skill) | See the wake-up note below; OpenCode 2.4.6 exposes no wake-up tool by default |
 | Claude transcript search (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`) | Use [OpenCode history](#opencode-history); do not read Claude's projects directory |
+| Locate the Autopilot program store (`~/.claude/orchestrate/<slug>/`) | Use `pstack/orchestrate/<slug>/` under the Git common directory that [Resume storage](resume-storage.md) uses, for both the objective and the decision trail, so linked worktrees share the same store. |
 
 ## Subagent and session rules
 

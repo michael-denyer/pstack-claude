@@ -46,10 +46,27 @@ export const TERMS = [
 ];
 
 const MCP_DESKTOP_ONLY = "the skills name one `mcp__` tool, `mcp__ccd_turn__update_plan`, and only for the Claude desktop app";
-const noStore = (runtime) =>
-  `autopilot-full keeps its program store under \`~/.claude/orchestrate/<slug>/\`, and nothing here says where ${runtime} keeps it`;
 const noSkillsFolder = (mapping, runtime) => `${mapping} names no folder ${runtime} loads project skills from`;
 const noPluginDev = (mapping, runtime) => `${mapping} does not say whether ${runtime} can load the Claude Code plugin \`plugin-dev:skill-development\``;
+
+// Claude Code paths a skill may name with no mapping row, each with the reason.
+// A path here is a prefix, as a path in TERMS is.
+export const CLAUDE_ONLY = {
+  "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills":
+    "automate-me and reflect keep a personal skill there, and those two rows name the runtime's own folder on Codex, Pi, GitHub Copilot, " +
+    "Antigravity, OMP, OpenCode 2 and Freehand; the other mappings name none",
+  "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/shell-snapshots": "worktree-cleanup lists it as Claude Code's own disk use",
+  ".claude/pstack-models.md": "setup-pstack's references/runtimes.md gives each runtime's sheet",
+  "~/.claude/pstack-models.md": "setup-pstack's references/runtimes.md gives each runtime's sheet",
+  ".claude/rules": "no-prose lists it among the files to audit, beside `AGENTS.md`",
+  ".claude/settings.local.json": "poteto-mode names it for Claude Code's own setting, and worktree-cleanup as an example of an ignored file",
+};
+
+// A path below a Claude Code directory, as a skill writes it. The directory
+// alone, `code.claude.com` and `.claude-plugin/` are not such paths.
+const CLAUDE_PATH = /[^\s`"'()|]*(?:CLAUDE_CONFIG_DIR|\.claude)\}?\/[^\s`"'()|,;]+/g;
+const claudePaths = (text) => [...text.matchAll(CLAUDE_PATH)].map(([path]) => path.replace(/^@/, ""));
+const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
 
 // Per RUNTIMES row: `words` a mapping carries for a term in the runtime's own
 // names, checked beside the term's row text, and `unmapped` terms its mapping
@@ -58,7 +75,6 @@ export const DECLARED = {
   Freehand: {
     unmapped: {
       ".claude/skills": "freehand-tools.md gives Freehand's own project and user skill directories",
-      "~/.claude/orchestrate": noStore("Freehand"),
       mcp__: MCP_DESKTOP_ONLY,
     },
   },
@@ -66,7 +82,7 @@ export const DECLARED = {
     words: { "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "`claude-project-dir.mjs`" },
     unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
-  Pi: { unmapped: { "~/.claude/orchestrate": noStore("Pi"), mcp__: MCP_DESKTOP_ONLY } },
+  Pi: { unmapped: { mcp__: MCP_DESKTOP_ONLY } },
   "GitHub Copilot": {
     words: {
       "`loop`": "`/loop`",
@@ -80,15 +96,13 @@ export const DECLARED = {
   },
   Muse: {
     words: { "the `Agent` tool": "the `Agent`/`Task` tool", "pstack:poteto-agent": "`pstack:poteto-agent`" },
-    unmapped: { "~/.claude/orchestrate": noStore("Muse"), mcp__: MCP_DESKTOP_ONLY },
+    unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   "MiniMax Code": {
     words: { "`loop`": "`self_reminder`, set again after each check", "pstack:poteto-agent": "`pstack:poteto-agent`" },
-    unmapped: { "~/.claude/orchestrate": noStore("MiniMax Code") },
   },
   Antigravity: {
     words: { "`loop`": "Use the `schedule` tool", "pstack:poteto-agent": "`pstack:poteto-agent`", ".claude/skills": "`.claude/skills/`" },
-    unmapped: { "~/.claude/orchestrate": noStore("Antigravity") },
   },
   OMP: {
     words: {
@@ -97,11 +111,11 @@ export const DECLARED = {
       "pstack:comment-sicko": "`/references/agents/comment-sicko.md`",
       ".claude/skills": "`.claude/skills`",
     },
-    unmapped: { "~/.claude/orchestrate": noStore("OMP"), mcp__: MCP_DESKTOP_ONLY },
+    unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   "Kimi Code CLI": {
     words: { "`loop`": "`CronCreate`", "the `Skill` tool": "the `Skill` tool", "the `Agent` tool": "the `Agent`/`Task` tool" },
-    unmapped: { "~/.claude/orchestrate": noStore("Kimi Code CLI"), mcp__: MCP_DESKTOP_ONLY },
+    unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   "Grok Build": {
     words: { "pstack:poteto-agent": "`pstack:poteto-agent`" },
@@ -109,7 +123,6 @@ export const DECLARED = {
       "plugin-dev": noPluginDev("grok.md", "Grok Build"),
       "CLAUDE.md": "grok.md names no instruction file Grok Build reads in place of `CLAUDE.md`",
       ".claude/skills": noSkillsFolder("grok.md", "Grok Build"),
-      "~/.claude/orchestrate": noStore("Grok Build"),
     },
   },
   "DeepSeek Harness": {
@@ -126,11 +139,10 @@ export const DECLARED = {
       "CLAUDE.md": "dsh-tools.md names no instruction file DeepSeek Harness reads in place of `CLAUDE.md`",
       ".claude/skills": noSkillsFolder("dsh-tools.md", "DeepSeek Harness"),
       "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "dsh-tools.md names no place DeepSeek Harness keeps session transcripts",
-      "~/.claude/orchestrate": noStore("DeepSeek Harness"),
       mcp__: MCP_DESKTOP_ONLY,
     },
   },
-  "OpenCode 2": { unmapped: { "~/.claude/orchestrate": noStore("OpenCode 2"), mcp__: MCP_DESKTOP_ONLY } },
+  "OpenCode 2": { unmapped: { mcp__: MCP_DESKTOP_ONLY } },
   Vibe: {
     words: {
       AskUserQuestion: "`ask_user_question`",
@@ -146,7 +158,6 @@ export const DECLARED = {
         "vibe-tools.md names `${VIBE_HOME:-~/.vibe}/AGENTS.md` only as the place to reference the model sheet, and no project file " +
         "Vibe reads in place of `CLAUDE.md`",
       ".claude/skills": noSkillsFolder("vibe-tools.md", "Vibe"),
-      "~/.claude/orchestrate": noStore("Vibe"),
       mcp__: MCP_DESKTOP_ONLY,
     },
   },
@@ -184,6 +195,40 @@ for (const runtime of RUNTIMES) {
   });
 }
 
+describe("Claude Code paths in the skills", () => {
+  const used = new Map(skillText.flatMap(([rel, text]) => claudePaths(text).map((path) => [path, rel])));
+
+  // A new path fails here until TERMS gains it, which asks every mapping for a
+  // row, or CLAUDE_ONLY says why no mapping needs one.
+  test("each is a term every mapping answers, or is listed as Claude Code's own", () => {
+    const known = [...TERMS.map(({ term }) => term), ...Object.keys(CLAUDE_ONLY)];
+    expect([...used].filter(([path]) => !known.some((prefix) => under(path, prefix)))).toEqual([]);
+  });
+
+  test("no exception covers a term, or the whole of a Claude Code directory", () => {
+    const covers = (path) => Object.keys(CLAUDE_ONLY).filter((prefix) => under(path, prefix));
+    for (const path of [...TERMS.map(({ term }) => term), "~/.claude/new-store/<slug>/", "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/new-store/", ".claude/new-store/"]) {
+      expect({ path, covers: covers(path) }).toEqual({ path, covers: [] });
+    }
+  });
+
+  test("each Claude Code exception is still used, and has a reason", () => {
+    for (const [prefix, why] of Object.entries(CLAUDE_ONLY)) {
+      expect({ prefix, used: [...used.keys()].some((path) => under(path, prefix)) }).toEqual({ prefix, used: true });
+      expect(why.trim()).not.toBe("");
+    }
+  });
+
+  test.each([
+    ["write it to `~/.claude/new-store/<slug>/`", ["~/.claude/new-store/<slug>/"]],
+    ["under `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/caches/`, then", ["${CLAUDE_CONFIG_DIR:-$HOME/.claude}/caches/"]],
+    ["add `@.claude/new.md` there", [".claude/new.md"]],
+    ["see https://code.claude.com/docs, `.claude-plugin/plugin.json` and `~/.claude`", []],
+  ])("reads the paths in: %s", (text, paths) => {
+    expect(claudePaths(text)).toEqual(paths);
+  });
+});
+
 describe("declared mapping coverage", () => {
   test("every declaration names a RUNTIMES row and terms in the list", () => {
     const terms = TERMS.map(({ term }) => term);
@@ -200,35 +245,24 @@ describe("declared mapping coverage", () => {
     const pairs = RUNTIMES.flatMap((runtime) => Object.keys(DECLARED[runtime.name]?.unmapped ?? {}).map((term) => `${runtime.name}: ${term}`));
     expect(pairs).toEqual([
       "Codex: mcp__",
-      "Pi: ~/.claude/orchestrate",
       "Pi: mcp__",
-      "Muse: ~/.claude/orchestrate",
       "Muse: mcp__",
-      "MiniMax Code: ~/.claude/orchestrate",
-      "Antigravity: ~/.claude/orchestrate",
-      "OMP: ~/.claude/orchestrate",
       "OMP: mcp__",
-      "Kimi Code CLI: ~/.claude/orchestrate",
       "Kimi Code CLI: mcp__",
       "Grok Build: plugin-dev",
       "Grok Build: CLAUDE.md",
       "Grok Build: .claude/skills",
-      "Grok Build: ~/.claude/orchestrate",
       "DeepSeek Harness: plugin-dev",
       "DeepSeek Harness: CLAUDE.md",
       "DeepSeek Harness: .claude/skills",
       "DeepSeek Harness: ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects",
-      "DeepSeek Harness: ~/.claude/orchestrate",
       "DeepSeek Harness: mcp__",
-      "OpenCode 2: ~/.claude/orchestrate",
       "OpenCode 2: mcp__",
       "Vibe: plugin-dev",
       "Vibe: CLAUDE.md",
       "Vibe: .claude/skills",
-      "Vibe: ~/.claude/orchestrate",
       "Vibe: mcp__",
       "Freehand: .claude/skills",
-      "Freehand: ~/.claude/orchestrate",
       "Freehand: mcp__",
     ]);
   });

@@ -15,6 +15,7 @@ Freehand discovers the shared Agent Skills tree. Start a fresh session and enter
 | Track tasks (`TaskCreate`, `TaskUpdate`, `TodoWrite`) | Use poteto-mode's Markdown checklist fallback. |
 | Ask the human (`AskUserQuestion`) | Ask in the chat. In a headless run, return the question as part of the result if it blocks progress. |
 | `ScheduleWakeup` / recurring `loop` | Count the session as unable to wake itself after the turn ends. Keep the work inside the active turn. |
+| Locate the Autopilot program store (`~/.claude/orchestrate/<slug>/`) | Use `pstack/orchestrate/<slug>/` under the Git common directory that [Resume storage](resume-storage.md) uses, for both the objective and the decision trail, so linked worktrees share the same store. |
 
 There are no dispatch fields for `subagent_type`, `run_in_background`, `readonly`, or `isolation`. The names `general-purpose`, `pstack:poteto-agent`, and `pstack:comment-sicko` describe work assigned to a subagent on other harnesses. Skills that require independent reviews or multi-model panels need a harness with delegation.
 

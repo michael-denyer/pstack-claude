@@ -241,7 +241,7 @@ cd pstack-claude
 node installer/bin/open-pstack.mjs --only agy
 ```
 
-This stages a copy of `plugins/pstack` without top-level `agents/` and installs the native Antigravity plugin bundle (`skills` and `SessionStart` routing hook) into `~/.gemini/config/plugins/pstack`. [`agy-tools.md`](plugins/pstack/skills/poteto-mode/references/agy-tools.md) runs pstack's subagents on Antigravity's built-in `self` and `research` instead of plugin agents.
+This stages a copy of `plugins/pstack` without top-level `agents/` and installs the native Antigravity plugin bundle (`skills` and `SessionStart` routing hook) into `~/.gemini/config/plugins/pstack`. [`agy-tools.md`](plugins/pstack/skills/poteto-mode/references/agy-tools.md) runs pstack's own agents on Antigravity's built-in `self` and `research` instead of plugin agents.
 
 </details>
 

@@ -53,8 +53,8 @@ const noPluginDev = (mapping, runtime) => `${mapping} does not say whether ${run
 // A path here is a prefix, as a path in TERMS is.
 export const CLAUDE_ONLY = {
   "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills":
-    "automate-me and reflect keep a personal skill there, and those two rows name the runtime's own folder on Codex, Pi, GitHub Copilot, " +
-    "Antigravity, OMP, OpenCode 2 and Freehand; the other mappings name none",
+    "automate-me and reflect keep a personal skill there, and their per-skill notes name the runtime's own folder where one is known; " +
+    "`generate.mjs --check` prints an `unknown:` line for each mapping that names no folder for reflect",
   "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/shell-snapshots": "worktree-cleanup lists it as Claude Code's own disk use",
   ".claude/pstack-models.md": "setup-pstack's references/runtimes.md gives each runtime's sheet",
   "~/.claude/pstack-models.md": "setup-pstack's references/runtimes.md gives each runtime's sheet",

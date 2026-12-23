@@ -34,7 +34,7 @@ const copilotSheet = everyRoleSheet("claude-sonnet-5", "claude-opus-5, gpt-5.5")
 // inject nothing. `text` builds what a hook that reads more than `session hook:
 // off` injects, from expectedText's facts, and `reads` gives those facts for one
 // of sheetCases. `sheet` is role lines the runtime accepts and `roles` the ones
-// its hook injects.
+// its hook injects. `inPlugin` starts the hook in the plugin root.
 export const COMMAND_HOOKS = {
   "Claude Code": { command: commandIn("hooks/hooks.json"), sheetDir: ".claude", roots: ["CLAUDE_PLUGIN_ROOT"], mandate, sheet: everyRoleSheet("claude-opus-5") },
   Codex: { command: commandIn(hooksOf(".codex-plugin/plugin.json")), sheetDir: ".codex", roots: ["CLAUDE_PLUGIN_ROOT"], mandate, sheet: everyRoleSheet("gpt-5.5") },
@@ -113,6 +113,7 @@ export function pluginCopy(root) {
 // Start `runtime`'s hook the way the runtime does, with `sheet` as its
 // pstack-models.md, null for none. `sheetDir` and `cwd` are relative to `home`,
 // and `env` adds variables, as a function of the sheet's folder if it needs it.
+// Any other option replaces that field of the runtime's entry.
 export function runHook(runtime, { sheet = null, sessionHook, env, home = scratch("pstack-hook-"), plugin = pluginRoot, cwd, ...change } = {}) {
   const { command, sheetDir, roots, inPlugin } = { ...COMMAND_HOOKS[runtime], ...change };
   const sheetRoot = resolve(home, sheetDir);

@@ -197,17 +197,18 @@ for (const runtime of RUNTIMES) {
 
 describe("Claude Code paths in the skills", () => {
   const used = new Map(skillText.flatMap(([rel, text]) => claudePaths(text).map((path) => [path, rel])));
+  const terms = TERMS.map(({ term }) => term);
 
   // A new path fails here until TERMS gains it, which asks every mapping for a
   // row, or CLAUDE_ONLY says why no mapping needs one.
   test("each is a term every mapping answers, or is listed as Claude Code's own", () => {
-    const known = [...TERMS.map(({ term }) => term), ...Object.keys(CLAUDE_ONLY)];
+    const known = [...terms, ...Object.keys(CLAUDE_ONLY)];
     expect([...used].filter(([path]) => !known.some((prefix) => under(path, prefix)))).toEqual([]);
   });
 
   test("no exception covers a term, or the whole of a Claude Code directory", () => {
     const covers = (path) => Object.keys(CLAUDE_ONLY).filter((prefix) => under(path, prefix));
-    for (const path of [...TERMS.map(({ term }) => term), "~/.claude/new-store/<slug>/", "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/new-store/", ".claude/new-store/"]) {
+    for (const path of [...terms, "~/.claude/new-store/<slug>/", "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/new-store/", ".claude/new-store/"]) {
       expect({ path, covers: covers(path) }).toEqual({ path, covers: [] });
     }
   });

@@ -1,89 +1,21 @@
 // Every runtime with a session hook, asked through sessionHookOffCases what
-// `session hook: off` does, against the form its row declares. The Windows
-// commands are asked in session-hook-windows.test.mjs.
+// `session hook: off` does, against the form its row declares.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import openCode from "../plugins/pstack/opencode/index.js";
-import { MUSE_HOOKS } from "../tools/harnesses/muse.mjs";
 import { sessionHookOffIn } from "../tools/runtimes.mjs";
-import { fakeCtx, fakePi, pluginRoot, withEnv, world } from "./pi/harness.mjs";
+import { fakeCtx, fakePi, withEnv, world } from "./pi/harness.mjs";
 import { install } from "../plugins/pstack/pi/index.ts";
 import { everyRoleSheet, sessionHookOffCases } from "./session-hook-off.mjs";
 import { writeSheet } from "./session-hook-sheets.mjs";
+import { COMMAND_HOOKS, expectedText, offCase, pluginRoot } from "./session-hook-commands.mjs";
 import { scratch } from "./scratch.mjs";
 
 const TESTS = "tests/session-hook-off.test.mjs";
-const read = (file) => readFileSync(join(pluginRoot, file), "utf8");
-const mandate = read("hooks/session-start-context.md").trimEnd();
-const sessionStart = (hooksFile) => JSON.parse(read(hooksFile)).hooks.SessionStart[0].hooks[0].command;
-
-// Run a session-start.sh command as its runtime starts it, under a fresh HOME
-// with `sheet` in `sheetDir`, and return its stdout.
-function runSh({ command, sheetDir, env = {} }, sheet) {
-  const home = scratch("pstack-hook-off-");
-  if (sheet !== null) {
-    mkdirSync(join(home, sheetDir), { recursive: true });
-    writeSheet(join(home, sheetDir, "pstack-models.md"), sheet);
-  }
-  const r = spawnSync("sh", ["-c", command], { cwd: pluginRoot, env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, ...env }, encoding: "utf8" });
-  expect({ status: r.status, err: r.stderr }).toEqual({ status: 0, err: "" });
-  return r.stdout;
-}
-
-const json = (out, pick) => (out.trim() ? (pick(JSON.parse(out)) ?? "") : "");
-const close = "</EXTREMELY_IMPORTANT>";
-// A sheet Copilot accepts names every role.
-const copilotSheet = everyRoleSheet("claude-sonnet-5", "claude-opus-5, gpt-5.5");
-const agyHook = JSON.parse(read("hooks.json"))["pstack-routing"].SessionStart[0].command;
-const museHook = MUSE_HOOKS.find((hook) => hook.id === "session-start").command.join(" ");
-const vibeHook = Bun.TOML.parse(read("vibe/ai.mistral.vibe/hooks.toml")).hooks[0].command;
-
-const shells = {
-  "Claude Code": {
-    run: (sheet) => runSh({ command: sessionStart("hooks/hooks.json"), sheetDir: ".claude" }, sheet),
-    mandate,
-    sheet: everyRoleSheet("claude-opus-5"),
-  },
-  Codex: {
-    run: (sheet) => runSh({ command: sessionStart(JSON.parse(read(".codex-plugin/plugin.json")).hooks), sheetDir: ".codex" }, sheet),
-    mandate,
-    sheet: everyRoleSheet("gpt-5.5"),
-  },
-  "GitHub Copilot": {
-    run: (sheet) =>
-      json(runSh({ command: sessionStart("hooks/copilot-hooks.json"), sheetDir: ".copilot", env: { COPILOT_PLUGIN_ROOT: pluginRoot } }, sheet), (out) => out.additionalContext),
-    // Copilot puts its notes inside the mandate, before the closing tag.
-    mandate: mandate.slice(0, mandate.indexOf(close)),
-    sheet: copilotSheet,
-    roles: [read("hooks/session-start-copilot-sheet.md").trim(), ...copilotSheet.trim().split("\n")],
-  },
-  Muse: {
-    run: (sheet) => runSh({ command: museHook, sheetDir: ".config/muse", env: { CLAUDE_PLUGIN_ROOT: undefined, MUSE_PLUGIN_ROOT: pluginRoot } }, sheet),
-    mandate: read("hooks/session-start-muse.md").trimEnd(),
-    sheet: "bug-fix: muse-wonder-1.0\n",
-    roles: [read("hooks/session-start-muse-sheet.md").trim(), "bug-fix: muse-wonder-1.0"],
-  },
-  "MiniMax Code": {
-    run: (sheet) => runSh({ command: sessionStart("hooks/hooks.json"), sheetDir: ".minimax", env: { MINIMAX_PLUGIN_ROOT: pluginRoot } }, sheet),
-    mandate: read("hooks/session-start-minimax.md").trimEnd(),
-    sheet: everyRoleSheet("minimax-m3"),
-  },
-  Antigravity: {
-    run: (sheet) =>
-      json(runSh({ command: agyHook, sheetDir: ".gemini/config", env: { CLAUDE_PLUGIN_ROOT: undefined } }, sheet), (out) => out.injectSteps?.[0]?.systemMessage?.systemMessage),
-    mandate: read("hooks/session-start-agy.md").trimEnd(),
-    sheet: "bug-fix: pro\ninterrogate reviewers: inherit, pro\n",
-    roles: [read("hooks/session-start-agy-sheet.md").trimEnd(), "bug-fix: pro", "interrogate reviewers: inherit, pro"],
-  },
-  Vibe: {
-    run: (sheet) => json(runSh({ command: vibeHook, sheetDir: ".vibe", env: { PLUGIN_ROOT: pluginRoot } }, sheet), (out) => out.hook_specific_output?.additional_context),
-    mandate,
-    sheet: everyRoleSheet("mistral-medium"),
-  },
-};
+const mandate = expectedText("Claude Code").trimEnd();
 
 // Pi's extension sets its system prompt sections on every agent start.
 async function piSections(sheet) {
@@ -148,10 +80,11 @@ async function openCodeSystem(sheet) {
 const modules = {
   Pi: { run: piSections, mandate: mandate.replaceAll("pstack:", ""), sheet: "swarm workers: opus\n", roles: ["swarm workers: opus"] },
   OMP: { run: ompMain, mandate, sheet: everyRoleSheet("claude-opus-5") },
-  "OpenCode 2": { run: openCodeSystem, mandate: read("hooks/session-start-opencode.md").trimEnd(), sheet: everyRoleSheet("anthropic/claude-opus-5") },
+  "OpenCode 2": { run: openCodeSystem, mandate: readFileSync(join(pluginRoot, "hooks/session-start-opencode.md"), "utf8").trimEnd(), sheet: everyRoleSheet("anthropic/claude-opus-5") },
 };
 
-const runtimes = { ...shells, ...modules };
+const commands = Object.fromEntries(Object.keys(COMMAND_HOOKS).map((runtime) => [runtime, offCase(runtime)]));
+const runtimes = { ...commands, ...modules };
 
 describe("session hook: off", () => {
   test("every runtime that names this file has its cases here", () => {

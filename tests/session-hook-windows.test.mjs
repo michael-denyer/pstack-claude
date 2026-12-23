@@ -137,17 +137,18 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
 });
 
 // Vibe 3.2 on Windows runs a hook in PowerShell when it finds no bash.exe,
-// Git for Windows' included, so this PATH has no sh or Git. It passes the
-// command as one -Command argument behind a prelude that sets UTF-8 output
-// (WindowsTerminalBackend.command_argv), starts it in the plugin root, and
-// builds the command line with Python's subprocess.list2cmdline.
+// Git for Windows' included. It passes the command as one -Command argument
+// behind a prelude that sets UTF-8 output (WindowsTerminalBackend.command_argv),
+// starts it in the plugin root, and builds the command line with Python's
+// subprocess.list2cmdline.
 const vibeCommand = windowsCommand("Vibe");
 const vibePrelude = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [Console]::OutputEncoding; ";
 const vibePowerShell = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", vibePrelude + vibeCommand];
 const gitTools = join(process.env.ProgramFiles ?? "", "Git", "usr", "bin");
 // How Vibe starts the command in each Windows shell: the program, the folder
-// its PATH adds to System32, and the command line. Vibe quotes the bash.exe path
-// too, and a Git Bash session has the profile as HOME.
+// its PATH adds to System32, and the command line. Only Git Bash's PATH has sh and
+// Git. Vibe quotes the bash.exe path too, and a Git Bash session has the profile
+// as HOME.
 const vibeShells = {
   "Git Bash": { dir: join(gitTools, "..", "..", "bin"), file: "bash.exe", path: gitTools, args: list2cmdline(["-c", vibeCommand]), unixHome: true },
   "Windows PowerShell": { dir: join(system32, "WindowsPowerShell", "v1.0"), file: "powershell.exe", args: list2cmdline(vibePowerShell) },
@@ -185,6 +186,8 @@ function runVibeHook(shell, { vibeHome, ...options } = {}) {
     Object.assign(env, { PATH: `${path};${system32}`, PLUGIN_ROOT: plugin, PLUGIN_DATA: join(fixture, "plugin data") });
     if (unixHome) env.HOME = profile;
     if (vibeHome !== undefined) {
+      // The cases cut their VIBE_HOME out of a path that starts with a drive letter.
+      expect(sheetRoot).toMatch(/^[A-Za-z]:\\/);
       env.VIBE_HOME = vibeHome(sheetRoot);
       // The UNC case needs the runner's administrative share; fail here, not in the hook, when it has none.
       if (env.VIBE_HOME.startsWith("\\\\")) expect(existsSync(join(env.VIBE_HOME, "pstack-models.md"))).toBe(true);

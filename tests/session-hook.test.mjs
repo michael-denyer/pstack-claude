@@ -175,6 +175,8 @@ const validSheet = (extra = []) => ["# pstack model overrides", "", ...sheetLine
 
 const copilotContext = (sheet) => injected("GitHub Copilot", { sheet });
 const copilotText = (facts) => expectedText("GitHub Copilot", facts);
+// Copilot's own variable alone, so a hook that reads CLAUDE_PLUGIN_ROOT fails.
+const copilotRootAlone = { CLAUDE_PLUGIN_ROOT: undefined };
 
 describe("Copilot SessionStart context", () => {
   test("the Copilot manifest names its own hooks file", () => {
@@ -220,7 +222,7 @@ describe("Copilot SessionStart context", () => {
     const root = pluginCopy(scratch("pstack-esc-"));
     const odd = 'a "quote", a back\\slash, and a\ttab';
     writeFileSync(join(root, "hooks/session-start-copilot-setup.md"), `${odd}\n`);
-    expect(injected("GitHub Copilot", { home: root, plugin: root })).toContain(`\n\n${odd}\n</EXTREMELY_IMPORTANT>`);
+    expect(injected("GitHub Copilot", { home: root, plugin: root, env: copilotRootAlone })).toContain(`\n\n${odd}\n</EXTREMELY_IMPORTANT>`);
   });
 
   // VS Code's agents window runs a plugin from its own copy, which can lose the
@@ -228,7 +230,7 @@ describe("Copilot SessionStart context", () => {
   test("runs from a plugin copy whose hook script is not executable", () => {
     const root = pluginCopy(scratch("pstack-noexec-"));
     chmodSync(join(root, "hooks/session-start.sh"), 0o644);
-    expect(injected("GitHub Copilot", { home: root, plugin: root })).toBe(copilotText());
+    expect(injected("GitHub Copilot", { home: root, plugin: root, env: copilotRootAlone })).toBe(copilotText());
   });
 
   test("an invalid sheet names what is wrong, adds the setup note, and no role lines", () => {
@@ -267,7 +269,7 @@ describe("Copilot SessionStart context", () => {
 
   test("each runtime reads only its own sheet", () => {
     const home = scratch("pstack-hook-");
-    const run = (runtime) => runHook(runtime, { home }).out;
+    const run = (runtime, env) => runHook(runtime, { home, env }).out;
     for (const dir of [".claude", ".codex"]) {
       mkdirSync(join(home, dir));
       writeFileSync(join(home, dir, "pstack-models.md"), "session hook: off\n");
@@ -279,8 +281,10 @@ describe("Copilot SessionStart context", () => {
     rmSync(join(home, ".codex"), { recursive: true });
     mkdirSync(join(home, ".copilot"));
     writeFileSync(join(home, ".copilot", "pstack-models.md"), "session hook: off\n");
-    expect(run("Claude Code")).toBe(mandate);
-    expect(run("Codex")).toBe(mandate);
+    // Copilot's variable does not send another runtime to Copilot's sheet.
+    const copilotRoot = { COPILOT_PLUGIN_ROOT: pluginRoot };
+    expect(run("Claude Code", copilotRoot)).toBe(mandate);
+    expect(run("Codex", copilotRoot)).toBe(mandate);
     expect(run("GitHub Copilot")).toBe("");
   });
 });
@@ -492,7 +496,7 @@ describe("a plugin root with a backslash", () => {
     const tmp = scratch("pstack-hook-");
     const root = pluginCopy(join(tmp, "back\\tslash", "pstack"));
     for (const [runtime, arg] of [["GitHub Copilot", "copilot"], ["Muse", "muse"]]) {
-      const run = (plugin) => runHook(runtime, { home: tmp, plugin, command: ["sh", join(plugin, "hooks/session-start.sh"), arg] });
+      const run = (plugin) => runHook(runtime, { home: tmp, plugin, env: copilotRootAlone, command: ["sh", join(plugin, "hooks/session-start.sh"), arg] });
       const expected = run(pluginRoot);
       expect(expected.out).toContain("poteto-mode");
       expect(run(root)).toEqual({ status: 0, out: expected.out, err: "" });

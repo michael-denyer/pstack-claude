@@ -38,14 +38,15 @@ const copilotSheet = everyRoleSheet("claude-sonnet-5", "claude-opus-5, gpt-5.5")
 export const COMMAND_HOOKS = {
   "Claude Code": { command: commandIn("hooks/hooks.json"), sheetDir: ".claude", roots: ["CLAUDE_PLUGIN_ROOT"], mandate, sheet: everyRoleSheet("claude-opus-5") },
   Codex: { command: commandIn(hooksOf(".codex-plugin/plugin.json")), sheetDir: ".codex", roots: ["CLAUDE_PLUGIN_ROOT"], mandate, sheet: everyRoleSheet("gpt-5.5") },
-  // Copilot puts its notes inside the mandate, before the closing tag. The sheet
-  // cases name too few roles to be a valid Copilot sheet.
+  // Copilot puts its notes inside the mandate, before the closing tag, so only
+  // the part above the tag is in every text. The sheet cases name too few roles
+  // to be a valid Copilot sheet.
   "GitHub Copilot": {
     command: commandIn(hooksOf(".github/plugin/plugin.json")),
     sheetDir: ".copilot",
     roots: ["CLAUDE_PLUGIN_ROOT", "COPILOT_PLUGIN_ROOT"],
     path: ["additionalContext"],
-    mandate,
+    mandate: mandate.split(close)[0],
     text({ off, roles, problem }) {
       const [saved] = under("copilot-sheet", roles, "\n\n");
       if (off) return saved ? `${saved}\n` : "";
@@ -137,16 +138,19 @@ export function runHook(runtime, { sheet = null, sessionHook, env, home = scratc
 }
 
 // The text a hook's result injects. A hook that prints JSON prints nothing
-// beside the keys on `path`.
+// beside the keys on `path`, and prints `empty`, never an empty text, to inject
+// nothing.
 export function textOf(runtime, { status, out, err }) {
   expect({ status, err }).toEqual({ status: 0, err: "" });
   const { path, empty = "" } = COMMAND_HOOKS[runtime];
   if (out === empty) return "";
   if (!path) return out;
-  return path.reduce((at, key) => {
+  const text = path.reduce((at, key) => {
     expect(Object.keys(at)).toEqual([key]);
     return at[key];
   }, JSON.parse(out));
+  expect(text).not.toBe("");
+  return text;
 }
 
 // The text `runtime`'s hook should inject when the session hook is `off`, the
@@ -167,5 +171,5 @@ export function expectInjected(runtime, got, sheet, off) {
 export function offCase(runtime, start = (options) => runHook(runtime, options)) {
   const { mandate, sheet, roles } = COMMAND_HOOKS[runtime];
   const kept = expectedText(runtime, { off: true, roles }).split("\n").filter(Boolean);
-  return { run: (sheet) => textOf(runtime, start({ sheet })), mandate: mandate.split(close)[0], sheet, roles: kept };
+  return { run: (sheet) => textOf(runtime, start({ sheet })), mandate: mandate.trimEnd(), sheet, roles: kept };
 }

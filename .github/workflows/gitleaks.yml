@@ -54,8 +54,19 @@ jobs:
       # gitleaks skips a file, without an error, when its name ends in a
       # backslash, so fail on those too.
       # gitleaks finds nothing in UTF-16 text, so fail on a file that starts with
-      # a UTF-16 byte order mark. UTF-16 without the mark is not caught. A later
-      # commit that saves the file as UTF-8 does not help, since each is scanned.
+      # a UTF-16 byte order mark. A later commit that saves the file as UTF-8 does
+      # not help, since each is scanned.
+      # Any other file that holds a NUL byte may be UTF-16 or UTF-32 without the
+      # mark, or a binary with such text in it. So a second scan reads a copy of it
+      # that holds its ASCII text, read as UTF-16 and as UTF-32 in both byte orders,
+      # with a space for every other byte. It reads the copy under the file's own
+      # name, because some rules go by it, and under the blob's SHA, because
+      # gitleaks dir skips a name that holds an archive's extension, such as the
+      # .br in app.browser.config. The log lists the path for each SHA. The second
+      # scan reads whole files, so an edit also reports a secret that was there
+      # before, and it can report one secret up to four times.
+      # A git textconv filter could not do this: git applies the commit's own
+      # .gitattributes first, which can hide a secret from the first scan too.
       # A commit cannot turn the scan off for itself: gitleaks reads neither its
       # .gitleaks.toml, nor its .gitleaksignore, nor its gitleaks:allow comments.
       # To allow a false positive, extend the config that the step writes.
@@ -99,6 +110,8 @@ jobs:
             fail "gitleaks cannot scan a file whose name ends in a backslash"
           fi
           blob="$RUNNER_TEMP/git-log.blob"
+          decoded="$RUNNER_TEMP/decoded"
+          mkdir -p "$decoded"
           while read -r -d '' _ mode _ sha _ && IFS= read -r -d '' path; do
             [ "$mode" != 160000 ] || continue # a submodule has no blob
             git cat-file blob "$sha" > "$blob"
@@ -107,9 +120,18 @@ jobs:
               printf '%s\n' "$path"
               fail "gitleaks cannot scan a UTF-16 file, so save it as UTF-8 in the commit that adds it"
             fi
+            LC_ALL=C IFS= read -r -d '' _ < "$blob" || continue # no NUL byte
+            printf 'decoded %s %s\n' "$sha" "$path"
+            mkdir -p "$decoded/$sha"
+            perl -0777 -ne '
+              for my $letter (qr/([\1-\x7f])\0/, qr/\0([\1-\x7f])/, qr/([\1-\x7f])\0{3}/, qr/\0{3}([\1-\x7f])/) {
+                print "\n", s{$letter|.}{$1 // " "}gser;
+              }' < "$blob" > "$decoded/$sha.txt" || fail "could not decode a file"
+            cp "$decoded/$sha.txt" "$decoded/$sha/${path##*/}"
           done < "$files"
           config="$RUNNER_TEMP/gitleaks.toml"
           printf '[extend]\nuseDefault = true\n' > "$config"
           # No option stops gitleaks reading this file.
           rm -f .gitleaksignore
           gitleaks git --config="$config" --ignore-gitleaks-allow --redact --no-banner --verbose --log-opts="$log_opts"
+          gitleaks dir --config="$config" --ignore-gitleaks-allow --redact --no-banner --verbose "$decoded"

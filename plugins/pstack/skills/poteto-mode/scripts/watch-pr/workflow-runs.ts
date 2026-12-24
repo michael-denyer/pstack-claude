@@ -307,7 +307,8 @@ export function resolveWorkflowRunChecks(
       name: "GitHub Actions check suite",
       kind: "failed",
       reportedState: STARTUP_FAILURE.toUpperCase(),
-      description: "failed to start; GitHub does not list its workflow run",
+      description:
+        "failed to start; GitHub does not list its workflow run, so a later run may have replaced it",
       link: "",
       workflow: "",
     });

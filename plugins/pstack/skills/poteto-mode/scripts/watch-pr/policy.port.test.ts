@@ -10,6 +10,7 @@ import {
 } from "./policy.port.test-helper.ts";
 import {
   classifyPr,
+  queryBackoffSeconds,
   readSnapshot,
   runQueued,
   runSimple,
@@ -540,4 +541,8 @@ describe("apps named with --expect-app", () => {
       });
     }
   });
+});
+
+it("starts retries at a poll interval longer than the floor", () => {
+  expect(queryBackoffSeconds(100, 1)).toBe(100);
 });

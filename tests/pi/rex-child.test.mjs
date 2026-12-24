@@ -131,16 +131,6 @@ describe("TabChild in a Rex tab", () => {
     await run.child.exited;
   });
 
-  test("a steer whose Enter fails while the run is being ended is missed, since pi is stopped before it reads it", async () => {
-    const run = launch("start", { script: { hang: true, delay: { "api call": 1000 }, fail: { "send-key -b": "no such block" } } });
-    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
-    const steer = run.child.steer("first");
-    await waitFor(() => run.calls("api").length === 1);
-    run.child.end(GRACE);
-    expect(await steer).toEqual({ kind: "missed" });
-    await run.child.exited;
-  }, 15_000);
-
   test("a steer waiting its turn when the run is ended is not taken, and never pasted", async () => {
     const run = launch("start", { script: { hang: true, delay: { "api call": 1000 } } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);

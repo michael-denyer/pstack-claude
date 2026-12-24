@@ -215,8 +215,7 @@ export class TabChild implements AgentChild {
     if (!begun || this.tab === undefined || this.settled || this.ending) return { kind: "missed" };
     try {
       const outcome = await this.terminal.send(this.tab, message);
-      // A run being ended stops pi before it reads the message, whatever the app did with it.
-      return this.ending ? { kind: "missed" } : outcome;
+      return outcome.kind === "taken" && this.ending ? { kind: "missed" } : outcome;
     } catch (e) {
       return (e as NodeJS.ErrnoException).code === "E2BIG" ? { kind: "refused", error: E2BIG_STEER_ERROR } : { kind: "missed" };
     }

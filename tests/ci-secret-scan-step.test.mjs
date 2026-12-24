@@ -32,6 +32,7 @@ beforeEach(() => {
   env = {
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
     HOME: dir,
+    LANG: "C.UTF-8", // as on GitHub's Ubuntu runners
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "t",
@@ -248,6 +249,15 @@ describe("the secret scan step", () => {
       const run = scan(base);
       expect(run).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
       expect(run.output).toContain("\na name.txt\n");
+    });
+
+    test("still fails when a later commit saves the file as UTF-8, and says which commit to change", () => {
+      const base = commit("a.txt", "one\n");
+      commit("b.txt", littleEndian);
+      commit("b.txt", "content\n");
+      const run = scan(base);
+      expect(run).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
+      expect(run.output).toContain("save it as UTF-8 in the commit that adds it");
     });
 
     test("passes when the file is deleted, or saved as UTF-8 with a byte order mark", () => {

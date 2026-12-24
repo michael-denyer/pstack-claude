@@ -239,7 +239,7 @@ describe("pi agent host: orca", () => {
     expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: path, branch: `agent-${agent.id}` });
   });
 
-  test("messages on their way or waiting when the agent is stopped are reported as not delivered", async () => {
+  test("messages on their way or waiting when the agent is stopped are errors that say it may not have read them", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
     script(w, { hang: true, delay: { "terminal send": 1000 } });
     await withEnv(inOrca(w), async () => {
@@ -248,8 +248,8 @@ describe("pi agent host: orca", () => {
       const sent = ["first", "second"].map((message) => pi.call("send_message", { to: details.agentId, message }, ctx).then(() => "delivered", (e) => e.message));
       await waitFor(() => callsOf(w, "terminal send").length === 1);
       await pi.call("stop_agent", { id: details.agentId }, ctx);
-      const notDelivered = `Agent ${details.agentId} was stopped before it read the message; it was not delivered.`;
-      expect(await Promise.all(sent)).toEqual([notDelivered, notDelivered]);
+      const stopped = `Agent ${details.agentId} was stopped, and may not have read the message.`;
+      expect(await Promise.all(sent)).toEqual([stopped, stopped]);
       expect(callsOf(w, "terminal send")).toHaveLength(1);
     });
   }, 15_000);

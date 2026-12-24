@@ -48,13 +48,13 @@ describe("pi agent host: hc", () => {
     });
   }, 15_000);
 
-  test("messages on their way or waiting when the agent is stopped are reported as not delivered", async () => {
+  test("messages on their way or waiting when the agent is stopped are errors that say it may not have read them", async () => {
     await withAgent({ hang: true, delay: { steer: 1000 } }, async ({ pi, ctx, id, send, sends }) => {
       const sent = ["first", "second"].map((message) => send(message).then(() => "delivered", (e) => e.message));
       await waitFor(() => sends().includes("first"));
       await pi.call("stop_agent", { id }, ctx);
-      const notDelivered = `Agent ${id} was stopped before it read the message; it was not delivered.`;
-      expect(await Promise.all(sent)).toEqual([notDelivered, notDelivered]);
+      const stopped = `Agent ${id} was stopped, and may not have read the message.`;
+      expect(await Promise.all(sent)).toEqual([stopped, stopped]);
       expect(sends()).toEqual(["start", "first"]);
     });
   }, 15_000);

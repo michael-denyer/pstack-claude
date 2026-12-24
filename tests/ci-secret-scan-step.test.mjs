@@ -42,10 +42,10 @@ beforeEach(() => {
   };
   // This gitleaks records its arguments, a .gitleaksignore that it would read, and what git log shows
   // it. It prints git's messages, and exits with $GITLEAKS_STATUS as if it had found a leak. For the
-  // decoded copies it records its arguments and their text, and exits with $DECODED_STATUS.
+  // decoded copies it records its arguments, their names and their text, and exits with $DECODED_STATUS.
   writeFileSync(
     join(dir, "bin/gitleaks"),
-    '#!/bin/bash\nif [ "$1" = dir ]; then\n  printf "%s\\n" "$@" > "$SCANNED.dir"\n  cat "${!#}"/* > "$DECODED"\n  exit "${DECODED_STATUS:-0}"\nfi\nprintf "%s\\n" "$@" > "$SCANNED"\n[ ! -e .gitleaksignore ] || echo .gitleaksignore >> "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN"\nexit "${GITLEAKS_STATUS:-0}"\n',
+    '#!/bin/bash\nif [ "$1" = dir ]; then\n  printf "%s\\n" "$@" > "$SCANNED.dir"\n  shopt -s nullglob dotglob\n  copies=("${!#}"/*.txt "${!#}"/*/*)\n  printf "%s\\n" "${copies[@]##*/}" > "$DECODED.names"\n  cat "${copies[@]}" /dev/null > "$DECODED"\n  exit "${DECODED_STATUS:-0}"\nfi\nprintf "%s\\n" "$@" > "$SCANNED"\n[ ! -e .gitleaksignore ] || echo .gitleaksignore >> "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN"\nexit "${GITLEAKS_STATUS:-0}"\n',
     { mode: 0o755 },
   );
   git("init", "--initial-branch=main");
@@ -77,6 +77,7 @@ function scan(base, extra = {}) {
     shown: existsSync(shown) ? readFileSync(shown, "utf8") : null,
     decodedArgs: argsIn(`${scanned}.dir`),
     decoded: existsSync(decoded) ? readFileSync(decoded, "utf8") : null,
+    decodedNames: argsIn(`${decoded}.names`),
     output: stdout,
     commands: commandsIn(stdout),
   };
@@ -295,6 +296,15 @@ describe("the secret scan step", () => {
       expect(run.output).toMatch(/^decoded [0-9a-f]{40} a name\.txt$/m);
     });
 
+    // Some rules apply only to a file with a certain name, but gitleaks dir skips names such as app.browser.config.
+    test("gives gitleaks a copy under the name of each file and one under the SHA of its content", () => {
+      const base = commit("a.txt", "one\n");
+      mkdirSync(join(repo, "sub"));
+      commit("sub/nuget.config", utf16);
+      commit(".env", utf16);
+      expect(scan(base).decodedNames).toEqual([`${git("rev-parse", "HEAD:.env")}.txt`, ".env", "nuget.config"]);
+    });
+
     // A rule that needs a word boundary misses a key that runs into the text beside it. U+7841 holds the byte of an "A".
     describe.each([
       ["little-endian", (bytes) => bytes],
@@ -324,7 +334,7 @@ describe("the secret scan step", () => {
       const base = commit("a.txt", "one\n");
       commit("b.txt", text);
       const run = scan(base);
-      expect(run.decoded).toBe("");
+      expect(run.decodedNames).toEqual([""]);
       expect(run.output).not.toContain("decoded");
     });
   });

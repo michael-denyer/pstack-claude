@@ -191,6 +191,12 @@ for (const runtime of RUNTIMES) {
         if (Object.hasOwn(words, term)) expect(mapping).toContain(words[term]);
       });
     }
+
+    // A row's left cell names Claude Code's store, so the TERMS check passes even when the row sends the runtime there.
+    test(`${runtime.name} has an Autopilot store of its own`, () => {
+      const store = runtime.name === "GitHub Copilot" ? "${COPILOT_HOME:-~/.copilot}/orchestrate/" : "pstack/orchestrate/<slug>/";
+      expect(mapping).toContain(`\`${store}\``);
+    });
   });
 }
 

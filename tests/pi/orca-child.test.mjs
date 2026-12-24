@@ -207,7 +207,7 @@ describe("TabChild in an Orca tab", () => {
   }, 15_000);
 
   for (const [what, first, outcome, script] of [
-    ["Orca never answers", "first", "missed", { delay: { "terminal send": 20_000 } }],
+    ["Orca never answers", "first", "refused", { delay: { "terminal send": 20_000 } }],
     ["Orca fails", "first", "missed", { fail: { "terminal send": "no pane" } }],
     ["refused for its length", "x".repeat(2 * 1024 * 1024), "refused", {}],
   ]) {
@@ -247,6 +247,16 @@ describe("TabChild in an Orca tab", () => {
     expect(run.calls("send")).toHaveLength(1);
     expect((await run.child.exited).settled).toBe(false);
   });
+
+  test("a steer Orca does not answer in time is refused even when the run is ended meanwhile, since pi may have read it", async () => {
+    const run = launch("start", { callMs: 1_000, script: { hang: true, slow: { "terminal send": 10_000 } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    const inFlight = run.child.steer("push the tag");
+    await waitFor(() => run.calls("send").length === 1);
+    run.child.end(GRACE);
+    expect((await inFlight).kind).toBe("refused");
+    await run.child.exited;
+  }, 15_000);
 
   test("end during a run kills pi and the command it runs, and closes the tab", async () => {
     const run = launch("long task", { script: { hang: true } });

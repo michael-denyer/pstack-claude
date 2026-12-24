@@ -405,9 +405,9 @@ export class AgentRunner {
       const { run } = state;
       const steer = await run.child.steer(message);
       if (steer.kind === "taken") return { record: this.find(id).record, running: true };
-      if (steer.kind === "refused") throw new Error(`Agent ${id} did not take the message: ${steer.error}`);
+      if (steer.kind === "refused") throw new Error(`Message to agent ${id} failed: ${steer.error}`);
       await run.done;
-      if (run.ending) throw new Error(`Agent ${id} was stopped before it read the message; it was not delivered.`);
+      if (run.ending) throw new Error(`Agent ${id} was stopped, and may not have read the message.`);
     }
     return { record: this.launch(this.find(id).record.agent, message, true), running: false };
   }

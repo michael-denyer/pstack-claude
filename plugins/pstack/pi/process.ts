@@ -1,10 +1,15 @@
+import { existsSync } from "node:fs";
+
 // How often terminateGroup checks whether the group's leader is gone.
 const EXIT_POLL_MS = 50;
 
-// Node throws ENOTDIR from the spawn call itself, and its message names no path.
+// Node's ENOTDIR names no path, and its ENOENT names the command even when the working directory is what is missing.
 export function startError(e: unknown, command: string, cwd?: string): Error {
-  if ((e as NodeJS.ErrnoException).code !== "ENOTDIR") return e as Error;
-  return new Error(`cannot start ${command}${cwd === undefined ? "" : ` in ${cwd}`}: not a directory (ENOTDIR)`);
+  const { code } = e as NodeJS.ErrnoException;
+  const start = `cannot start ${command}${cwd === undefined ? "" : ` in ${cwd}`}`;
+  if (code === "ENOTDIR") return new Error(`${start}: not a directory (ENOTDIR)`);
+  if (code === "ENOENT" && cwd !== undefined && !existsSync(cwd)) return new Error(`${start}: no such directory (ENOENT)`);
+  return e as Error;
 }
 
 // A process, or with a negative pid its whole group. EPERM means it exists

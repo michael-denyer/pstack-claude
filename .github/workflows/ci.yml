@@ -332,6 +332,13 @@ jobs:
         env:
           PSTACK_PI_REQUIRE_CATALOG: "1"
           PSTACK_PI_REQUIRE_RUNTIME: "1"
+      # /loop recognises a run that is starting by the text of an error Pi
+      # throws, which a new Pi release can change.
+      - name: Check child startup, /loop, and slash expansion against the pinned latest Pi
+        run: bun test tests/pi/runtime.test.mjs tests/pi/slash.test.mjs
+        env:
+          PI_PACKAGE_DIR: ${{ github.workspace }}/plugins/node_modules/@earendil-works/pi-coding-agent
+          PSTACK_PI_REQUIRE_RUNTIME: "1"
 
   scripts:
     name: Vendored bun tooling

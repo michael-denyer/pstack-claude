@@ -69,6 +69,11 @@ function validateTabSteer(message: string, host: string): SteerOutcome | undefin
   return undefined;
 }
 
+// For a send whose text may have reached the tab. A new run with the same message could do its work twice.
+export function maybeTyped(terminal: TabTerminal, e: unknown): SteerOutcome {
+  return { kind: "refused", error: `${terminal.errorText(e)}; the message may be in the agent's ${terminal.name} tab, so pstack does not send it again` };
+}
+
 interface LaunchFiles {
   env: string;
   prompt: string;

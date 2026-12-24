@@ -2,8 +2,8 @@ import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import type { HostCheckout, SteerOutcome } from "./agent-child.ts";
-import { askCli, callCli } from "./host-cli.ts";
-import { shellQuote, type TabOpening, type TabTerminal } from "./tab-child.ts";
+import { askCli, callCli, NoAnswerError } from "./host-cli.ts";
+import { maybeTyped, shellQuote, type TabOpening, type TabTerminal } from "./tab-child.ts";
 
 const createResult = Type.Object({ result: Type.Object({ terminal: Type.Object({ handle: Type.String(), processId: Type.Number() }) }) });
 const worktreeResult = Type.Object({ result: Type.Object({ worktree: Type.Object({ id: Type.String(), path: Type.String(), branch: Type.String() }) }) });
@@ -69,8 +69,13 @@ export class OrcaTerminal implements TabTerminal {
   }
 
   async send(tab: string, message: string): Promise<SteerOutcome> {
-    const sent = await this.orca(sendResult, ["terminal", "send", `--terminal=${tab}`, `--text=${message}`, "--enter"]);
-    return { kind: sent.result.send.accepted ? "taken" : "missed" };
+    try {
+      const sent = await this.orca(sendResult, ["terminal", "send", `--terminal=${tab}`, `--text=${message}`, "--enter"]);
+      return { kind: sent.result.send.accepted ? "taken" : "missed" };
+    } catch (e) {
+      if (e instanceof NoAnswerError) return maybeTyped(this, e);
+      throw e;
+    }
   }
 
   async screen(tab: string): Promise<string> {

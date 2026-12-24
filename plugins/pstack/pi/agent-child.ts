@@ -31,8 +31,10 @@ export interface Activity {
 
 // What became of a message sent to a running agent:
 // - taken: it is in the run, whose reply answers it;
-// - missed: the run did not take it, so the runner sends it to a new run once this one has ended;
+// - missed: the run did not take it. Once this one has ended, the runner sends it to a new run, or
+//   tells the sender that the agent may not have read it when the run was stopped;
 // - refused: it must not be sent again as it is, for the reason in `error`, which pi may leave out.
+//   A host that cannot tell whether the run has the message says so here.
 export type SteerOutcome = { kind: "taken" } | { kind: "missed" } | { kind: "refused"; error?: string };
 
 // One run of an agent, as its host hands it to the runner.

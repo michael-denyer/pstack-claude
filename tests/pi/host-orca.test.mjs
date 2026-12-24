@@ -63,6 +63,21 @@ describe("pi agent host: orca", () => {
     expect(orcaCalls(w).filter((argv) => argv[1] === "create")).toHaveLength(2);
   });
 
+  test("a message Orca types but answers too late is an error, and the agent does not get it a second time", async () => {
+    const { w, pi, ctx } = setup({ sheet, settings: { ...tabPi, hostCallMs: 1_000 } });
+    script(w, { awaitSteer: true, pollMs: SETTLE_POLL_MS, slow: { "terminal send": 5_000 } });
+    await withEnv(inOrca(w), async () => {
+      await pi.call("agent", { description: "tagger", prompt: "start", run_in_background: true }, ctx);
+      await waitFor(() => tabs(w).length === 1);
+      const { id } = pi.entries.at(-1).data.agent;
+      await expect(pi.call("send_message", { to: id, message: "push the tag" }, ctx)).rejects.toThrow("orca terminal send did not answer within 1 s; the message may be in the agent's Orca tab, so pstack does not send it again");
+      await waitFor(() => pi.entries.at(-1).data.status === "completed");
+    });
+    expect(pi.entries.at(-1).data.finalText).toBe("steered: push the tag");
+    expect(callsOf(w, "terminal create")).toHaveLength(1);
+    expect(callsOf(w, "terminal send")).toHaveLength(1);
+  }, 15_000);
+
   test("without a workspace id, as in a structured worker, the tab opens in the worktree at the session's cwd, and a worktree agent's workspace is its child", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
     gitRepo(w.cwd);
@@ -224,7 +239,7 @@ describe("pi agent host: orca", () => {
     expect((await listAgents(pi, ctx))[0]).toMatchObject({ worktree: path, branch: `agent-${agent.id}` });
   });
 
-  test("messages on their way or waiting when the agent is stopped are reported as not delivered", async () => {
+  test("messages on their way or waiting when the agent is stopped are errors that say it may not have read them", async () => {
     const { w, pi, ctx } = setup({ sheet, settings: tabPi });
     script(w, { hang: true, delay: { "terminal send": 1000 } });
     await withEnv(inOrca(w), async () => {
@@ -233,8 +248,8 @@ describe("pi agent host: orca", () => {
       const sent = ["first", "second"].map((message) => pi.call("send_message", { to: details.agentId, message }, ctx).then(() => "delivered", (e) => e.message));
       await waitFor(() => callsOf(w, "terminal send").length === 1);
       await pi.call("stop_agent", { id: details.agentId }, ctx);
-      const notDelivered = `Agent ${details.agentId} was stopped before it read the message; it was not delivered.`;
-      expect(await Promise.all(sent)).toEqual([notDelivered, notDelivered]);
+      const stopped = `Agent ${details.agentId} was stopped, and may not have read the message.`;
+      expect(await Promise.all(sent)).toEqual([stopped, stopped]);
       expect(callsOf(w, "terminal send")).toHaveLength(1);
     });
   }, 15_000);

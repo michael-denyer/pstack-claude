@@ -226,6 +226,17 @@ describe("agent tool", () => {
     await expect(launch({})).rejects.toThrow(named);
     expect(pi.entries.at(-1).data.status).toBe("failed");
   });
+
+  test("an agent whose directory no longer exists fails with an error that names it, not a missing pi", async () => {
+    const { w, pi, ctx } = setup();
+    rmSync(w.cwd, { recursive: true });
+    const launch = (params) => pi.call("agent", { description: "no directory", prompt: "x", ...params }, ctx);
+    const named = `in ${w.cwd}: no such directory (ENOENT)`;
+    await expect(launch({ isolation: "worktree" })).rejects.toThrow(named);
+    const result = await launch({});
+    expect(result.details.status).toBe("failed");
+    expect(result.content[0].text).toContain(named);
+  });
 });
 
 describe("model resolution", () => {

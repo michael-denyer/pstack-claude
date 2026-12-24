@@ -182,7 +182,7 @@ describe("the pi agent host: t3 sheet line", () => {
     const sending = pi.call("send_message", { to: "long", message: "more" }, ctx).catch((e) => e);
     await waitFor(() => pi.entries.at(-1).data.status === "failed");
     release();
-    expect((await sending).message).toContain("did not take the message: T3 Code put it in the agent's thread after pstack stopped following the agent's run, so pstack does not read the reply.");
+    expect((await sending).message).toContain("failed: T3 Code put it in the agent's thread after pstack stopped following the agent's run, so pstack does not read the reply.");
     await waitFor(() => calls.some((c) => c.name === "task_cancel"));
     expect(calls.filter((c) => c.name === "task_cancel").map((c) => c.args.taskId)).toEqual(["task-2"]);
     expect(calls.filter((c) => c.name === "t3_thread_send").length).toBe(1);
@@ -205,7 +205,7 @@ describe("the pi agent host: t3 sheet line", () => {
     const stopping = pi.call("stop_agent", { id: "long" }, ctx);
     await waitFor(() => calls.some((c) => c.name === "task_cancel"));
     const err = await pi.call("send_message", { to: "long", message: "more" }, ctx).catch((e) => e);
-    expect(err.message).toContain("was stopped before it read the message; it was not delivered.");
+    expect(err.message).toContain("was stopped, and may not have read the message.");
     await stopping;
     expect(pi.entries.at(-1).data.status).toBe("stopped");
     expect(calls.some((c) => c.name === "t3_thread_send")).toBe(false);
@@ -226,7 +226,7 @@ describe("the pi agent host: t3 sheet line", () => {
     await waitFor(() => calls.some((c) => c.name === "t3_thread_wait"));
     setTimeout(releaseRun, 1500);
     const err = await pi.call("send_message", { to: "long", message: "more" }, ctx).catch((e) => e);
-    expect(err.message).toContain("did not take the message: T3 Code had not answered after 1 s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.");
+    expect(err.message).toContain("failed: T3 Code had not answered after 1 s and may have put it, or may still put it, in the agent's thread, so pstack does not send it again.");
     await waitFor(() => pi.entries.at(-1).data.status === "completed");
     await Bun.sleep(200);
     expect(calls.filter((c) => c.name === "t3_thread_send").map((c) => c.args.mode)).toEqual(["steer"]);

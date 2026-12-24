@@ -140,7 +140,7 @@ describe("send_message", () => {
     const { details } = await pi.call("agent", { description: "worker", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");
     const err = await pi.call("send_message", { to: details.agentId, message: "/reject-me" }, ctx).catch((e) => e);
-    expect(err.message).toContain("did not take the message");
+    expect(err.message).toStartWith(`Message to agent ${details.agentId} failed: `);
     expect((await listAgents(pi, ctx))[0].status).toBe("running");
   });
 

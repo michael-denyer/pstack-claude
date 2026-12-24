@@ -194,6 +194,12 @@ for (const runtime of RUNTIMES) {
   });
 }
 
+// A row's left cell names Claude Code's store, so the TERMS check passes even when the row sends the runtime there.
+test.each(RUNTIMES.map(({ name, tools }) => [name, tools]))("%s has an Autopilot store of its own", (name, tools) => {
+  const store = name === "GitHub Copilot" ? "${COPILOT_HOME:-~/.copilot}/orchestrate/" : "pstack/orchestrate/<slug>/";
+  expect(readFileSync(join(repoRoot, tools), "utf8")).toContain(`\`${store}\``);
+});
+
 describe("Claude Code paths in the skills", () => {
   const used = new Map(skillText.flatMap(([rel, text]) => claudePaths(text).map((path) => [path, rel])));
   const terms = TERMS.map(({ term }) => term);

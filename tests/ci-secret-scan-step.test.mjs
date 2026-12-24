@@ -40,10 +40,10 @@ beforeEach(() => {
     GIT_COMMITTER_EMAIL: "t@example.com",
   };
   // This gitleaks records its arguments, a .gitleaksignore that it would read, and what git log shows
-  // it. It prints git's messages and never finds a leak.
+  // it. It prints git's messages, and exits with $GITLEAKS_STATUS as if it had found a leak.
   writeFileSync(
     join(dir, "bin/gitleaks"),
-    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\n[ ! -e .gitleaksignore ] || echo .gitleaksignore >> "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN"\nexit 0\n',
+    '#!/bin/bash\nprintf "%s\\n" "$@" > "$SCANNED"\n[ ! -e .gitleaksignore ] || echo .gitleaksignore >> "$SCANNED"\ngit log -p -U0 ${!#/--log-opts=/} > "$SHOWN"\nexit "${GITLEAKS_STATUS:-0}"\n',
     { mode: 0o755 },
   );
   git("init", "--initial-branch=main");
@@ -107,6 +107,12 @@ describe("the secret scan step", () => {
     const base = commit("a.txt", "one\n");
     commit("b.txt", "two\n");
     expect(scan(base)).toMatchObject({ passed: true, logOpts: `--text --no-renames --diff-merges=first-parent ${base}..HEAD`, commands: [] });
+  });
+
+  test("fails when gitleaks finds a leak", () => {
+    const base = commit("a.txt", "one\n");
+    commit("b.txt", "two\n");
+    expect(scan(base, { GITLEAKS_STATUS: "1" })).toMatchObject({ passed: false, logOpts: expect.stringContaining(base) });
   });
 
   test("scans the full history when the base commit is absent", () => {
@@ -225,6 +231,39 @@ describe("the secret scan step", () => {
       commit('mid\\dle "\\\n.txt', lines);
       expect(scan(base)).toMatchObject({ passed: true, commands: [] });
     });
+  });
+
+  // gitleaks 8.30.1 reports no leak for a key that it finds in the same text saved as UTF-8.
+  describe("with a UTF-16 file", () => {
+    const littleEndian = Buffer.from("\ufeffcontent\n", "utf16le");
+
+    test.each([
+      ["little-endian", littleEndian],
+      ["big-endian", Buffer.from(littleEndian).swap16()],
+    ])("fails and names the file when it is %s", (_, bytes) => {
+      const base = commit("a.txt", "one\n");
+      commit("first.txt", "two\n");
+      commit("a name.txt", bytes);
+      commit("last.txt", "three\n");
+      const run = scan(base);
+      expect(run).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
+      expect(run.output).toContain("\na name.txt\n");
+    });
+
+    test("passes when the file is deleted, or saved as UTF-8 with a byte order mark", () => {
+      commit("a.txt", littleEndian);
+      const base = commit("b.txt", littleEndian);
+      git("rm", "a.txt");
+      commit("b.txt", "\ufeffcontent\n");
+      expect(scan(base)).toMatchObject({ passed: true, commands: [] });
+    });
+  });
+
+  test("passes when a commit adds a submodule", () => {
+    const base = commit("a.txt", "one\n");
+    git("update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},module`);
+    git("commit", "-m", "module");
+    expect(scan(base)).toMatchObject({ passed: true, commands: [] });
   });
 
   test("turns commands on again only with a token that a commit cannot know", () => {

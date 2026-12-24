@@ -70,7 +70,7 @@ describe("pi agent host: orca", () => {
       await pi.call("agent", { description: "tagger", prompt: "start", run_in_background: true }, ctx);
       await waitFor(() => tabs(w).length === 1);
       const { id } = pi.entries.at(-1).data.agent;
-      await expect(pi.call("send_message", { to: id, message: "push the tag" }, ctx)).rejects.toThrow("may be in the agent's Orca tab, so pstack does not send it again");
+      await expect(pi.call("send_message", { to: id, message: "push the tag" }, ctx)).rejects.toThrow("orca terminal send did not answer within 1 s; the message may be in the agent's Orca tab, so pstack does not send it again");
       await waitFor(() => pi.entries.at(-1).data.status === "completed");
     });
     expect(pi.entries.at(-1).data.finalText).toBe("steered: push the tag");

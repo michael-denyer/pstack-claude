@@ -73,17 +73,14 @@ export class RexTerminal implements TabTerminal {
     const refusal = await this.dialog(block);
     if (refusal) return { kind: "refused", error: refusal };
     const paste = { block_id: block, event: { type: "paste", payload: { text: message } } };
-    let pasted = false;
     try {
       await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
-      pasted = true;
-      await this.exec(["send-key", "-b", block, "enter"]);
-      return { kind: "taken" };
     } catch (e) {
-      // Text pasted without its Enter stays in pi's editor, and the Enter of a later message submits it.
-      if (pasted || e instanceof NoAnswerError) return maybeTyped(this, e);
+      if (e instanceof NoAnswerError) return maybeTyped(this, e);
       throw e;
     }
+    // Text pasted without its Enter stays in pi's editor, and the Enter of a later message submits it.
+    return this.exec(["send-key", "-b", block, "enter"]).then(() => ({ kind: "taken" }), (e) => maybeTyped(this, e));
   }
 
   async screen(block: string): Promise<string> {

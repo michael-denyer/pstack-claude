@@ -2,8 +2,8 @@ import { join } from "node:path";
 import { type Static, type TSchema, Type } from "typebox";
 
 import type { SteerOutcome } from "./agent-child.ts";
-import { askCli, callCli } from "./host-cli.ts";
-import type { TabOpening, TabTerminal } from "./tab-child.ts";
+import { askCli, callCli, NoAnswerError } from "./host-cli.ts";
+import { maybeTyped, type TabOpening, type TabTerminal } from "./tab-child.ts";
 
 const SCREEN_LINES = 30;
 const AGENT_TAB = / \(a[0-9a-f]{16}\)$/;
@@ -73,9 +73,17 @@ export class RexTerminal implements TabTerminal {
     const refusal = await this.dialog(block);
     if (refusal) return { kind: "refused", error: refusal };
     const paste = { block_id: block, event: { type: "paste", payload: { text: message } } };
-    await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
-    await this.exec(["send-key", "-b", block, "enter"]);
-    return { kind: "taken" };
+    let pasted = false;
+    try {
+      await this.exec(["api", "call", "-s", block, "block.event", JSON.stringify(paste)]);
+      pasted = true;
+      await this.exec(["send-key", "-b", block, "enter"]);
+      return { kind: "taken" };
+    } catch (e) {
+      // Text pasted without its Enter stays in pi's editor, and the Enter of a later message submits it.
+      if (pasted || e instanceof NoAnswerError) return maybeTyped(this, e);
+      throw e;
+    }
   }
 
   async screen(block: string): Promise<string> {

@@ -8,12 +8,15 @@ import { startError } from "./process.ts";
 
 const execFileAsync = promisify(execFile);
 
+// The command was still running at its time limit, so the app may have done what it asked, or may still do it.
+export class NoAnswerError extends Error {}
+
 export async function callCli(name: string, cli: string, args: string[], options: { cwd?: string; timeout: number }): Promise<string> {
   try {
     const { stdout } = await execFileAsync(cli, args, options);
     return stdout;
   } catch (e) {
-    if ((e as { killed?: boolean }).killed) throw new Error(`${name} ${args[0]} ${args[1]} did not answer within ${options.timeout / 1000} s`);
+    if ((e as { killed?: boolean }).killed) throw new NoAnswerError(`${name} ${args[0]} ${args[1]} did not answer within ${options.timeout / 1000} s`);
     throw startError(e, cli, options.cwd);
   }
 }

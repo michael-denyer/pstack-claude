@@ -106,6 +106,41 @@ describe("TabChild in a Rex tab", () => {
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: short" });
   }, 15_000);
 
+  for (const [what, script, why] of [
+    ["paste Rex does not answer in time", { delay: { "api call": 10_000 } }, "rex api call did not answer within 1 s"],
+    ["Enter Rex does not answer in time", { delay: { "send-key -b": 10_000 } }, "rex send-key -b did not answer within 1 s"],
+    ["Enter Rex fails", { fail: { "send-key -b": "no such block" } }, "no such block"],
+  ]) {
+    test(`a steer whose ${what} is refused, because its text may be in the tab`, async () => {
+      const run = launch("start", { callMs: 1_000, script: { hang: true, ...script } });
+      await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+      expect(await run.child.steer("push the tag")).toEqual({
+        kind: "refused",
+        error: `${why}; the message may be in the agent's Rex tab, so pstack does not send it again`,
+      });
+      run.child.end(GRACE);
+      await run.child.exited;
+    }, 15_000);
+  }
+
+  test("a steer whose paste Rex fails is missed, because nothing was typed", async () => {
+    const run = launch("start", { script: { hang: true, fail: { "api call": "no such block" } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    expect(await run.child.steer("push the tag")).toEqual({ kind: "missed" });
+    run.child.end(GRACE);
+    await run.child.exited;
+  });
+
+  test("a steer whose Enter fails while the run is being ended is missed, since pi is stopped before it reads it", async () => {
+    const run = launch("start", { script: { hang: true, delay: { "api call": 1000 }, fail: { "send-key -b": "no such block" } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    const steer = run.child.steer("first");
+    await waitFor(() => run.calls("api").length === 1);
+    run.child.end(GRACE);
+    expect(await steer).toEqual({ kind: "missed" });
+    await run.child.exited;
+  }, 15_000);
+
   test("a steer waiting its turn when the run is ended is not taken, and never pasted", async () => {
     const run = launch("start", { script: { hang: true, delay: { "api call": 1000 } } });
     await waitFor(() => run.started.length === 1 && run.pi().length === 2);

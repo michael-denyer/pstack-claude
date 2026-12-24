@@ -207,7 +207,7 @@ describe("TabChild in an Orca tab", () => {
   }, 15_000);
 
   for (const [what, first, outcome, script] of [
-    ["Orca never answers", "first", "missed", { delay: { "terminal send": 20_000 } }],
+    ["Orca never answers", "first", "refused", { delay: { "terminal send": 20_000 } }],
     ["Orca fails", "first", "missed", { fail: { "terminal send": "no pane" } }],
     ["refused for its length", "x".repeat(2 * 1024 * 1024), "refused", {}],
   ]) {
@@ -226,6 +226,17 @@ describe("TabChild in an Orca tab", () => {
     const steer = run.child.steer("late");
     expect(await run.child.exited).toMatchObject({ settled: true, finalText: "steered: late" });
     expect(await steer).toEqual({ kind: "taken" });
+  }, 15_000);
+
+  test("a steer Orca types but answers too late is refused, because pi may have it", async () => {
+    const run = launch("start", { callMs: 1_000, script: { hang: true, slow: { "terminal send": 10_000 } } });
+    await waitFor(() => run.started.length === 1 && run.pi().length === 2);
+    expect(await run.child.steer("push the tag")).toEqual({
+      kind: "refused",
+      error: "orca terminal send did not answer within 1 s; the message may be in the agent's Orca tab, so pstack does not send it again",
+    });
+    run.child.end(GRACE);
+    await run.child.exited;
   }, 15_000);
 
   test("a steer Orca does not take is not waited for", async () => {

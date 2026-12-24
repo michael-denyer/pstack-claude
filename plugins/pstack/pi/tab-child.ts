@@ -69,6 +69,11 @@ function validateTabSteer(message: string, host: string): SteerOutcome | undefin
   return undefined;
 }
 
+// For a send whose text may have reached the tab. A new run with the same message could do its work twice.
+export function maybeTyped(terminal: TabTerminal, e: unknown): SteerOutcome {
+  return { kind: "refused", error: `${terminal.errorText(e)}; the message may be in the agent's ${terminal.name} tab, so pstack does not send it again` };
+}
+
 interface LaunchFiles {
   env: string;
   prompt: string;
@@ -210,7 +215,8 @@ export class TabChild implements AgentChild {
     if (!begun || this.tab === undefined || this.settled || this.ending) return { kind: "missed" };
     try {
       const outcome = await this.terminal.send(this.tab, message);
-      return outcome.kind === "taken" && this.ending ? { kind: "missed" } : outcome;
+      // A run being ended stops pi before it reads the message, whatever the app did with it.
+      return this.ending ? { kind: "missed" } : outcome;
     } catch (e) {
       return (e as NodeJS.ErrnoException).code === "E2BIG" ? { kind: "refused", error: E2BIG_STEER_ERROR } : { kind: "missed" };
     }

@@ -103,7 +103,7 @@ export class PiChild implements AgentChild {
         this.pending.clear();
         resolve({ exitCode: spawnError ? null : exitCode, settled: this.settled, finalText: this.finalText, errorMessage: this.errorMessage, stderr: this.stderr });
       };
-      this.proc.on("error", finish);
+      this.proc.on("error", (e) => finish(startError(e, command, opts.cwd)));
       // A process holding the pipes open after pi exited must not keep the
       // agent running; it is not signalled, since it is not one this runner
       // spawned.

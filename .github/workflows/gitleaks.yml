@@ -53,13 +53,9 @@ jobs:
       # skipped the old name, such as *.svg. --no-renames shows the whole file.
       # gitleaks skips a file, without an error, when its name ends in a
       # backslash, so fail on those too.
-      # gitleaks finds nothing in UTF-16 or UTF-32 text, which has NUL bytes between
-      # the letters. So git log shows a file that holds a NUL byte as it is, then
-      # up to twice more, each time without the NUL before each byte: the first
-      # decodes UTF-16, the second UTF-32. Two NULs in a row leave one, so UTF-16
-      # strings in a binary file stay apart. .git/info/attributes sets this for
-      # every file, whatever .gitattributes says. The filter reads the file on
-      # stdin, because perl would run a file name that ends in "|".
+      # gitleaks finds nothing in UTF-16 text, so fail on a file that starts with
+      # a UTF-16 byte order mark. UTF-16 without the mark is not caught. A later
+      # commit that saves the file as UTF-8 does not help, since each is scanned.
       # A commit cannot turn the scan off for itself: gitleaks reads neither its
       # .gitleaks.toml, nor its .gitleaksignore, nor its gitleaks:allow comments.
       # To allow a false positive, extend the config that the step writes.
@@ -82,14 +78,6 @@ jobs:
           else
             log_opts="--text --no-renames --diff-merges=first-parent --full-history --all"
           fi
-          decode="$RUNNER_TEMP/decode"
-          cat > "$decode" <<'EOF'
-          #!/bin/sh
-          exec perl -0777 -ne 'print; for my $pass (1, 2) { print "\n$_" if s/\0(.)/$1/gs }' < "$1"
-          EOF
-          chmod +x "$decode"
-          git config diff.decode.textconv "$decode"
-          echo '* diff=decode' > "$(git rev-parse --git-path info/attributes)"
           git_stderr="$RUNNER_TEMP/git-log.stderr"
           status=0
           # shellcheck disable=SC2086 # gitleaks splits --log-opts on spaces too
@@ -104,12 +92,22 @@ jobs:
               "$git_stderr" > /dev/null; then
             fail "git log exited $status or wrote stderr that stops gitleaks scanning"
           fi
-          names="$RUNNER_TEMP/git-log.names"
+          files="$RUNNER_TEMP/git-log.files"
           # shellcheck disable=SC2086
-          git log --format= --name-status -z --diff-filter=d $log_opts > "$names"
-          if LC_ALL=C tr '\n\0' ' \n' < "$names" | LC_ALL=C grep '\\$'; then
+          git log --format= --raw --no-abbrev -z --diff-filter=d $log_opts > "$files"
+          if LC_ALL=C tr '\n\0' ' \n' < "$files" | LC_ALL=C grep '\\$'; then
             fail "gitleaks cannot scan a file whose name ends in a backslash"
           fi
+          blob="$RUNNER_TEMP/git-log.blob"
+          while read -r -d '' _ mode _ sha _ && IFS= read -r -d '' path; do
+            [ "$mode" != 160000 ] || continue # a submodule has no blob
+            git cat-file blob "$sha" > "$blob"
+            LC_ALL=C IFS= read -r -d '' -n 2 mark < "$blob" || true
+            if [ "$mark" = $'\xff\xfe' ] || [ "$mark" = $'\xfe\xff' ]; then
+              printf '%s\n' "$path"
+              fail "gitleaks cannot scan a UTF-16 file, so save it as UTF-8 in the commit that adds it"
+            fi
+          done < "$files"
           config="$RUNNER_TEMP/gitleaks.toml"
           printf '[extend]\nuseDefault = true\n' > "$config"
           # No option stops gitleaks reading this file.

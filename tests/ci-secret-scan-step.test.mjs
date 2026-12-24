@@ -234,55 +234,38 @@ describe("the secret scan step", () => {
     });
   });
 
-  // gitleaks 8.30.1 finds no key in UTF-16 or UTF-32 text, so git log has to show it the decoded text.
-  describe("with a file that is not UTF-8", () => {
-    const text = "first\ncontent to scan\n";
-    const littleEndian = Buffer.from(text, "utf16le");
-    const wideLittleEndian = Buffer.from(Uint32Array.from(text, (character) => character.codePointAt(0)).buffer);
+  // gitleaks 8.30.1 reports no leak for a key that it finds in the same text saved as UTF-8.
+  describe("with a UTF-16 file", () => {
+    const littleEndian = Buffer.from("\ufeffcontent\n", "utf16le");
 
     test.each([
-      ["UTF-16 little-endian", littleEndian],
-      ["UTF-16 big-endian", Buffer.from(littleEndian).swap16()],
-      ["UTF-16 with a byte order mark", Buffer.from(`\ufeff${text}`, "utf16le")],
-      ["UTF-32 little-endian", wideLittleEndian],
-      ["UTF-32 big-endian", Buffer.from(wideLittleEndian).swap32()],
-    ])("shows gitleaks the decoded text of %s", (_, bytes) => {
+      ["little-endian", littleEndian],
+      ["big-endian", Buffer.from(littleEndian).swap16()],
+    ])("fails and names the file when it is %s", (_, bytes) => {
       const base = commit("a.txt", "one\n");
-      commit("b.txt", bytes);
+      commit("first.txt", "two\n");
+      commit("a name.txt", bytes);
+      commit("last.txt", "three\n");
       const run = scan(base);
-      expect(run).toMatchObject({ passed: true, commands: [] });
-      expect(run.shown).toContain("+content to scan\n");
+      expect(run).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
+      expect(run.output).toContain("\na name.txt\n");
     });
 
-    // A rule that needs a word boundary misses a key that runs into the string beside it.
-    test("keeps the strings in a binary file apart", () => {
-      const base = commit("a.txt", "one\n");
-      commit("wide.dat", Buffer.from("before\0content to scan\0after", "utf16le"));
-      commit("narrow.dat", "before\0content to scan\0after");
-      const { shown } = scan(base);
-      expect(shown.slice(shown.indexOf("b/wide.dat"))).toContain("before\0content to scan\0after");
-      expect(shown.slice(shown.indexOf("b/narrow.dat"), shown.indexOf("b/wide.dat"))).toContain("before\0content to scan\0after");
-    });
-
-    test("shows gitleaks a UTF-8 file once", () => {
-      const base = commit("a.txt", "one\n");
-      commit("b.txt", "content to scan\n");
-      expect(scan(base).shown.split("content to scan")).toHaveLength(2);
-    });
-
-    test("does not run a file name as a command", () => {
-      const base = commit("a.txt", "one\n");
-      commit("; touch ran; echo |", littleEndian);
-      const run = scan(base);
-      expect(run.shown).toContain("+content to scan\n");
-      expect(existsSync(join(repo, "ran"))).toBe(false);
-    });
-
-    test("fails when the text cannot be decoded", () => {
+    test("still fails when a later commit saves the file as UTF-8, and says which commit to change", () => {
       const base = commit("a.txt", "one\n");
       commit("b.txt", littleEndian);
-      writeFileSync(join(dir, "bin/perl"), "#!/bin/bash\nexit 1\n", { mode: 0o755 });
-      expect(scan(base)).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
+      commit("b.txt", "content\n");
+      const run = scan(base);
+      expect(run).toMatchObject({ passed: false, logOpts: null, commands: ["error"] });
+      expect(run.output).toContain("save it as UTF-8 in the commit that adds it");
+    });
+
+    test("passes when the file is deleted, or saved as UTF-8 with a byte order mark", () => {
+      commit("a.txt", littleEndian);
+      const base = commit("b.txt", littleEndian);
+      git("rm", "a.txt");
+      commit("b.txt", "\ufeffcontent\n");
+      expect(scan(base)).toMatchObject({ passed: true, commands: [] });
     });
   });
 

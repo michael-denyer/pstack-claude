@@ -38,31 +38,40 @@ export function validateAgyManifest(manifest, { claude, read, statOf, checkExecu
 export function agyModelNamesSection(models) {
   return (
     "Skills name Claude Code model aliases in their Models sections. Those aliases do not resolve on Antigravity (`agy`). " +
-    "Antigravity's `invoke_subagent` `Model` parameter accepts only the tier values `inherit` (the default, which uses " +
-    "the parent session's active model), `flash_lite`, `flash`, and `pro`. It does not accept specific models such as " +
-    "Gemini 4 Argon, Carbon, or Neon, nor other model families. Passing `pro`, `flash`, or `flash_lite` routes " +
-    "subagents to fixed tier models instead of the parent session's active model.\n\n" +
+    "Antigravity's `invoke_subagent` `Model` parameter accepts the tier values `inherit` (the default, which uses " +
+    "the parent session's active model), `flash_lite`, `flash`, and `pro`, plus any specific model display names " +
+    "declared in the session's `invoke_subagent` `Model` enum (such as `Gemini Neon (High)`, `Gemini Carbon (Medium)`, " +
+    "`Orchestrator (Neon)`, or third-party models when enabled on the account). Passing a specific model name or fixed " +
+    "tier (`pro`, `flash`, `flash_lite`) routes subagents to that model instead of the parent session's active model.\n\n" +
     "- The model sheet is `~/.gemini/config/pstack-models.md`. It sits behind Antigravity's system protection boundary, " +
     "so outside `/setup-pstack`, do not read or write it directly from agent tools. The plugin's `SessionStart` " +
-    "hook reads it and appends any valid role lines to the session context as the user's saved pstack model choices, " +
-    "without a reasoning effort, which `invoke_subagent` does not take. Take role overrides from those lines " +
-    "(or from `AGENTS.md` / `GEMINI.md` when pasted there). After them the hook names each role whose saved line it " +
-    "ignored. Omit `Model` for those roles.\n" +
+    "hook reads it and appends any valid role lines (tiers, pstack aliases, and `Gemini`, `Claude`, `GPT-*`, or " +
+    "`Orchestrator (...)` display names) to the session context as the user's saved pstack model choices, dropping any " +
+    "trailing `@<level>` effort suffix because `invoke_subagent` takes no separate effort parameter (thinking level is " +
+    "part of the display name when offered). Take role overrides from those lines (or from `AGENTS.md` / `GEMINI.md` " +
+    "when pasted there, including any `Model` enum display name from another family that the hook does not forward). " +
+    "After them the hook names each role whose saved line it ignored. Omit `Model` for those roles.\n" +
     `- When no saved role override is present for a role-model skill (${roleSkills(models).map(code).join(", ")}), ` +
     "omit `Model` (equivalent to `inherit`) so subagents run on the parent session's active model. Do not run " +
-    "`setup-pstack` just because no sheet is injected, and do not pass `pro`, `flash`, or `flash_lite` unless a " +
-    "saved role line or the user explicitly asks for that tier.\n" +
-    "- Pass a saved role's tier as `Model` on `invoke_subagent`. For `inherit`, `inherit-parent`, or `auto`, omit `Model`.\n" +
+    "`setup-pstack` just because no sheet is injected, and do not pass a specific model or tier (`pro`, `flash`, or " +
+    "`flash_lite`) unless a saved role line or the user explicitly asks for it.\n" +
+    "- Pass each saved role value as `Model` on `invoke_subagent` when it is in `invoke_subagent`'s `Model` enum for " +
+    "this session. For `inherit`, `inherit-parent`, or `auto`, omit `Model`. If a saved value is not in " +
+    "`invoke_subagent`'s `Model` enum in this session, omit `Model` and tell the user that their saved choice is not " +
+    "available in this session.\n" +
     `- Roles that default to the worker model (${tierRoles(models, "worker")}) or strongest model (${tierRoles(models, "strongest")}): ` +
-    "omit `Model` (`inherit`) unless the user configured an explicit tier override.\n" +
-    `- Diverse-model panels (${panelSkills(models)}): the adversarial signal comes from model diversity, which ` +
-    "`invoke_subagent` cannot provide because it cannot select distinct model families or specific Gemini 4 models. " +
-    "Do not fan out across `pro`, `flash`, and `flash_lite` to simulate diversity unless the user configured those " +
-    "tiers in the sheet: keep the panel on the parent model (omit `Model`) and report that model diversity was not " +
-    "established.\n\n" +
-    "`/setup-pstack` prints or updates the sheet when the user asks to configure explicit tier overrides or turn off " +
-    "the `SessionStart` hook. Antigravity accepts `flash_lite`; the Copilot sheet checker rejects underscores " +
-    "in model IDs and does not apply to Antigravity."
+    "omit `Model` (`inherit`) unless the user configured an explicit override.\n" +
+    `- Diverse-model panels (${panelSkills(models)}): the adversarial signal comes from model diversity. ` +
+    "When the user has configured a panel list in the sheet, pass each entry that is in `invoke_subagent`'s `Model` " +
+    "enum (omitting `Model` for `inherit`, `inherit-parent`, or `auto`). Do not fan out across `pro`, `flash`, and " +
+    "`flash_lite` to simulate diversity, and do not invent model choices; when no panel list is configured in the " +
+    "sheet, keep the panel on the parent model (omit `Model`) and report that model diversity was not established. " +
+    "When a panel runs only models from one family (for example, all Gemini models), report that cross-family " +
+    "diversity was not established.\n\n" +
+    "`/setup-pstack` prints or updates the sheet when the user asks to configure explicit model or tier overrides or " +
+    "turn off the `SessionStart` hook. Antigravity accepts `flash_lite` and exact display names from " +
+    "`invoke_subagent`'s `Model` enum; the Copilot sheet checker rejects underscores, spaces, uppercase letters, and " +
+    "parentheses in model IDs and does not apply to Antigravity."
   );
 }
 

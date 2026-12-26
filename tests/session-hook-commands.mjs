@@ -67,7 +67,7 @@ export const COMMAND_HOOKS = {
     sheet: everyRoleSheet("minimax-m3"),
   },
   // The sheet cases' only role lines, `bug-fix: configured-model` and one
-  // holding a NUL, are no Antigravity tier, so the hook ignores bug-fix.
+  // holding a NUL, are no accepted Antigravity Model value, so the hook ignores bug-fix.
   Antigravity: {
     command: JSON.parse(read("hooks.json"))["pstack-routing"].SessionStart[0].command,
     inPlugin: true,

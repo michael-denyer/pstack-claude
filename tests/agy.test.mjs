@@ -47,10 +47,13 @@ describe("agy-tools.md Model names", () => {
     expect(mapping).toContain(section);
   });
 
-  test("keeps agents off the protected model sheet and defaults panels to inherit", () => {
+  test("keeps agents off the protected model sheet, allows specific Model enum values, and defaults panels to inherit", () => {
     expect(section).toContain("system protection boundary");
     expect(section).toContain("do not read or write it directly");
     expect(section).toContain("omit `Model`");
+    expect(section).toContain("specific model display names");
+    expect(section).toContain("`Gemini`, `Claude`, `GPT-*`, or `Orchestrator (...)` display names");
+    expect(section).toContain("not in `invoke_subagent`'s `Model` enum in this session");
     expect(section).toContain("Do not fan out across `pro`, `flash`, and `flash_lite`");
   });
 });

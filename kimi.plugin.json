@@ -1,6 +1,6 @@
 {
   "name": "pstack",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "pstack workflows for Kimi Code CLI",
   "homepage": "https://github.com/michael-denyer/pstack-claude",
   "license": "MIT",

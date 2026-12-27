@@ -92,7 +92,6 @@ describe("declared obligations", () => {
       "Antigravity: wakeUp",
       "Kimi Code CLI: reflect",
       "Kimi Code CLI: wakeUp",
-      "Grok Build: reflect",
       "DeepSeek Harness: wakeUp",
       "OpenCode 2: wakeUp",
       "Vibe: reflect",

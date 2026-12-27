@@ -38,9 +38,13 @@ export default {
   envOptOut: "none",
   mapping: "grok.md",
   modelNames: grokModelNamesSection,
+  skillPreambles: true,
   windowsHook: { form: "none", why: "no hook: the routing instruction ships as the grok/skills/pstack-routing skill" },
   sheetReaders: { none: "no code reads the sheet: grok.md tells the agent to read it before a role-model skill" },
-  reflect: { unknown: "grok.md has no reflect row and names no folder Grok Build loads project skills from" },
+  reflect: {
+    folder: ".grok/skills/<skill>/",
+    stated: "Put an edited copy in `.grok/skills/<skill>/` for the project",
+  },
   sessionHookOff: { form: "none", why: "no hook: grok.md says `session hook: off` does not suppress the routing skill's description" },
   wakeUp: [
     { when: "an interactive session", answer: "able", stated: "count an interactive session as able to wake itself while it stays open" },

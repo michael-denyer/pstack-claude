@@ -19,7 +19,14 @@ function readSkills() {
   return readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => {
     const path = join(skillsDir, entry.name, "SKILL.md");
     const { metadata, body } = readFrontmatter(path);
-    return { id: `pstack-${entry.name}`, name: metadata.name, description: metadata.description, path, content: body };
+    return {
+      id: `pstack-${entry.name}`,
+      name: metadata.name,
+      description: metadata.description,
+      path,
+      content: body,
+      autoinvoke: entry.name === "setup-pstack",
+    };
   });
 }
 

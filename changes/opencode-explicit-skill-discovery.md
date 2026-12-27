@@ -1,0 +1,1 @@
+OpenCode lists only `pstack-setup-pstack` in the model's default PStack skill catalog. The other bundled skills still load by name, including `pstack-poteto-mode` when the SessionStart instructions route a task through it.

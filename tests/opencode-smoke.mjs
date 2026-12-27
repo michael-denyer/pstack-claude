@@ -8,7 +8,7 @@
 //   KEEP=1 node tests/opencode-smoke.mjs  # keep the temp dir; a failed run always keeps it
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -22,10 +22,7 @@ const rawBin = process.env.OPENCODE || "opencode";
 const bin = /[\\/]/.test(rawBin) ? resolve(rawBin) : rawBin;
 const keep = process.env.KEEP === "1";
 
-const expectedSkillIds = readdirSync(join(pluginRoot, "skills"), { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && existsSync(join(pluginRoot, "skills", entry.name, "SKILL.md")))
-  .map((entry) => `pstack-${entry.name}`)
-  .sort();
+const expectedSkillIds = ["pstack-setup-pstack"];
 
 const expectedAgentIds = readdirSync(join(pluginRoot, "agents"))
   .filter((name) => name.endsWith(".md"))
@@ -37,7 +34,7 @@ const expectedAgentIds = readdirSync(join(pluginRoot, "agents"))
   })
   .sort();
 
-function sseReply() {
+function sseReply(skill) {
   const chunk = (delta, finish = null) => ({
     id: "probe",
     object: "chat.completion.chunk",
@@ -45,7 +42,16 @@ function sseReply() {
     model: "probe",
     choices: [{ index: 0, delta, finish_reason: finish }],
   });
-  return [chunk({ role: "assistant", content: "DONE" }), chunk({}, "stop")]
+  const delta = skill ? {
+    role: "assistant",
+    tool_calls: [{
+      index: 0,
+      id: `call_${skill}`,
+      type: "function",
+      function: { name: "skill", arguments: JSON.stringify({ id: skill }) },
+    }],
+  } : { role: "assistant", content: "DONE" };
+  return [chunk(delta), chunk({}, skill ? "tool_calls" : "stop")]
     .map((event) => `data: ${JSON.stringify(event)}\n\n`)
     .join("") + "data: [DONE]\n\n";
 }
@@ -61,6 +67,10 @@ function systemText(body) {
     .filter((msg) => msg.role === "system")
     .map((msg) => messageText(msg.content))
     .join("\n");
+}
+
+function toolResults(body) {
+  return (body.messages ?? []).filter((msg) => msg.role === "tool").map((msg) => messageText(msg.content));
 }
 
 function findTool(body, name) {
@@ -83,8 +93,8 @@ function completionRequest(bodies, prompt) {
 
 function assertCatalog(req, label) {
   const sys = systemText(req);
-  const missingSkills = expectedSkillIds.filter((id) => !sys.includes(`<id>${id}</id>`));
-  assert.deepEqual(missingSkills, [], `${label}: missing skills from OpenCode system skill catalog: ${missingSkills.join(", ")}`);
+  const listedSkills = Array.from(sys.matchAll(/<id>(pstack-[^<]+)<\/id>/g), (match) => match[1]);
+  assert.deepEqual(listedSkills, expectedSkillIds, `${label}: PStack skills in the OpenCode system catalog`);
 
   const subagent = findTool(req, "subagent");
   assert.ok(subagent, `${label}: subagent tool missing from completion request`);
@@ -170,7 +180,15 @@ const server = createServer((req, res) => {
     }
     writeFileSync(join(evidence, `${activeLabel}-requests.json`), `${JSON.stringify(requests, null, 2)}\n`);
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.end(sseReply());
+    const body = requests.at(-1);
+    const results = toolResults(body);
+    let skill;
+    if (findTool(body, "skill")) {
+      if (activeLabel === "enabled" && results.length === 0) skill = "pstack-poteto-mode";
+      if (activeLabel === "enabled" && results.length === 1 && results[0].includes("# Poteto mode")) skill = "pstack-how";
+      if (activeLabel === "hook-off" && results.length === 0) skill = "pstack-how";
+    }
+    res.end(sseReply(skill));
   });
 });
 
@@ -210,7 +228,7 @@ try {
 
   const runArgs = [bin, "run", "--standalone", "--auto", "--model", "probe/probe", PROMPT];
 
-  // 2. Live run with plugin enabled: mandate in system message + every skill & agent + reply text.
+  // 2. Live run with plugin enabled: mandate and discoverable skill in system message, bundled agents, and reply text.
   activeLabel = "enabled";
   const run1 = await runCommand("enabled", runArgs);
   assert.equal(run1.code, 0, `enabled run failed (exit ${run1.code}):\n${run1.stdout}\n${run1.stderr}`);
@@ -219,6 +237,10 @@ try {
   const { sys: sys1, subagent } = assertCatalog(req1, "enabled");
   assert.ok(sys1.includes("You have pstack."), "routing mandate missing from enabled system message");
   assert.ok(sys1.includes("references/opencode-tools.md"), "mapping pointer missing from enabled system message");
+  const routed = requests.flatMap(toolResults);
+  assert.ok(routed.some((text) => text.includes("# Poteto mode") && text.includes("references/opencode-tools.md")), "named Poteto load did not return its instructions");
+  assert.ok(routed.some((text) => text.includes("# How")), "named pstack-how load failed after Poteto");
+  console.log("PASS: startup mandate, named Poteto load, and named pstack-how load");
 
   // 3. subagent tool schema matches opencode-tools.md's documented contract.
   const props = subagent.parameters?.properties ?? {};
@@ -230,7 +252,7 @@ try {
     assert.ok(!Object.hasOwn(props, absent), `subagent tool unexpectedly gained Claude-only parameter: ${absent}`);
   }
   console.log(
-    `PASS: plugin loaded, mandate + ${expectedSkillIds.length} skills + ${expectedAgentIds.length} agents + subagent schema verified (${requests.length} requests)`,
+    `PASS: plugin loaded, mandate + ${expectedSkillIds.join(", ")} + ${expectedAgentIds.length} agents + subagent schema verified (${requests.length} requests)`,
   );
 
   // 4. Session listing (JSON) matches the run directory.
@@ -268,7 +290,8 @@ try {
   const req2 = completionRequest(requests, PROMPT);
   const { sys: sys2 } = assertCatalog(req2, "hook-off");
   assert.ok(!sys2.includes("You have pstack."), "routing mandate leaked when session hook: off is set");
-  console.log(`PASS: models list and session hook: off verified (${expectedSkillIds.length} skills, ${expectedAgentIds.length} agents kept)`);
+  assert.ok(requests.flatMap(toolResults).some((text) => text.includes("# How")), "direct named pstack-how load failed with the hook off");
+  console.log(`PASS: models list and session hook: off verified (${expectedSkillIds.join(", ")} and ${expectedAgentIds.length} agents kept)`);
 } catch (error) {
   failed = true;
   console.error(`FAIL: ${error.message}`);

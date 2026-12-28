@@ -68,6 +68,16 @@ const encoded = (command) => ["-NoProfile", "-EncodedCommand", Buffer.from(comma
 const without = (file) => (plugin) => rmSync(join(plugin, "hooks", file));
 const holding = (file, text) => (plugin) => writeFileSync(join(plugin, "hooks", file), text);
 
+let codexPowerShellHome;
+function powerShell7Home() {
+  if (codexPowerShellHome) return codexPowerShellHome;
+  const result = spawnSync("pwsh.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$PSHOME"], { encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status !== 0 || !result.stdout.trim()) throw new Error("Could not locate PowerShell 7 for the Codex hook tests");
+  codexPowerShellHome = result.stdout.trim();
+  return codexPowerShellHome;
+}
+
 function runHook({ codexHome, homeSheet, host = "cmd", ...options } = {}) {
   return inFixture({ sheetDir: codexHome ? join("..", "codex home") : ".codex", ...options }, ({ plugin, profile, sheetRoot, env }) => {
     if (homeSheet !== undefined) {
@@ -75,9 +85,10 @@ function runHook({ codexHome, homeSheet, host = "cmd", ...options } = {}) {
       writeSheet(join(profile, ".codex", "pstack-models.md"), homeSheet);
     }
     const command = windowsCommand("Codex").replaceAll("${CLAUDE_PLUGIN_ROOT}", plugin);
+    env.PATH = powerShell7Home();
     env.CLAUDE_PLUGIN_ROOT = plugin;
     if (codexHome !== undefined) env.CODEX_HOME = codexHome ? sheetRoot : "";
-    if (host === "powershell") return spawnSync("powershell.exe", encoded(command), { env, encoding: "utf8" });
+    if (host === "powershell") return spawnSync(join(env.PATH, "pwsh.exe"), encoded(command), { env, encoding: "utf8" });
     return spawnSync(cmdExe, ["/d", "/s", "/c", command], { env, encoding: "utf8", windowsVerbatimArguments: true });
   });
 }
@@ -292,6 +303,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
   const mandate = expectedText("Codex");
 
   test("injects the shared context without a sheet or Bash", () => {
+    expect(windowsCommand("Codex")).toMatch(/^pwsh\.exe /);
     expect(runHook()).toEqual({ status: 0, out: mandate, err: "" });
     const result = runHook({ host: "powershell" });
     expect({ ...result, out: result.out.replaceAll("\r\n", "\n") }).toEqual({ status: 0, out: mandate.replaceAll("\r\n", "\n"), err: "" });
@@ -340,7 +352,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
     test(`fails on runtime argument ${JSON.stringify(arg)}`, () => {
       const script = join(pluginRoot, "hooks/session-start.ps1");
       const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, ...(arg ? [arg] : [])];
-      const r = spawnSync("powershell.exe", args, { encoding: "utf8" });
+      const r = spawnSync(join(powerShell7Home(), "pwsh.exe"), args, { encoding: "utf8" });
       expect({ status: r.status, out: r.stdout, err: r.stderr.trimEnd() }).toEqual({
         status: 2,
         out: "",

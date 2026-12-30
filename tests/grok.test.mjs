@@ -29,12 +29,22 @@ test("Grok transcript skills use scoped ACP history and distinguish an audit fro
     expect(note(skill)).toContain("[Grok history](#session-history)");
   }
   expect(mapping).toContain("<encoded-cwd>/<session-id>/updates.jsonl");
+  expect(mapping).toContain("printing `GROK_SESSION_ID` with `run_terminal_command`");
   expect(mapping).toContain("`/session-info`");
+  expect(mapping).toContain("`session_kind` set to `subagent`");
   expect(mapping).toContain("`.cwd`");
   expect(mapping).toContain("`~/.grok/daemon/run/<name>`");
   expect(mapping).toContain("Never guess by title or recency");
   expect(note("reflect")).toContain("conversation in context");
   expect(note("show-me-your-work")).toContain("audit could not read the transcript");
+  expect(note("show-me-your-work")).toContain("Attention section still apply");
+  expect(note("show-me-your-work")).not.toContain("conversation in context");
+});
+
+test("Grok automate-me looks for a mode skill in Grok's own skill folders", () => {
+  const row = note("automate-me");
+  expect(row).toContain("under `.grok/skills/` and `${GROK_HOME:-~/.grok}/skills/`");
+  expect(row).toContain("Skip project `.claude/skills/`");
 });
 
 test("Grok reflect needs approval before changing the destination of a private skill", () => {

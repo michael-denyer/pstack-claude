@@ -199,6 +199,7 @@ describe("opencode-tools.md", () => {
     expect(row).toContain("`opencode session export <id> > <file>`");
     expect(row).toContain("`info.id`");
     expect(row).toContain("audit could not read the transcript");
+    expect(row).toContain("Attention section still apply");
     expect(row).not.toMatch(/\breflect\b|conversation in context/);
   });
 

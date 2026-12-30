@@ -353,11 +353,14 @@ function gridCase(n: number) {
 function sleepyJava(fakes: string) {
   const java = path.join(fakes, "java.mjs");
   const pidFile = path.join(fakes, "java.pid");
+  // The tests act as soon as pidFile exists, so it must never exist while it is still empty.
+  const partFile = `${pidFile}.part`;
   fs.writeFileSync(
     java,
     `#!/usr/bin/env node\nimport fs from "node:fs";\n` +
       `process.on("SIGTERM", () => {});\n` +
-      `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n` +
+      `fs.writeFileSync(${JSON.stringify(partFile)}, String(process.pid));\n` +
+      `fs.renameSync(${JSON.stringify(partFile)}, ${JSON.stringify(pidFile)});\n` +
       `setTimeout(() => {}, 60_000);\n`,
     { mode: 0o755 },
   );

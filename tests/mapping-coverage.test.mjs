@@ -42,6 +42,7 @@ export const TERMS = [
   { term: "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects", also: ["claude-project-dir.mjs"], row: "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" },
   { term: "`loop`", also: ["/loop"], row: "`loop`" },
   { term: "~/.claude/orchestrate", row: "orchestrate/" },
+  { term: "mcp__", row: "mcp__" },
 ];
 
 const noSkillsFolder = (mapping, runtime) => `${mapping} names no folder ${runtime} loads project skills from`;

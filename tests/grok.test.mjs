@@ -31,7 +31,8 @@ test("Grok transcript skills use scoped ACP history and distinguish an audit fro
   expect(mapping).toContain("<encoded-cwd>/<session-id>/updates.jsonl");
   expect(mapping).toContain("printing `GROK_SESSION_ID` with `run_terminal_command`");
   expect(mapping).toContain("`/session-info`");
-  expect(mapping).toContain("`session_kind` set to `subagent`");
+  expect(mapping).toContain("`session_kind` in `summary.json` starts with `subagent`");
+  expect(note("recall")).toContain("read `GROK_SESSION_ID` before fanning out");
   expect(mapping).toContain("`.cwd`");
   expect(mapping).toContain("`~/.grok/daemon/run/<name>`");
   expect(mapping).toContain("Never guess by title or recency");

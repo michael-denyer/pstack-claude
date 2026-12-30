@@ -192,6 +192,25 @@ describe("OpenCode model names", () => {
 });
 
 describe("opencode-tools.md", () => {
+  test("show-me-your-work requires an active ID and a verified export even when reflect could use context", () => {
+    const row = mapping.split("\n").find((line) => line.startsWith("| `show-me-your-work` |")) ?? "";
+    expect(row).toContain("`OPENCODE_SESSION_ID` is unset or empty");
+    expect(row).toContain("do not export");
+    expect(row).toContain("`opencode session export <id> > <file>`");
+    expect(row).toContain("`info.id`");
+    expect(row).toContain("audit could not read the transcript");
+    expect(row).toContain("Attention section still apply");
+    expect(row).not.toMatch(/\breflect\b|conversation in context/);
+  });
+
+  test("automate-me checks both OpenCode skill roots before mining the update window", () => {
+    const row = mapping.split("\n").find((line) => line.startsWith("| `automate-me` |")) ?? "";
+    expect(row).toContain("`.opencode/skills/`");
+    expect(row).toContain("`${XDG_CONFIG_HOME:-~/.config}/opencode/skills/`");
+    expect(row).toContain("[OpenCode history](#opencode-history)");
+    expect(mapping).toContain("since the last edit");
+  });
+
   test("reflect exports only the active OpenCode session and uses native skill directories", () => {
     const row = mapping.split("\n").find((line) => line.startsWith("| `reflect` |")) ?? "";
     const missing = [

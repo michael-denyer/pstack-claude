@@ -1,9 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateGrokPlugin } from "../tools/harnesses/grok.mjs";
 import { agentSkills } from "../tools/plugin-layout.mjs";
+import { RUNTIMES } from "../tools/runtimes.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "pstack-grok-"));
 const plugin = "plugins/pstack";
@@ -18,6 +19,31 @@ const options = {
   agentSkills: (path) => agentSkills(join(root, path)),
 };
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const runtime = RUNTIMES.find((row) => row.name === "Grok Build");
+const mapping = readFileSync(new URL(`../${runtime.tools}`, import.meta.url), "utf8");
+const note = (skill) => mapping.split("\n").find((line) => line.startsWith(`| \`${skill}\` |`)) ?? "";
+
+test("Grok transcript skills use scoped ACP history and distinguish an audit from reflection", () => {
+  for (const skill of ["automate-me", "recall", "reflect", "show-me-your-work"]) {
+    expect(note(skill)).toContain("[Grok history](#session-history)");
+  }
+  expect(mapping).toContain("<encoded-cwd>/<session-id>/updates.jsonl");
+  expect(mapping).toContain("`/session-info`");
+  expect(mapping).toContain("`.cwd`");
+  expect(mapping).toContain("`~/.grok/daemon/run/<name>`");
+  expect(mapping).toContain("Never guess by title or recency");
+  expect(note("reflect")).toContain("conversation in context");
+  expect(note("show-me-your-work")).toContain("audit could not read the transcript");
+});
+
+test("Grok reflect needs approval before changing the destination of a private skill", () => {
+  const row = note("reflect");
+  expect(row).toContain("`${GROK_HOME:-~/.grok}/skills/<skill>/`");
+  expect(row).toContain("Resolve symlinks");
+  expect(row).toContain("ask for approval before changing destinations");
+  expect(row).toContain("`pstack:<skill>`");
+});
 
 test("Grok packaging requires both skill trees and valid routing frontmatter", () => {
   file("skills/poteto-mode/SKILL.md");

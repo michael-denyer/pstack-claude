@@ -118,11 +118,10 @@ export const DECLARED = {
     unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   "Grok Build": {
-    words: { "pstack:poteto-agent": "`pstack:poteto-agent`" },
+    words: { "pstack:poteto-agent": "`pstack:poteto-agent`", ".claude/skills": "`.grok/skills/`" },
     unmapped: {
       "plugin-dev": noPluginDev("grok.md", "Grok Build"),
       "CLAUDE.md": "grok.md names no instruction file Grok Build reads in place of `CLAUDE.md`",
-      ".claude/skills": noSkillsFolder("grok.md", "Grok Build"),
     },
   },
   "DeepSeek Harness": {
@@ -257,7 +256,6 @@ describe("declared mapping coverage", () => {
       "Kimi Code CLI: mcp__",
       "Grok Build: plugin-dev",
       "Grok Build: CLAUDE.md",
-      "Grok Build: .claude/skills",
       "DeepSeek Harness: plugin-dev",
       "DeepSeek Harness: CLAUDE.md",
       "DeepSeek Harness: ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects",

@@ -45,7 +45,6 @@ export const TERMS = [
   { term: "mcp__", row: "mcp__" },
 ];
 
-const MCP_DESKTOP_ONLY = "the skills name one `mcp__` tool, `mcp__ccd_turn__update_plan`, and only for the Claude desktop app";
 const noSkillsFolder = (mapping, runtime) => `${mapping} names no folder ${runtime} loads project skills from`;
 const noPluginDev = (mapping, runtime) => `${mapping} does not say whether ${runtime} can load the Claude Code plugin \`plugin-dev:skill-development\``;
 
@@ -73,16 +72,11 @@ const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`)
 // has no row for, each with the reason. A row with no entry answers every term.
 export const DECLARED = {
   Freehand: {
-    unmapped: {
-      ".claude/skills": "freehand-tools.md gives Freehand's own project and user skill directories",
-      mcp__: MCP_DESKTOP_ONLY,
-    },
+    unmapped: { ".claude/skills": "freehand-tools.md gives Freehand's own project and user skill directories" },
   },
   Codex: {
     words: { "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "`claude-project-dir.mjs`" },
-    unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
-  Pi: { unmapped: { mcp__: MCP_DESKTOP_ONLY } },
   "GitHub Copilot": {
     words: {
       "`loop`": "`/loop`",
@@ -96,7 +90,6 @@ export const DECLARED = {
   },
   Muse: {
     words: { "the `Agent` tool": "the `Agent`/`Task` tool", "pstack:poteto-agent": "`pstack:poteto-agent`" },
-    unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   "MiniMax Code": {
     words: { "`loop`": "`self_reminder`, set again after each check", "pstack:poteto-agent": "`pstack:poteto-agent`" },
@@ -111,11 +104,9 @@ export const DECLARED = {
       "pstack:comment-sicko": "`/references/agents/comment-sicko.md`",
       ".claude/skills": "`.claude/skills`",
     },
-    unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   "Kimi Code CLI": {
     words: { "`loop`": "`CronCreate`", "the `Skill` tool": "the `Skill` tool", "the `Agent` tool": "the `Agent`/`Task` tool" },
-    unmapped: { mcp__: MCP_DESKTOP_ONLY },
   },
   "Grok Build": {
     words: { "pstack:poteto-agent": "`pstack:poteto-agent`", ".claude/skills": "`.grok/skills/`" },
@@ -137,10 +128,8 @@ export const DECLARED = {
       "plugin-dev": noPluginDev("dsh-tools.md", "DeepSeek Harness"),
       "CLAUDE.md": "dsh-tools.md names no instruction file DeepSeek Harness reads in place of `CLAUDE.md`",
       "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects": "dsh-tools.md names no place DeepSeek Harness keeps session transcripts",
-      mcp__: MCP_DESKTOP_ONLY,
     },
   },
-  "OpenCode 2": { unmapped: { mcp__: MCP_DESKTOP_ONLY } },
   Vibe: {
     words: {
       AskUserQuestion: "`ask_user_question`",
@@ -156,7 +145,6 @@ export const DECLARED = {
         "vibe-tools.md names `${VIBE_HOME:-~/.vibe}/AGENTS.md` only as the place to reference the model sheet, and no project file " +
         "Vibe reads in place of `CLAUDE.md`",
       ".claude/skills": noSkillsFolder("vibe-tools.md", "Vibe"),
-      mcp__: MCP_DESKTOP_ONLY,
     },
   },
 };
@@ -249,24 +237,15 @@ describe("declared mapping coverage", () => {
   test("the unmapped terms are the ones listed here", () => {
     const pairs = RUNTIMES.flatMap((runtime) => Object.keys(DECLARED[runtime.name]?.unmapped ?? {}).map((term) => `${runtime.name}: ${term}`));
     expect(pairs).toEqual([
-      "Codex: mcp__",
-      "Pi: mcp__",
-      "Muse: mcp__",
-      "OMP: mcp__",
-      "Kimi Code CLI: mcp__",
       "Grok Build: plugin-dev",
       "Grok Build: CLAUDE.md",
       "DeepSeek Harness: plugin-dev",
       "DeepSeek Harness: CLAUDE.md",
       "DeepSeek Harness: ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects",
-      "DeepSeek Harness: mcp__",
-      "OpenCode 2: mcp__",
       "Vibe: plugin-dev",
       "Vibe: CLAUDE.md",
       "Vibe: .claude/skills",
-      "Vibe: mcp__",
       "Freehand: .claude/skills",
-      "Freehand: mcp__",
     ]);
   });
 });

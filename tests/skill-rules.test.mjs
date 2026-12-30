@@ -152,7 +152,7 @@ const rules = [
   {
     source: "#387 desktop app plan tool is named",
     file: "poteto-mode/SKILL.md",
-    phrase: "In the Claude desktop app, `mcp__ccd_turn__update_plan` asks for items of about seven words.",
+    phrase: "In the Claude desktop app, the `ccd_turn` server's `update_plan` tool asks for items of about seven words.",
   },
   {
     source: "#387 desktop app keeps the verbatim checklist",

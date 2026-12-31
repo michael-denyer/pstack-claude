@@ -165,6 +165,8 @@ uvx zizmor@1.33.1 --persona pedantic --min-severity low --collect default -- .
 
 ## Dependency updates
 
+The `SkillEvaluator (advisory)` job never fails your PR. When you change `plugins/pstack/`, it runs [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator)'s static checks and security scan on the base and on your change, and annotates the findings of medium severity or above that only your change has. Many of its rules match ordinary text, such as `return prompt` in a script or a `git push --force` that a skill warns about, so judge each finding and do not reword upstream text to silence one. The full reports are in the run's `skill-evaluator-reports` artifact.
+
 Dependabot keeps the pinned action SHAs current. The vendored scripts' one runtime dependency (`commander`) follows upstream's pin and moves with `tools/sync.mjs`; `osv-scanner` scans every `bun.lock` weekly, so a CVE still surfaces. The root `bun.lock` pins `typebox`, which the generator and the Pi extension tests import, and `plugins/bun.lock` pins the copy of Pi the tests load. If you bump either by hand, run `bun install` in its directory and commit the resulting `bun.lock` in the same change.
 
 ## Releasing

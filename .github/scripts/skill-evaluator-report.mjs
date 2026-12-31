@@ -33,27 +33,51 @@ function readScan(side) {
   const partial = results.filter((result) => result.incomplete_scans?.length).length;
   const findings = results
     .flatMap((result) => result.findings ?? [])
-    .map((finding) => ({ ...finding, file_path: finding.file_path?.replace(`${scanRoot}/`, "") }))
+    .map((finding) => ({ ...finding, file_path: pathInPlugin(finding), severity: severityOf(finding) }))
     .map((finding) => ({ ...finding, source: sourceLine(side, finding) }));
-  return { findings: [...findings, ...results.flatMap(unreadFiles)], partial };
+  const omitted = results.reduce((sum, result) => sum + omittedEntries(result), 0);
+  return { findings: [...findings, ...results.flatMap(incompleteEntries)], partial, omitted };
 }
 
-// The scanners list what they could not read, such as an archive nested too
+// A finding on the plugin as a whole has the scan root as its path, and no file.
+const pathInPlugin = ({ file_path }) => (file_path === scanRoot ? null : file_path?.replace(`${scanRoot}/`, ""));
+
+// SkillEvaluator rates its note on the folders that it skips, such as
+// node_modules, as low. Their files are unread, so the note is listed as well.
+const severityOf = ({ check_name, severity }) => (check_name === "plugin_unscanned_folders" ? "medium" : severity);
+
+const incomplete = (where, source) => ({
+  category: "COVERAGE",
+  severity: "medium",
+  check_name: "Partial scan",
+  message: `The scan is incomplete ${where}.`,
+  source,
+});
+
+// The scanners list where a scan is incomplete, such as at an archive nested too
 // deep. A new entry is reported like a finding, because a change could hide text
-// there. A reference_resolution entry is only a link that leads out of a skill.
-function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [] }) {
-  const entries = (skillspector_completeness?.records ?? [])
+// there. The message quotes the entry, because what the path stands for depends
+// on the reason. The report does not say which skill a path belongs to.
+//
+// A reference_missing entry is a link that matches no file, and a
+// reference_unresolved entry is one that matches several. Neither says that a
+// file was not read.
+const LINK_ONLY = ["reference_missing", "reference_unresolved"];
+function incompleteEntries({ skillspector_completeness, semgrep_unparsed_files = [] }) {
+  return (skillspector_completeness?.records ?? [])
     .flatMap((record) => record.ledger_exceptions)
-    .filter(({ phase }) => phase !== "reference_resolution")
-    .map(({ path, reason_code }) => `${path} (${reason_code})`)
-    .concat(semgrep_unparsed_files.map((path) => `${path} (semgrep)`));
-  return [...new Set(entries)].map((entry) => ({
-    category: "COVERAGE",
-    severity: "medium",
-    check_name: "Partial scan",
-    message: `Not scanned in full: ${entry}`,
-    source: entry,
-  }));
+    .filter(({ reason_code }) => !LINK_ONLY.includes(reason_code))
+    .concat(semgrep_unparsed_files.map((path) => ({ path, reason_code: "semgrep_unparsed" })))
+    .map(({ path, start_line, reason_code }) => {
+      const place = start_line ? `${path}:${start_line}` : path;
+      return incomplete(`at ${place}, relative to its skill or the plugin (${reason_code})`, `${path} ${reason_code}`);
+    });
+}
+
+// The report leaves entries out of a list that is too long, and counts them.
+function omittedEntries({ skillspector_completeness, semgrep_unparsed_files_omitted = 0 }) {
+  const records = skillspector_completeness?.records ?? [];
+  return records.reduce((sum, record) => sum + (record.omitted_exceptions ?? 0), semgrep_unparsed_files_omitted);
 }
 
 // SkillSpector, the security scanner, counts every line break that Python's
@@ -105,6 +129,7 @@ function compare() {
   const base = readScan("base");
   const head = readScan("head");
   const added = newFindings(base.findings, head.findings);
+  if (head.omitted > base.omitted) added.push(incomplete(`in ${head.omitted} more places, which the report does not name`));
   const listed = LISTED.flatMap((severity) => added.filter((finding) => finding.severity === severity));
   const minor = added.length - listed.length;
   const summary = listed.length

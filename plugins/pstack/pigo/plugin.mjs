@@ -5,15 +5,15 @@
 //   - skill: returns a pstack skill's instructions by name, the same content
 //     the skill's slash command expands to, with the skill directory named so
 //     relative references resolve.
-//   - todo_write: replaces the session's Markdown checklist with a structured
-//     todo list kept in this plugin process.
+//   - todo_write: takes the complete todo list on each call and returns it as a
+//     checklist, in place of the session's own Markdown one.
 //   - ask_user_question: asks the user structured questions. It sends the host
 //     a ui/ask JSON-RPC request and waits for the REPL or TUI dialog to answer;
 //     a headless session has no UI, so the host returns an error instead.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -116,37 +116,34 @@ const MANIFEST = {
 function skillsDir() {
   if (process.env.PIGO_SKILLS_DIR) return process.env.PIGO_SKILLS_DIR;
   try {
-    const installed = process.argv[1] ? resolve(process.argv[1]) : "";
-    if (installed) {
-      const config = JSON.parse(readFileSync(join(dirname(installed), "pstack.json"), "utf8"));
-      if (typeof config.skillsDir === "string" && config.skillsDir) return config.skillsDir;
-    }
+    const config = JSON.parse(readFileSync(join(dirname(process.argv[1]), "pstack.json"), "utf8"));
+    if (typeof config.skillsDir === "string" && config.skillsDir) return config.skillsDir;
   } catch {
     // no installer config beside the plugin; fall through to pigo's default
   }
   return join(homedir(), ".agents", "skills");
 }
 
-function skillPath(name) {
-  const dir = skillsDir();
-  const nested = join(dir, name, "SKILL.md");
+function isFile(path) {
   try {
-    if (statSync(nested).isFile()) return { path: nested, base: join(dir, name) };
+    return statSync(path).isFile();
   } catch {
-    // fall through to the flat layout
+    return false;
   }
-  const flat = join(dir, `${name}.md`);
-  try {
-    if (statSync(flat).isFile()) return { path: flat, base: dir };
-  } catch {
-    // not found
-  }
-  return null;
 }
 
-function stripFrontmatter(text) {
-  const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
-  return match ? text.slice(match[0].length) : text;
+function skillPath(name) {
+  const dir = skillsDir();
+  const layouts = [
+    { path: join(dir, name, "SKILL.md"), base: join(dir, name) },
+    { path: join(dir, `${name}.md`), base: dir },
+  ];
+  return layouts.find(({ path }) => isFile(path));
+}
+
+// Returns the frontmatter with its --- fences, or "" when the text has none.
+function frontmatterOf(text) {
+  return /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text)?.[0] ?? "";
 }
 
 function callSkill(args) {
@@ -170,28 +167,26 @@ function callSkill(args) {
     return { content: `skill "${raw}" is not installed under ${skillsDir()}.${hint}`, isError: true };
   }
   const text = readFileSync(found.path, "utf8");
-  let body = stripFrontmatter(text).trim();
+  const frontmatter = frontmatterOf(text);
+  let body = text.slice(frontmatter.length).trim();
   // pigo leaves such a skill out of <available_skills>, for its user to start.
-  if (/^disable-model-invocation:[ \t]*true[ \t]*\r?$/m.test(text.slice(0, text.length - stripFrontmatter(text).length))) {
+  if (/^disable-model-invocation:[ \t]*true[ \t]*\r?$/m.test(frontmatter)) {
     return { content: `skill "${raw}" can only be started by the user, with /${raw}. Ask them to run it.`, isError: true };
   }
   const extra = typeof args?.args === "string" ? args.args.trim() : "";
-  if (extra) body = body.includes("$ARGUMENTS") ? body.replaceAll("$ARGUMENTS", extra) : `${body}\n\n${extra}`;
+  if (extra) body = body.includes("$ARGUMENTS") ? body.replaceAll("$ARGUMENTS", () => extra) : `${body}\n\n${extra}`;
   return { content: `Base directory for this skill: ${found.base}\n\n${body}` };
 }
 
-let todos = [];
+const TODO_MARKS = new Map([["in_progress", "[~]"], ["completed", "[x]"]]);
 
 function callTodoWrite(args) {
-  const list = Array.isArray(args?.todos) ? args.todos : [];
-  todos = list
+  const todos = Array.isArray(args?.todos) ? args.todos : [];
+  const lines = todos
     .filter((item) => item && typeof item.content === "string")
-    .map((item) => ({
-      content: item.content,
-      status: ["pending", "in_progress", "completed"].includes(item.status) ? item.status : "pending",
-    }));
-  const lines = todos.map((item) => `${item.status === "completed" ? "[x]" : item.status === "in_progress" ? "[~]" : "[ ]"} ${item.content}`);
-  return { content: lines.length ? `Updated ${todos.length} todo${todos.length === 1 ? "" : "s"}:\n${lines.join("\n")}` : "Cleared the todo list." };
+    .map((item) => `${TODO_MARKS.get(item.status) ?? "[ ]"} ${item.content}`);
+  if (!lines.length) return { content: "Cleared the todo list." };
+  return { content: `Updated ${lines.length} todo${lines.length === 1 ? "" : "s"}:\n${lines.join("\n")}` };
 }
 
 function write(message) {
@@ -204,10 +199,6 @@ function reply(id, result) {
 
 function replyError(id, code, message) {
   write({ jsonrpc: "2.0", id, error: { code, message } });
-}
-
-function replyResultError(id, message) {
-  reply(id, { content: message, isError: true });
 }
 
 // Requests this plugin sends to the pigo host (currently only ui/ask) while a
@@ -304,7 +295,7 @@ function handle(message) {
     // the line reader stays free for the host's response.
     callTool(params?.name, params?.arguments ?? {})
       .then((result) => reply(id, result))
-      .catch((error) => replyResultError(id, `tool call failed: ${error.message}`));
+      .catch((error) => reply(id, { content: `tool call failed: ${error.message}`, isError: true }));
     return;
   }
   if (id !== undefined) replyError(id, -32601, `method not found: ${method}`);

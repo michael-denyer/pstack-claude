@@ -142,7 +142,7 @@ const EXECUTORS = {
     const current = () => {
       try {
         const runnable = ctx.platform === "win32" || (statSync(step.to).mode & 0o111) !== 0;
-        return runnable && readFileSync(step.to, "utf8") === source && existsSync(step.config) && readFileSync(step.config, "utf8") === config;
+        return runnable && readFileSync(step.to, "utf8") === source && readFileSync(step.config, "utf8") === config;
       } catch {
         return false;
       }

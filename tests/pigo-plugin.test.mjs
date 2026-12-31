@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const plugin = fileURLToPath(new URL("../plugins/pstack/pigo/plugin.mjs", import.meta.url));
@@ -21,6 +22,23 @@ async function call(requests, env = {}) {
   child.stdin.end();
   const code = await closed;
   return { code, err, replies: out.split("\n").filter(Boolean).map((line) => JSON.parse(line)) };
+}
+
+// Keeps the plugin running, so a test can answer the requests it sends, as pigo does.
+function session() {
+  const child = spawn(process.execPath, [plugin], { stdio: ["pipe", "pipe", "pipe"] });
+  const inbox = [];
+  createInterface({ input: child.stdout }).on("line", (line) => inbox.push(JSON.parse(line)));
+  const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+  const waitFor = async (predicate) => {
+    for (let i = 0; i < 200; i++) {
+      const found = inbox.find(predicate);
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error("timed out waiting for a plugin message");
+  };
+  return { child, send, waitFor };
 }
 
 describe("pstack pigo plugin", () => {
@@ -94,6 +112,21 @@ describe("pstack pigo plugin", () => {
     }
   });
 
+  test("skill puts arguments into $ARGUMENTS exactly as given", async () => {
+    const skills = mkdtempSync(join(tmpdir(), "pstack-pigo-args-"));
+    try {
+      mkdirSync(join(skills, "echo"));
+      writeFileSync(join(skills, "echo", "SKILL.md"), "---\nname: echo\ndescription: d\n---\nRun $ARGUMENTS now.\n");
+      const args = "x$&y$$z$'";
+      const { replies } = await call([
+        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "skill", arguments: { name: "echo", args } } },
+      ], { PIGO_SKILLS_DIR: skills });
+      expect(replies[0].result.content).toContain(`Run ${args} now.`);
+    } finally {
+      rmSync(skills, { recursive: true, force: true });
+    }
+  });
+
   test("todo_write replaces the list and reports the statuses", async () => {
     const { replies } = await call([
       {
@@ -109,26 +142,7 @@ describe("pstack pigo plugin", () => {
   });
 
   test("ask_user_question sends ui/ask to the host and returns the answers", async () => {
-    const child = spawn(process.execPath, [plugin], { stdio: ["pipe", "pipe", "pipe"] });
-    const inbox = [];
-    let buffer = "";
-    child.stdout.on("data", (chunk) => {
-      buffer += chunk;
-      let at;
-      while ((at = buffer.indexOf("\n")) >= 0) {
-        inbox.push(JSON.parse(buffer.slice(0, at)));
-        buffer = buffer.slice(at + 1);
-      }
-    });
-    const waitFor = async (predicate) => {
-      for (let i = 0; i < 200; i++) {
-        const found = inbox.find(predicate);
-        if (found) return found;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error("timed out waiting for a plugin message");
-    };
-    const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+    const { child, send, waitFor } = session();
     send({ jsonrpc: "2.0", id: 1, method: "initialize" });
     send({
       jsonrpc: "2.0",
@@ -165,41 +179,27 @@ describe("pstack pigo plugin", () => {
   });
 
   test("ask_user_question reports a host that has no interactive UI, and cancelled questions", async () => {
-    const runAsk = async (reply) => {
-      const child = spawn(process.execPath, [plugin], { stdio: ["pipe", "pipe", "pipe"] });
-      let out = "";
-      child.stdout.on("data", (chunk) => {
-        out += chunk;
-        for (const line of out.split("\n").filter(Boolean)) {
-          const message = JSON.parse(line);
-          if (message.method === "ui/ask") child.stdin.write(`${JSON.stringify(reply(message))}\n`);
-        }
+    const runAsk = async (answer) => {
+      const { child, send, waitFor } = session();
+      send({ jsonrpc: "2.0", id: 1, method: "initialize" });
+      send({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "ask_user_question", arguments: { questions: [{ question: "Q?", options: [{ label: "a" }, { label: "b" }] }] } },
       });
-      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`);
-      child.stdin.write(
-        `${JSON.stringify({
-          jsonrpc: "2.0",
-          id: 2,
-          method: "tools/call",
-          params: { name: "ask_user_question", arguments: { questions: [{ question: "Q?", options: [{ label: "a" }, { label: "b" }] }] } },
-        })}\n`,
-      );
-      for (let i = 0; i < 200; i++) {
-        const line = out.split("\n").find((l) => l.includes('"id":2'));
-        if (line) {
-          child.kill();
-          return JSON.parse(line).result;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error("timed out");
+      const asked = await waitFor((m) => m.method === "ui/ask");
+      send({ jsonrpc: "2.0", id: asked.id, ...answer });
+      const { result } = await waitFor((m) => m.id === 2);
+      child.kill();
+      return result;
     };
-    expect(await runAsk((m) => ({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "ui/ask unavailable" } }))).toEqual({
+    expect(await runAsk({ error: { code: -32000, message: "ui/ask unavailable" } })).toEqual({
       content:
         "ask_user_question needs an interactive UI, and this session's host refused the question (ui/ask unavailable). Ask the user in plain text instead and wait for the reply.",
       isError: true,
     });
-    expect(await runAsk((m) => ({ jsonrpc: "2.0", id: m.id, result: { cancelled: true } }))).toEqual({
+    expect(await runAsk({ result: { cancelled: true } })).toEqual({
       content: "The user dismissed the question without answering.",
     });
   });

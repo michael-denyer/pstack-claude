@@ -1,7 +1,6 @@
 import { isAbsolute, join, resolve, sep } from "node:path";
 
 const REPO = "michael-denyer/pstack-claude";
-
 const SKILLS_LABEL =
   "~/.agents/skills (Gemini CLI, Prime Agent, DeepSeek Harness, skills-only Codex)";
 

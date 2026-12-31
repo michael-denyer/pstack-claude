@@ -36,7 +36,7 @@ function readScan(side) {
     .map((finding) => ({ ...finding, file_path: pathInPlugin(finding), severity: severityOf(finding) }))
     .map((finding) => ({ ...finding, source: sourceLine(side, finding) }));
   const omitted = results.reduce((sum, result) => sum + omittedEntries(result), 0);
-  return { findings: [...findings, ...results.flatMap(unreadFiles)], partial, omitted };
+  return { findings: [...findings, ...results.flatMap(incompleteEntries)], partial, omitted };
 }
 
 // A finding on the plugin as a whole has the scan root as its path, and no file.
@@ -46,30 +46,32 @@ const pathInPlugin = ({ file_path }) => (file_path === scanRoot ? null : file_pa
 // node_modules, as low. Their files are unread, so the note is listed as well.
 const severityOf = ({ check_name, severity }) => (check_name === "plugin_unscanned_folders" ? "medium" : severity);
 
-const unread = (entry) => ({
+const incomplete = (where, source) => ({
   category: "COVERAGE",
   severity: "medium",
   check_name: "Partial scan",
-  message: `Not scanned in full: ${entry}`,
-  source: entry,
+  message: `The scan is incomplete ${where}.`,
+  source,
 });
 
-// The scanners list what they could not read, such as an archive nested too
+// The scanners list where a scan is incomplete, such as at an archive nested too
 // deep. A new entry is reported like a finding, because a change could hide text
-// there. The report does not say which skill a path belongs to.
+// there. The message quotes the entry, because what the path stands for depends
+// on the reason. The report does not say which skill a path belongs to.
 //
-// A reference_resolution entry has the path of the file that holds the link. A
-// link that matches no file, or more than one, leaves no file unread, and
-// SkillSpector does not count these two reasons as incomplete either.
+// A reference_missing entry is a link that matches no file, and a
+// reference_unresolved entry is one that matches several. Neither says that a
+// file was not read.
 const LINK_ONLY = ["reference_missing", "reference_unresolved"];
-function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [] }) {
-  const entries = (skillspector_completeness?.records ?? [])
+function incompleteEntries({ skillspector_completeness, semgrep_unparsed_files = [] }) {
+  return (skillspector_completeness?.records ?? [])
     .flatMap((record) => record.ledger_exceptions)
     .filter(({ reason_code }) => !LINK_ONLY.includes(reason_code))
-    .map((entry) => (entry.phase === "reference_resolution" ? { ...entry, path: `the target of a link in ${entry.path}` } : entry))
-    .concat(semgrep_unparsed_files.map((path) => ({ path, reason_code: "semgrep" })))
-    .map(({ path, reason_code }) => `${path}, relative to its skill or the plugin (${reason_code})`);
-  return [...new Set(entries)].map(unread);
+    .concat(semgrep_unparsed_files.map((path) => ({ path, reason_code: "semgrep_unparsed" })))
+    .map(({ path, start_line, reason_code }) => {
+      const place = start_line ? `${path}:${start_line}` : path;
+      return incomplete(`at ${place}, relative to its skill or the plugin (${reason_code})`, `${path} ${reason_code}`);
+    });
 }
 
 // The report leaves entries out of a list that is too long, and counts them.
@@ -127,7 +129,7 @@ function compare() {
   const base = readScan("base");
   const head = readScan("head");
   const added = newFindings(base.findings, head.findings);
-  if (head.omitted > base.omitted) added.push(unread(`${head.omitted} more, which the report does not name`));
+  if (head.omitted > base.omitted) added.push(incomplete(`in ${head.omitted} more places, which the report does not name`));
   const listed = LISTED.flatMap((severity) => added.filter((finding) => finding.severity === severity));
   const minor = added.length - listed.length;
   const summary = listed.length

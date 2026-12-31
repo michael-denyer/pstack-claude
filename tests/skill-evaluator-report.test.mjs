@@ -192,7 +192,7 @@ const partialScan = (rows, semgrep_unparsed_files = [], omitted = {}) => ({
   skillspector_completeness: {
     records: [
       {
-        ledger_exceptions: rows.map(([path, phase, reason_code]) => ({ path, phase, reason_code })),
+        ledger_exceptions: rows.map(([path, reason_code, start_line]) => ({ path, reason_code, start_line })),
         omitted_exceptions: omitted.skillspector,
       },
     ],
@@ -201,30 +201,33 @@ const partialScan = (rows, semgrep_unparsed_files = [], omitted = {}) => ({
   semgrep_unparsed_files_omitted: omitted.semgrep,
 });
 
-test("a file that only the change's scan could not read is reported, but not a link that leaves no file unread", () => {
-  const old = ["omp/index.mjs", "static", "static_parse_limit"];
+const incompleteAt = (place, reason) =>
+  `::warning title=SkillEvaluator medium::The scan is incomplete at ${place}, relative to its skill or the plugin (${reason}).\n`;
+
+test("a place where only the change's scan is incomplete is reported as the scanner gives it", () => {
+  const old = ["omp/index.mjs", "static_parse_limit"];
   const { stdout } = run({
     base: partialScan([old], ["hooks/session-start.sh"]),
     head: partialScan(
       [
         old,
-        old,
-        ["a.zip!/n1.zip", "nested_artifact_inspection", "archive_depth_limit"],
-        ["SKILL.md", "reference_resolution", "reference_missing"],
-        ["SKILL.md", "reference_resolution", "reference_unresolved"],
-        ["SKILL.md", "reference_resolution", "referenced_uninspected"],
+        ["a.zip!/n1.zip", "archive_depth_limit"],
+        ["SKILL.md", "reference_missing", 4],
+        ["SKILL.md", "reference_unresolved", 5],
       ],
       ["hooks/session-start.sh", "hooks/new.sh"],
     ),
   });
-  const note = "::warning title=SkillEvaluator medium::Not scanned in full:";
   expect(stdout).toBe(
-    [
-      `${note} a.zip!/n1.zip, relative to its skill or the plugin (archive_depth_limit)`,
-      `${note} the target of a link in SKILL.md, relative to its skill or the plugin (referenced_uninspected)`,
-      `${note} hooks/new.sh, relative to its skill or the plugin (semgrep)`,
-      "",
-    ].join("\n"),
+    incompleteAt("a.zip!/n1.zip", "archive_depth_limit") + incompleteAt("hooks/new.sh", "semgrep_unparsed"),
+  );
+});
+
+test("a second link that was not followed is reported, but not one whose line moved", () => {
+  const links = (...lines) => partialScan(lines.map((line) => ["SKILL.md", "referenced_uninspected", line]));
+  expect(run({ base: links(5), head: links(9) }).stdout).toBe("");
+  expect(run({ base: links(5), head: links(5, 9) }).stdout).toBe(
+    incompleteAt("SKILL.md:5", "referenced_uninspected") + incompleteAt("SKILL.md:9", "referenced_uninspected"),
   );
 });
 
@@ -242,10 +245,10 @@ test("a new folder that the scanners skip is reported, though SkillEvaluator rat
   expect(run({ base: [skipped], head: [skipped] }).stdout).toBe("");
 });
 
-test("unread files that the report has no room to name are reported when their number grows", () => {
+test("places that the report has no room to name are reported when their number grows", () => {
   const omitting = (skillspector, semgrep) => partialScan([], [], { skillspector, semgrep });
   const grown = run({ base: omitting(9, 2), head: omitting(9, 3) });
-  expect(grown.stdout).toContain("Not scanned in full: 12 more, which the report does not name");
+  expect(grown.stdout).toContain("The scan is incomplete in 12 more places, which the report does not name.");
   for (const head of [omitting(9, 2), omitting(8, 2)]) expect(run({ base: omitting(9, 2), head }).stdout).toBe("");
 });
 

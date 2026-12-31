@@ -40,13 +40,18 @@ function readScan(side) {
 
 // The scanners list what they could not read, such as an archive nested too
 // deep. A new entry is reported like a finding, because a change could hide text
-// there. A reference_resolution entry is only a link that leads out of a skill.
-function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [] }) {
-  const entries = (skillspector_completeness?.records ?? [])
+// there. A reference_resolution entry is about the target of a link, not a file
+// that the scanner failed to read. The report does not say which skill a path
+// belongs to, and it leaves entries out when a list is too long.
+function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [], semgrep_unparsed_files_omitted = 0 }) {
+  const records = skillspector_completeness?.records ?? [];
+  const entries = records
     .flatMap((record) => record.ledger_exceptions)
     .filter(({ phase }) => phase !== "reference_resolution")
-    .map(({ path, reason_code }) => `${path} (${reason_code})`)
-    .concat(semgrep_unparsed_files.map((path) => `${path} (semgrep)`));
+    .concat(semgrep_unparsed_files.map((path) => ({ path, reason_code: "semgrep" })))
+    .map(({ path, reason_code }) => `${path}, relative to its skill or the plugin (${reason_code})`);
+  const omitted = records.reduce((sum, record) => sum + (record.omitted_exceptions ?? 0), semgrep_unparsed_files_omitted);
+  if (omitted) entries.push(`${omitted} more, which the report does not name`);
   return [...new Set(entries)].map((entry) => ({
     category: "COVERAGE",
     severity: "medium",

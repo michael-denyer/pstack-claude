@@ -186,19 +186,22 @@ test("a scanner that crashed or timed out is named, instead of showing no findin
   }
 });
 
-test("a file that only the change's scan could not read is reported, but not a link out of a skill", () => {
-  const scan = (rows, semgrep_unparsed_files) => ({
-    incomplete_scans: ["skillspector"],
-    reported_incomplete_scans: ["skillspector"],
-    skillspector_completeness: {
-      records: [{ ledger_exceptions: rows.map(([path, phase, reason_code]) => ({ path, phase, reason_code })) }],
-    },
-    semgrep_unparsed_files,
-  });
+const partialScan = (rows, semgrep_unparsed_files = [], omitted_exceptions = 0) => ({
+  incomplete_scans: ["skillspector"],
+  reported_incomplete_scans: ["skillspector"],
+  skillspector_completeness: {
+    records: [
+      { ledger_exceptions: rows.map(([path, phase, reason_code]) => ({ path, phase, reason_code })), omitted_exceptions },
+    ],
+  },
+  semgrep_unparsed_files,
+});
+
+test("a file that only the change's scan could not read is reported, but not the target of a link", () => {
   const old = ["omp/index.mjs", "static", "static_parse_limit"];
   const { stdout } = run({
-    base: scan([old], ["hooks/session-start.sh"]),
-    head: scan(
+    base: partialScan([old], ["hooks/session-start.sh"]),
+    head: partialScan(
       [
         old,
         old,
@@ -208,13 +211,19 @@ test("a file that only the change's scan could not read is reported, but not a l
       ["hooks/session-start.sh", "hooks/new.sh"],
     ),
   });
+  const note = "::warning title=SkillEvaluator medium::Not scanned in full:";
   expect(stdout).toBe(
     [
-      "::warning title=SkillEvaluator medium::Not scanned in full: a.zip!/n1.zip (archive_depth_limit)",
-      "::warning title=SkillEvaluator medium::Not scanned in full: hooks/new.sh (semgrep)",
+      `${note} a.zip!/n1.zip, relative to its skill or the plugin (archive_depth_limit)`,
+      `${note} hooks/new.sh, relative to its skill or the plugin (semgrep)`,
       "",
     ].join("\n"),
   );
+});
+
+test("unread files that the report has no room to name are reported by their number", () => {
+  const { stdout } = run({ base: partialScan([]), head: partialScan([], [], 12) });
+  expect(stdout).toContain("Not scanned in full: 12 more, which the report does not name");
 });
 
 test("a scanner that could not read every file is compared, with a warning in the summary", () => {

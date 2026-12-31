@@ -186,15 +186,19 @@ test("a scanner that crashed or timed out is named, instead of showing no findin
   }
 });
 
-const partialScan = (rows, semgrep_unparsed_files = [], omitted_exceptions = 0) => ({
+const partialScan = (rows, semgrep_unparsed_files = [], omitted = {}) => ({
   incomplete_scans: ["skillspector"],
   reported_incomplete_scans: ["skillspector"],
   skillspector_completeness: {
     records: [
-      { ledger_exceptions: rows.map(([path, phase, reason_code]) => ({ path, phase, reason_code })), omitted_exceptions },
+      {
+        ledger_exceptions: rows.map(([path, phase, reason_code]) => ({ path, phase, reason_code })),
+        omitted_exceptions: omitted.skillspector,
+      },
     ],
   },
   semgrep_unparsed_files,
+  semgrep_unparsed_files_omitted: omitted.semgrep,
 });
 
 test("a file that only the change's scan could not read is reported, but not the target of a link", () => {
@@ -221,9 +225,11 @@ test("a file that only the change's scan could not read is reported, but not the
   );
 });
 
-test("unread files that the report has no room to name are reported by their number", () => {
-  const { stdout } = run({ base: partialScan([]), head: partialScan([], [], 12) });
-  expect(stdout).toContain("Not scanned in full: 12 more, which the report does not name");
+test("unread files that the report has no room to name are reported when their number grows", () => {
+  const omitting = (skillspector, semgrep) => partialScan([], [], { skillspector, semgrep });
+  const grown = run({ base: omitting(9, 2), head: omitting(9, 3) });
+  expect(grown.stdout).toContain("Not scanned in full: 12 more, which the report does not name");
+  for (const head of [omitting(9, 2), omitting(8, 2)]) expect(run({ base: omitting(9, 2), head }).stdout).toBe("");
 });
 
 test("a scanner that could not read every file is compared, with a warning in the summary", () => {

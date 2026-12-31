@@ -35,30 +35,37 @@ function readScan(side) {
     .flatMap((result) => result.findings ?? [])
     .map((finding) => ({ ...finding, file_path: finding.file_path?.replace(`${scanRoot}/`, "") }))
     .map((finding) => ({ ...finding, source: sourceLine(side, finding) }));
-  return { findings: [...findings, ...results.flatMap(unreadFiles)], partial };
+  const omitted = results.reduce((sum, result) => sum + omittedEntries(result), 0);
+  return { findings: [...findings, ...results.flatMap(unreadFiles)], partial, omitted };
 }
+
+const unread = (entry) => ({
+  category: "COVERAGE",
+  severity: "medium",
+  check_name: "Partial scan",
+  message: `Not scanned in full: ${entry}`,
+  source: entry,
+});
 
 // The scanners list what they could not read, such as an archive nested too
 // deep. A new entry is reported like a finding, because a change could hide text
-// there. A reference_resolution entry is about the target of a link, not a file
-// that the scanner failed to read. The report does not say which skill a path
-// belongs to, and it leaves entries out when a list is too long.
-function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [], semgrep_unparsed_files_omitted = 0 }) {
-  const records = skillspector_completeness?.records ?? [];
-  const entries = records
+// there. The report does not say which skill a path belongs to.
+//
+// A reference_resolution entry names a file with a link whose target is missing
+// or not fully read. A target in the plugin is also scanned as a file.
+function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [] }) {
+  const entries = (skillspector_completeness?.records ?? [])
     .flatMap((record) => record.ledger_exceptions)
     .filter(({ phase }) => phase !== "reference_resolution")
     .concat(semgrep_unparsed_files.map((path) => ({ path, reason_code: "semgrep" })))
     .map(({ path, reason_code }) => `${path}, relative to its skill or the plugin (${reason_code})`);
-  const omitted = records.reduce((sum, record) => sum + (record.omitted_exceptions ?? 0), semgrep_unparsed_files_omitted);
-  if (omitted) entries.push(`${omitted} more, which the report does not name`);
-  return [...new Set(entries)].map((entry) => ({
-    category: "COVERAGE",
-    severity: "medium",
-    check_name: "Partial scan",
-    message: `Not scanned in full: ${entry}`,
-    source: entry,
-  }));
+  return [...new Set(entries)].map(unread);
+}
+
+// The report leaves entries out of a list that is too long, and counts them.
+function omittedEntries({ skillspector_completeness, semgrep_unparsed_files_omitted = 0 }) {
+  const records = skillspector_completeness?.records ?? [];
+  return records.reduce((sum, record) => sum + (record.omitted_exceptions ?? 0), semgrep_unparsed_files_omitted);
 }
 
 // SkillSpector, the security scanner, counts every line break that Python's
@@ -110,6 +117,7 @@ function compare() {
   const base = readScan("base");
   const head = readScan("head");
   const added = newFindings(base.findings, head.findings);
+  if (head.omitted > base.omitted) added.push(unread(`${head.omitted} more, which the report does not name`));
   const listed = LISTED.flatMap((severity) => added.filter((finding) => finding.severity === severity));
   const minor = added.length - listed.length;
   const summary = listed.length

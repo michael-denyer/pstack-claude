@@ -64,7 +64,6 @@ jobs:
       - name: Report the new findings
         continue-on-error: true
         run: |
-          mkdir -p "$RUNNER_TEMP/reports/base" "$RUNNER_TEMP/reports/head"
           node .github/scripts/skill-evaluator-report.mjs \
             "$RUNNER_TEMP/reports/base" "$RUNNER_TEMP/reports/head" /workspace/pstack plugins/pstack
       - name: Upload the full reports

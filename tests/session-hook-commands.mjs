@@ -94,6 +94,16 @@ export const COMMAND_HOOKS = {
     sheet: "bug-fix: muse-wonder-1.0\n",
     roles: ["bug-fix: muse-wonder-1.0"],
   },
+  // The installer writes this command into pigo's config.toml; pigo runs it
+  // through sh -c and injects the JSON additionalContext.
+  pigo: {
+    command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" pigo',
+    sheetDir: ".config/pigo",
+    roots: ["CLAUDE_PLUGIN_ROOT"],
+    path: ["additionalContext"],
+    mandate: mandate.trimEnd(),
+    sheet: everyRoleSheet("claude-opus-5"),
+  },
   Vibe: {
     command: Bun.TOML.parse(read("vibe/ai.mistral.vibe/hooks.toml")).hooks[0].command,
     inPlugin: true,

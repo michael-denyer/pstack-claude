@@ -13,6 +13,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -22,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { withoutNodeModules } from "../installer/lib/bundle.mjs";
 import { which } from "../installer/lib/detect.mjs";
-import { execute } from "../installer/lib/steps.mjs";
+import { execute, upsertPigoHooks } from "../installer/lib/steps.mjs";
 import { HARNESSES } from "../installer/lib/harnesses.mjs";
 import { validateSkillsTree } from "../tools/validate-skills.mjs";
 import { scratch } from "./scratch.mjs";
@@ -68,7 +69,7 @@ const sections = readmeCommands();
 const ctx = { home: "/home/u", env: {}, platform: "linux", pluginDir: PLUGIN_DIR };
 
 describe("registry matches the README recipes", () => {
-  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe", "agy", "freehand"].includes(h.id));
+  const withBin = HARNESSES.filter((h) => h.bin && !["minimax", "kimi", "vibe", "agy", "freehand", "pigo"].includes(h.id));
   for (const harness of withBin) {
     test(`${harness.id} runs the README commands`, () => {
       // Claude Code's README uses the in-session /plugin form of the same commands.
@@ -154,6 +155,51 @@ describe("registry matches the README recipes", () => {
     expect(freehand.steps(ctx)).toEqual([
       { kind: "link-skills", from: join(PLUGIN_DIR, "skills"), to: resolve(ctx.home, ".freehand", "skills") },
     ]);
+  });
+
+  test("pigo links user skills, merges its SessionStart hook, and its README delegates to open-pstack", () => {
+    const pigo = HARNESSES.find((h) => h.id === "pigo");
+    expect(sections.pigo).toContain("npx open-pstack --only pigo");
+    expect(sections.pigo).toContain("node installer/bin/open-pstack.mjs --only pigo");
+    expect(pigo.steps(ctx)).toEqual([
+      { kind: "link-skills", from: join(PLUGIN_DIR, "skills"), to: join("/home/u", ".agents", "skills") },
+      {
+        kind: "pigo-plugin",
+        from: join(PLUGIN_DIR, "pigo", "plugin.mjs"),
+        to: join("/home/u", ".pigo", "plugins", "pstack"),
+        config: join("/home/u", ".pigo", "plugins", "pstack.json"),
+        skillsDir: join("/home/u", ".agents", "skills"),
+      },
+      {
+        kind: "pigo-hooks",
+        path: join("/home/u", ".config", "pigo", "config.toml"),
+        command: `sh '${join(PLUGIN_DIR, "hooks", "session-start.sh")}' pigo`,
+      },
+    ]);
+    expect(pigo.steps({ ...ctx, env: { PIGO_SKILLS_DIR: "/data/pigo skills" } })[0].to).toBe("/data/pigo skills");
+    expect(pigo.steps({ ...ctx, env: { PIGO_SKILLS_DIR: "~/pigo-skills" } })[0].to).toBe(join("/home/u", "pigo-skills"));
+    const [relative] = pigo.steps({ ...ctx, env: { PIGO_SKILLS_DIR: "pigo-skills" } });
+    expect(relative.to).toBe(join("/home/u", ".agents", "skills"));
+    expect(relative.warning).toContain("PIGO_SKILLS_DIR");
+    expect(pigo.steps({ ...ctx, env: { XDG_CONFIG_HOME: "/data/config" } })[2].path).toBe(join("/data/config", "pigo", "config.toml"));
+    expect(pigo.steps({ ...ctx, env: { PIGO_HOME: "/data/pigo home" } })[1].to).toBe(join("/data/pigo home", "plugins", "pstack"));
+    expect(pigo.steps({ ...ctx, env: { PIGO_HOME: "~/pigo" } })[1].to).toBe(join("/home/u", "pigo", "plugins", "pstack"));
+    const [relativeHome] = pigo.steps({ ...ctx, env: { PIGO_HOME: "relative-pigo" } });
+    expect(relativeHome.to).toBe(join("/home/u", ".agents", "skills"));
+    expect(relativeHome.warning).toContain("PIGO_HOME");
+  });
+
+  test("pigo's managed hook block replaces only itself and keeps the user's config", () => {
+    const first = upsertPigoHooks("[models]\nfast = \"m\"\n", "sh '/p/hooks/session-start.sh' pigo");
+    expect(first.changed).toBe(true);
+    expect(first.text).toContain('[models]\nfast = "m"\n\n# pstack routing hook: managed by open-pstack\n[[hooks.SessionStart]]');
+    expect(first.text).toContain('command = "sh \'/p/hooks/session-start.sh\' pigo"');
+    const same = upsertPigoHooks(first.text, "sh '/p/hooks/session-start.sh' pigo");
+    expect(same).toEqual({ text: first.text, changed: false });
+    const moved = upsertPigoHooks(first.text, "sh '/new p/hooks/session-start.sh' pigo");
+    expect(moved.text.match(/\[\[hooks\.SessionStart\]\]/g)).toHaveLength(1);
+    expect(moved.text).toContain("new p/hooks/session-start.sh");
+    expect(moved.text).toContain('[models]\nfast = "m"');
   });
 
   test("skills links each skill dir into ~/.agents/skills", () => {
@@ -334,6 +380,52 @@ describe("open-pstack CLI", () => {
     expect(realpathSync(join(skills, "poteto-mode"))).toBe(realpathSync(join(s.staged, "skills", "poteto-mode")));
     expect(existsSync(join(s.home, ".freehand"))).toBe(false);
     expect(s.calls()).toEqual([]);
+  });
+
+  run("--only pigo honors PIGO_SKILLS_DIR and keeps an existing skill on reinstall", () => {
+    const s = sandbox();
+    const bin = s.env.PATH.split(delimiter)[0];
+    writeFileSync(join(bin, "pigo"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const skills = join(s.root, "pigo skills");
+    const personal = join(skills, "bro", "SKILL.md");
+    mkdirSync(dirname(personal), { recursive: true });
+    writeFileSync(personal, "personal skill");
+    const install = () => spawnSync(nodePath(), [cli, "--only", "pigo"], {
+      cwd: s.root,
+      env: { ...s.env, PIGO_SKILLS_DIR: skills },
+      encoding: "utf8",
+    });
+    expect(install().status).toBe(0);
+    const second = install();
+    expect(second.status).toBe(0);
+    expect(second.stdout).toMatch(/pigo\s+skipped/);
+    expect(readFileSync(personal, "utf8")).toBe("personal skill");
+    expect(realpathSync(join(skills, "poteto-mode"))).toBe(realpathSync(join(s.staged, "skills", "poteto-mode")));
+    expect(existsSync(join(s.home, ".agents"))).toBe(false);
+    const plugin = join(s.home, ".pigo", "plugins", "pstack");
+    expect(readFileSync(plugin, "utf8")).toBe(readFileSync(join(s.staged, "pigo", "plugin.mjs"), "utf8"));
+    expect(statSync(plugin).mode & 0o111).not.toBe(0);
+    expect(JSON.parse(readFileSync(join(s.home, ".pigo", "plugins", "pstack.json"), "utf8"))).toEqual({ skillsDir: skills });
+    const config = readFileSync(join(s.home, ".config", "pigo", "config.toml"), "utf8");
+    expect(config).toContain("# pstack routing hook: managed by open-pstack");
+    expect(config).toContain(`sh '${join(s.staged, "hooks", "session-start.sh")}' pigo`);
+    expect(s.calls()).toEqual([]);
+  });
+
+  run("--only pigo keeps the user's config.toml content and replaces only its own hook block", () => {
+    const s = sandbox();
+    const bin = s.env.PATH.split(delimiter)[0];
+    writeFileSync(join(bin, "pigo"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const config = join(s.home, ".config", "pigo", "config.toml");
+    mkdirSync(dirname(config), { recursive: true });
+    writeFileSync(config, '[models]\nfast = "my-model"\n\n[[hooks.PreToolUse]]\nmatcher = "bash"\n[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "echo keep"\n');
+    expect(s.open("--only", "pigo").code).toBe(0);
+    const once = readFileSync(config, "utf8");
+    expect(once).toContain('fast = "my-model"');
+    expect(once).toContain('command = "echo keep"');
+    expect(once.match(/pstack routing hook/g)).toHaveLength(2);
+    expect(s.open("--only", "pigo").code).toBe(0);
+    expect(readFileSync(config, "utf8")).toBe(once);
   });
 
   run("--only skills links every skill into ~/.agents/skills", () => {

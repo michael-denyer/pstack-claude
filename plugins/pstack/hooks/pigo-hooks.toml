@@ -1,0 +1,11 @@
+# pstack SessionStart hook for pigo. open-pstack merges this group into
+# ${XDG_CONFIG_HOME:-~/.config}/pigo/config.toml inside a marked block, with
+# PLUGIN_ROOT replaced by the installed plugin directory. pigo runs the
+# command through sh -c and injects the JSON additionalContext the script
+# prints. The model sheet's `session hook: off` line turns it off.
+[[hooks.SessionStart]]
+matcher = "*"
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "sh 'PLUGIN_ROOT/hooks/session-start.sh' pigo"

@@ -106,7 +106,7 @@ describe("SessionStart hook", () => {
       const r = runHook("Claude Code", { command: `"\${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" ${arg}` });
       expect(r.status).not.toBe(0);
       expect(r.out).toBe("");
-      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, muse, or vibe)`]);
+      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, muse, pigo, or vibe)`]);
     });
   }
 

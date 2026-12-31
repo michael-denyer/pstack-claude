@@ -91,8 +91,15 @@ case "$runtime" in
     sheet="$resolved_home_dir/pstack-models.md"
     reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
+  pigo)
+    # pigo runs the hook command from config.toml with the user's environment;
+    # it sets no plugin-root variable, so fall back to this script's location.
+    : "${CLAUDE_PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
+    sheet="${XDG_CONFIG_HOME:-$HOME/.config}/pigo/pstack-models.md"
+    reader="${CLAUDE_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
+    ;;
   *)
-    echo "session-start.sh: unknown runtime '${1:-}' (expected agy, claude, codex, copilot, muse, or vibe)" >&2
+    echo "session-start.sh: unknown runtime '${1:-}' (expected agy, claude, codex, copilot, muse, pigo, or vibe)" >&2
     exit 2
     ;;
 esac
@@ -161,6 +168,13 @@ fi
 
 if [ "$runtime" = minimax ]; then
   cat "${MINIMAX_PLUGIN_ROOT}/hooks/session-start-minimax.md"
+  exit 0
+fi
+
+# pigo parses stdout as the HookOutput JSON object and injects additionalContext.
+if [ "$runtime" = pigo ]; then
+  LC_ALL=C awk -f "${CLAUDE_PLUGIN_ROOT}/hooks/json.awk" -f "${CLAUDE_PLUGIN_ROOT}/hooks/pigo-context.awk" \
+    "${CLAUDE_PLUGIN_ROOT}/hooks/session-start-context.md"
   exit 0
 fi
 

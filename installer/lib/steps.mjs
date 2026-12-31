@@ -34,6 +34,8 @@ export function describeStep(step) {
       return `add the pstack routing hook to ${step.to}`;
     case "pigo-plugin":
       return `install the pstack pigo plugin at ${step.to} and its config at ${step.config}`;
+    case "unsupported":
+      return `cannot install: ${step.why}`;
     case "manual":
       return ["in your agent session:", ...step.lines.map((l) => `    ${l}`)].join("\n");
   }
@@ -93,6 +95,7 @@ function mergePigoHooks(config, shipped) {
 // A link keeps pointing at the file it names, which keeps its mode. config.json
 // can hold credentials, so a new one is private, as pigo's own files are.
 function replaceFile(path, text) {
+  if (entryExists(path) && !existsSync(path)) throw new Error(`${path} is a link to a missing file. Fix it and run again.`);
   const target = existsSync(path) ? realpathSync(path) : path;
   const temp = mkdtempSync(join(dirname(target), ".pstack-config-"));
   try {
@@ -109,6 +112,7 @@ function replaceFile(path, text) {
 const EXECUTORS = {
   run: (step, ctx) => spawnArgv(step.argv, ctx),
   manual: () => ({ ok: true, manual: true }),
+  unsupported: (step) => ({ ok: false, detail: step.why }),
   copy: (step) => {
     const present = { ok: true, skipped: true, detail: `${step.to} already present, see README update steps` };
     if (entryExists(step.to)) return present;
@@ -135,14 +139,13 @@ const EXECUTORS = {
     const warnings = stagePlugin(step.from, step.to, { exclude: step.exclude, add: step.add });
     return warnings.length ? { ok: true, detail: warnings.join("\n  ") } : { ok: true };
   },
-  "pigo-plugin": (step, ctx) => {
+  "pigo-plugin": (step) => {
     mkdirSync(dirname(step.to), { recursive: true });
     const source = readFileSync(step.from, "utf8");
     const config = `${JSON.stringify({ skillsDir: step.skillsDir }, null, 2)}\n`;
     const current = () => {
       try {
-        const runnable = ctx.platform === "win32" || (statSync(step.to).mode & 0o111) !== 0;
-        return runnable && readFileSync(step.to, "utf8") === source && readFileSync(step.config, "utf8") === config;
+        return (statSync(step.to).mode & 0o111) !== 0 && readFileSync(step.to, "utf8") === source && readFileSync(step.config, "utf8") === config;
       } catch {
         return false;
       }

@@ -298,6 +298,8 @@ Install [pigo](https://github.com/smallnest/pigo) 0.5.44 or later, from its [rel
 go install github.com/smallnest/pigo/cmd/pigo@v0.5.44
 ```
 
+pstack supports pigo on macOS and Linux. The installer refuses on Windows, where pigo loads neither the linked skills nor the plugin.
+
 Then run:
 
 ```shell

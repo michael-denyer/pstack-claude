@@ -107,6 +107,7 @@ describe("pstack pigo plugin", () => {
       expect(replies[1].result).toEqual({ content: 'skill "mine" can only be started by the user, with /mine. Ask them to run it.', isError: true });
       expect(replies[2].result.content).toContain("disable-model-invocation: true");
       expect(replies[2].result.isError).toBeUndefined();
+      expect(replies[2].result.content).toContain("Open files in it with bash and cat.");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -122,6 +123,7 @@ describe("pstack pigo plugin", () => {
         { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "skill", arguments: { name: "echo", args } } },
       ], { PIGO_SKILLS_DIR: skills });
       expect(replies[0].result.content).toContain(`Run ${args} now.`);
+      expect(replies[0].result.content).not.toContain("bash and cat");
     } finally {
       rmSync(skills, { recursive: true, force: true });
     }

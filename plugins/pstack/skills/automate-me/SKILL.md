@@ -21,7 +21,7 @@ On OpenCode 2, read the [platform mapping](../poteto-mode/references/opencode-to
 
 On Freehand, read the [platform mapping](../poteto-mode/references/freehand-tools.md), including its per-skill notes, before following this skill. If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/freehand-tools.md` from its directory.
 
-On pigo, read the [platform mapping](../poteto-mode/references/pigo-tools.md), including its per-skill notes, before following this skill. If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/pigo-tools.md` from its directory.
+On pigo, use `bash` with `cat` to read the [platform mapping](../poteto-mode/references/pigo-tools.md), including its per-skill notes, before following this skill, because pigo's `read` refuses pstack's linked files. If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/pigo-tools.md` from its directory.
 
 A guided flow for turning the user's working conventions into a skill agents will follow. The output is one `-mode` skill tailored to them (e.g. `jay-mode`, `priya-mode`).
 

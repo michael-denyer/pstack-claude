@@ -47,7 +47,7 @@ export const registryFaults = (subjects = OBLIGED, profiles) => checkRegistry(su
 export const PLATFORM_ADAPTATION_OPEN = "These skills use Claude Code tool names";
 
 export function platformAdaptation() {
-  const pointer = (runtime) => `On ${runtime.name}, read [\`references/${runtime.mapping}\`](references/${runtime.mapping})`;
+  const pointer = (runtime) => `On ${runtime.name}, ${runtime.readWith ?? "read"} [\`references/${runtime.mapping}\`](references/${runtime.mapping})`;
   const [first, ...rest] = RUNTIMES;
   return [
     `${PLATFORM_ADAPTATION_OPEN} (the \`Skill\` tool, the \`Agent\` tool, \`AskUserQuestion\`) and the Claude model names ` +

@@ -481,8 +481,19 @@ describe("lead lines", () => {
 
   test("poteto-mode's Platform Adaptation sentence points at every runtime's mapping in RUNTIMES order", () => {
     const text = readFileSync(join(repoRoot, "plugins/pstack/skills/poteto-mode/SKILL.md"), "utf8");
-    const pointers = [...text.matchAll(/On ([^,.]+), read \[`references\/([^`]+)`\]/g)].map(([, name, mapping]) => [name, mapping]);
+    const pointers = [...text.matchAll(/On ([^,.]+), [^[.]*read \[`references\/([^`]+)`\]/g)].map(([, name, mapping]) => [name, mapping]);
     expect(pointers).toEqual(RUNTIMES.map((r) => [r.name, r.mapping]));
+  });
+
+  // The generator stamps a runtime's current lead line and does not know an old wording of it.
+  test("no skill keeps two lead lines for one runtime", () => {
+    const skills = join(repoRoot, "plugins/pstack/skills");
+    const repeated = readdirSync(skills).flatMap((skill) => {
+      const lines = readFileSync(join(skills, skill, "SKILL.md"), "utf8").split("\n");
+      const leads = (r) => lines.filter((line) => line.startsWith(`On ${r.name}, `) && line.includes(`(../poteto-mode/references/${r.mapping})`));
+      return RUNTIMES.filter((r) => leads(r).length > 1).map((r) => `${skill}: ${r.name}`);
+    });
+    expect(repeated).toEqual([]);
   });
 
   test("a notes table lists its skills in row order and rejects a row without one", () => {

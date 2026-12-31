@@ -32,6 +32,7 @@ Skip steps 1 through 8. To confirm installation, run `freehand skills` and look 
 
 ## pigo
 
+- **Steps 2, 6, and 7 (sheet file).** pigo's `read`, `write`, and `edit` refuse the sheet, because it is outside the working directory. Read and write it with `bash`.
 - **Steps 3 and 5 (effort, validate).** pigo takes reasoning effort as `thinking_level` on the `task` tool, one of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`, or as an `@<level>` suffix on `model`. Write effort suffixes and validate them against those levels. `default effort: session` inherits the parent session's thinking level.
 - **Step 4 (session hook).** The installer adds a `UserPromptSubmit` hook to `${PIGO_HOME:-~/.pigo}/config.json` that runs `hooks/session-start.sh pigo` on every user prompt. The hook reads the sheet's `session hook` line, and `PSTACK_SESSION_HOOK=off` also turns it off. The hook injects the mandate only, not role lines.
 - **Step 7 (wire it in).** No include line exists: pigo has no `AGENTS.md` import syntax for the sheet. Tell the user the sheet path, and that the agent reads its role lines before a role-model skill.

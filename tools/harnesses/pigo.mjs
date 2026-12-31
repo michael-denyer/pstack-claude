@@ -11,7 +11,7 @@ export function pigoModelNamesSection(models) {
     "`pigo provider models <connection>`, and the session's presets with `/models`.\n\n" +
     "- The model sheet is `${XDG_CONFIG_HOME:-~/.config}/pigo/pstack-models.md`. The routing hook reads only " +
     "its `session hook` line, so before a skill that needs a role model " +
-    `(${roleSkills(models).map(code).join(", ")}), read it with the read tool. ` +
+    `(${roleSkills(models).map(code).join(", ")}), read it with \`bash\` and \`cat\`. ` +
     "With no sheet, omit `model` to inherit the parent's model.\n" +
     `- Roles that default to the worker model (${tierRoles(models, "worker")}): the worker model the user chose.\n` +
     `- Roles that default to the strongest model (${tierRoles(models, "strongest")}): the strongest model the user chose.\n` +
@@ -28,15 +28,17 @@ export default {
   routing: "hook",
   envOptOut: "if-forwarded",
   mapping: "pigo-tools.md",
+  // pigo's read refuses a file that a link in the skills directory leads to.
+  readWith: "use `bash` with `cat` to read",
   preamble:
-    "On pigo, read the [platform mapping](../poteto-mode/references/pigo-tools.md), including its per-skill notes, " +
-    "before following this skill. If the relative link is missing, find `poteto-mode` in the skill catalog and open " +
-    "`references/pigo-tools.md` from its directory.",
+    "On pigo, use `bash` with `cat` to read the [platform mapping](../poteto-mode/references/pigo-tools.md), including its " +
+    "per-skill notes, before following this skill, because pigo's `read` refuses pstack's linked files. If the relative link " +
+    "is missing, find `poteto-mode` in the skill catalog and open `references/pigo-tools.md` from its directory.",
   modelNames: pigoModelNamesSection,
   windowsHook: {
     form: "unknown",
     file: "hooks/pigo-hooks.json",
-    why: "pigo runs hook commands through `sh -c`; this integration ships no Windows-specific pigo hook and pigo's shell on Windows is unverified",
+    why: "open-pstack refuses to install for pigo on Windows, where pigo skips linked skills and never loads the plugin, and pigo runs hook commands through `sh -c`",
   },
   sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
   reflect: {

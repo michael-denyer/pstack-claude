@@ -190,7 +190,12 @@ export const HARNESSES = [
     bin: "pigo",
     needsBundle: true,
     optIn: "it reads ~/.agents/skills, and so do Codex and OpenCode, which would load each skill twice",
-    steps: ({ home, env, pluginDir }) => {
+    steps: ({ home, env, platform, pluginDir }) => {
+      // On Windows pigo skips a junction in its skills directory and loads only
+      // plugin files with an execute bit, which Windows files never have.
+      if (platform === "win32") {
+        return [{ kind: "unsupported", why: "pstack does not support pigo on Windows, where pigo loads neither the linked skills nor the plugin" }];
+      }
       const skills = resolvePigoDir(env.PIGO_SKILLS_DIR, join(home, ".agents", "skills"));
       const pigoHome = resolvePigoDir(env.PIGO_HOME, join(home, ".pigo"));
       const warnings = [["PIGO_SKILLS_DIR", skills], ["PIGO_HOME", pigoHome]]

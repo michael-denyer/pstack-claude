@@ -1,0 +1,80 @@
+name: SkillEvaluator
+
+# Runs NVIDIA SkillEvaluator's static checks and security scan on the base and on
+# the change, and reports the findings only the change has. The job is advisory: a
+# finding, a failed scan, or a scan that runs out of time does not fail it. Its
+# rules flag about 20 high findings in pstack that are false alarms, so a pass or
+# fail on the whole plugin would say nothing about a pull request.
+on:
+  pull_request:
+    paths:
+      - "plugins/pstack/**"
+      - ".github/workflows/skill-evaluator.yml"
+      - ".github/scripts/skill-evaluator-report.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skill-evaluator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  skill-evaluator:
+    name: SkillEvaluator (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The pull request's merge commit, whose first parent is the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.22.3"
+      # The scans run without a network, which turns off their live lookup of
+      # vulnerable dependencies. The OSV and dependency review jobs cover those.
+      #
+      # NVIDIA publishes the image without version tags, so neither Dependabot
+      # nor Renovate updates it. For a new release, copy the digest from
+      # ci/bundles/<version>/release.json in NVIDIA/SkillEvaluator.
+      - name: Scan the base and the change with SkillEvaluator 1.5.0
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          IMAGE: ghcr.io/nvidia/skillevaluator-tier1@sha256:5c75c7fbb74be9a5c38648031a15a29c6e7ac8a79234cb8c37edfa1ae580e011
+        run: |
+          docker pull "$IMAGE"
+          # Not git archive, which leaves out files that .gitattributes marks
+          # export-ignore, so a change could hide a skill from the scan.
+          git worktree add --detach "$RUNNER_TEMP/trees/base" HEAD^1
+          git worktree add --detach "$RUNNER_TEMP/trees/head" HEAD
+          scan() {
+            mkdir -p "$RUNNER_TEMP/reports/$1"
+            # Exits 1 when it has findings, so the report decides, not the status.
+            # The log can quote the change, which the runner could read as workflow
+            # commands, so it goes to the uploaded reports and not to the job's log.
+            docker run --rm --user "$(id -u):$(id -g)" --network=none --read-only \
+              --tmpfs /tmp:rw,nosuid,noexec,size=1g --cap-drop=ALL --security-opt=no-new-privileges \
+              -v "$RUNNER_TEMP/trees/$1/plugins/pstack:/workspace/pstack:ro" \
+              -v "$RUNNER_TEMP/reports/$1:/reports" \
+              --entrypoint skillevaluator "$IMAGE" \
+              validate /workspace/pstack --tiers 1 --no-llm --harness claude-code,codex,copilot-cli \
+              --report json --output-dir /reports > "$RUNNER_TEMP/reports/$1.log" 2>&1 || true
+          }
+          scan base &
+          scan head &
+          wait
+      - name: Report the new findings
+        continue-on-error: true
+        run: |
+          node .github/scripts/skill-evaluator-report.mjs \
+            "$RUNNER_TEMP/reports" "$RUNNER_TEMP/trees" /workspace/pstack plugins/pstack
+      - name: Upload the full reports
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skill-evaluator-reports
+          path: ${{ runner.temp }}/reports
+          retention-days: 14

@@ -19,25 +19,47 @@ const MAX_ANNOTATIONS = 10; // GitHub shows no more per step.
 
 function readScan(side) {
   const name = readdirSync(join(reportsDir, side)).find((file) => file.endsWith(".json"));
-  if (!name) throw new Error(`${side} has no report`);
+  if (!name) throw new Error(`The ${side} scan left no report.`);
   const { results } = JSON.parse(readFileSync(join(reportsDir, side, name), "utf8"));
   // A scanner that ran but could not read every file is in both lists. One that
   // crashed or timed out is only in the first, and its findings are missing.
   const unfinished = results.flatMap(({ incomplete_scans = [], reported_incomplete_scans = [] }) =>
     incomplete_scans.filter((scan) => !reported_incomplete_scans.includes(scan)),
   );
-  if (unfinished.length) throw new Error(`${side} ${[...new Set(unfinished)].join(", ")}. The uploaded report says why.`);
+  if (unfinished.length) {
+    const scanners = [...new Set(unfinished)].join(", ");
+    throw new Error(`The ${side} scan did not finish (${scanners}). The uploaded report says why.`);
+  }
   const partial = results.filter((result) => result.incomplete_scans?.length).length;
   const findings = results
     .flatMap((result) => result.findings ?? [])
     .map((finding) => ({ ...finding, file_path: finding.file_path?.replace(`${scanRoot}/`, "") }))
     .map((finding) => ({ ...finding, source: sourceLine(side, finding) }));
-  return { findings, partial };
+  return { findings: [...findings, ...results.flatMap(unreadFiles)], partial };
+}
+
+// The scanners list what they could not read, such as an archive nested too
+// deep. A new entry is reported like a finding, because a change could hide text
+// there. A reference_resolution entry is only a link that leads out of a skill.
+function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [] }) {
+  const entries = (skillspector_completeness?.records ?? [])
+    .flatMap((record) => record.ledger_exceptions)
+    .filter(({ phase }) => phase !== "reference_resolution")
+    .map(({ path, reason_code }) => `${path} (${reason_code})`)
+    .concat(semgrep_unparsed_files.map((path) => `${path} (semgrep)`));
+  return [...new Set(entries)].map((entry) => ({
+    category: "COVERAGE",
+    severity: "medium",
+    check_name: "Partial scan",
+    message: `Not scanned in full: ${entry}`,
+    source: entry,
+  }));
 }
 
 // SkillSpector, the security scanner, counts every line break that Python's
-// splitlines does. The other checks count only "\n".
+// splitlines does. The other checks read files with universal newlines.
 const SECURITY_LINE_BREAK = /\r\n|[\r\n\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u;
+const LINE_BREAK = /\r\n?|\n/;
 
 // The report's own line_content is a window of lines, cut to a length, so it
 // changes when a neighbouring line does. It is all there is for a file inside an
@@ -46,7 +68,7 @@ function sourceLine(side, { category, file_path, line_number, line_content }) {
   if (!file_path || !line_number) return null;
   const path = join(treesDir, side, repoPath, file_path);
   if (!existsSync(path)) return line_content;
-  const lines = readFileSync(path, "utf8").split(category === "SECURITY" ? SECURITY_LINE_BREAK : "\n");
+  const lines = readFileSync(path, "utf8").split(category === "SECURITY" ? SECURITY_LINE_BREAK : LINE_BREAK);
   return lines[line_number - 1]?.trim();
 }
 
@@ -55,9 +77,13 @@ function sourceLine(side, { category, file_path, line_number, line_content }) {
 const identity = ({ category, check_name, file_path, message, source }) =>
   JSON.stringify([category, check_name, file_path, message.replace(/\d[\d,]*/g, "#"), source]);
 
+// Matches on identical lines cannot be told apart, so a change that adds one
+// gets all of them.
 function newFindings(base, head) {
   const known = Map.groupBy(base, identity);
-  return [...Map.groupBy(head, identity)].flatMap(([key, found]) => found.slice(known.get(key)?.length ?? 0));
+  return [...Map.groupBy(head, identity)].flatMap(([key, found]) =>
+    found.length > (known.get(key)?.length ?? 0) ? found : [],
+  );
 }
 
 const data = (text) => text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
@@ -75,15 +101,9 @@ function row({ file_path, line_number, severity, check_name, message }) {
   return `| ${severity} | ${place} | ${cell(check_name ?? "")} | ${cell(message)} |`;
 }
 
-function report() {
-  let base, head;
-  try {
-    base = readScan("base");
-    head = readScan("head");
-  } catch (error) {
-    const text = `A scan did not finish, so nothing was compared: ${error.message}`;
-    return { annotations: [`::warning title=SkillEvaluator::${data(text)}`], summary: [cell(text)] };
-  }
+function compare() {
+  const base = readScan("base");
+  const head = readScan("head");
   const added = newFindings(base.findings, head.findings);
   const listed = LISTED.flatMap((severity) => added.filter((finding) => finding.severity === severity));
   const minor = added.length - listed.length;
@@ -105,6 +125,15 @@ function report() {
     );
   }
   return { annotations: listed.slice(0, MAX_ANNOTATIONS).map(annotation), summary };
+}
+
+function report() {
+  try {
+    return compare();
+  } catch (error) {
+    const text = `Nothing was compared, so this is not a clean result. ${error.message}`;
+    return { annotations: [`::warning title=SkillEvaluator::${data(text)}`], summary: [cell(text)] };
+  }
 }
 
 const { annotations, summary } = report();

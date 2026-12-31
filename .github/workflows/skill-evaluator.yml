@@ -1,10 +1,10 @@
 name: SkillEvaluator
 
 # Runs NVIDIA SkillEvaluator's static checks and security scan on the base and on
-# the change, and reports the findings only the change has. The job is advisory:
-# no finding, failed scan, or timeout fails it. Its rules flag about 20 high
-# findings in pstack that are false alarms, so a pass or fail on the whole plugin
-# would say nothing about a pull request.
+# the change, and reports the findings only the change has. The job is advisory: a
+# finding, a failed scan, or a scan that runs out of time does not fail it. Its
+# rules flag about 20 high findings in pstack that are false alarms, so a pass or
+# fail on the whole plugin would say nothing about a pull request.
 on:
   pull_request:
     paths:

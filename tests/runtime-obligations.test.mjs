@@ -95,6 +95,8 @@ describe("declared obligations", () => {
       "DeepSeek Harness: wakeUp",
       "OpenCode 2: wakeUp",
       "Vibe: reflect",
+      "pigo: windowsHook",
+      "pigo: reflect",
     ]);
     expect(declaredUnknowns().filter((line) => line.split(": ").slice(2).join(": ").trim() === "")).toEqual([]);
   });

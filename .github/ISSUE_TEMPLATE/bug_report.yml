@@ -44,6 +44,7 @@ body:
         - OpenCode 2
         - Vibe
         - Freehand
+        - pigo
         - Another harness
         - More than one, or not specific to a runtime
     validations:

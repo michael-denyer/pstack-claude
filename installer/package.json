@@ -1,7 +1,7 @@
 {
   "name": "open-pstack",
   "version": "1.0.4",
-  "description": "Install pstack into the agent harnesses on this machine: Claude Code, Codex, Pi, Copilot, Muse, OMP, Kimi, Grok, MiniMax, OpenCode, Antigravity, Vibe, and the shared skills directory.",
+  "description": "Install pstack into the agent harnesses on this machine: Claude Code, Codex, Pi, Copilot, Muse, OMP, Kimi, Grok, MiniMax, OpenCode, Antigravity, Vibe, Freehand, pigo, and the shared skills directory.",
   "type": "module",
   "bin": {
     "open-pstack": "bin/open-pstack.mjs"

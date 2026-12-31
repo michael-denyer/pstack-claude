@@ -102,7 +102,7 @@ describe("regions", () => {
     const text = readFileSync(join(repoRoot, file), "utf8")
       .replace(/The `session hook` line applies to [^.]+\./, "The `session hook` line applies to the Claude Code plugins and to the pstack Pi extension. Ask before changing the sheet.");
     const stamped = applyRegions(file, text, models);
-    expect(stamped).toContain("Vibe plugins and to the pstack Pi extension. Ask before changing the sheet.");
+    expect(stamped).toContain("Vibe, and pigo plugins and to the pstack Pi extension. Ask before changing the sheet.");
   });
 
   test("regenerating the README runtime list preserves following sentences", () => {
@@ -114,7 +114,7 @@ describe("regions", () => {
     );
     expect(text).not.toBe(source);
     const stamped = applyRegions(file, text, models);
-    expect(stamped).toContain("and Vibe. Consult its mapping before enabling the hook. The runtimes deliver");
+    expect(stamped).toContain("and pigo. Consult its mapping before enabling the hook. The runtimes deliver");
   });
 
   test("setup-pstack override sheet scopes PSTACK_SESSION_HOOK=off to the runtimes that honor it", () => {
@@ -124,7 +124,7 @@ describe("regions", () => {
     const sheet = lines.slice(...fenceUnder("Write the override sheet", "markdown")(lines)).join("\n");
     expect(sheet).not.toContain("leaves it on unless the environment sets `PSTACK_SESSION_HOOK=off`");
     expect(sheet).toContain("`session hook: off` stops the supported runtime's pstack routing hook from injecting the poteto-mode mandate; any other value, or no line, leaves it on.");
-    expect(sheet).toContain("Setting `PSTACK_SESSION_HOOK=off` in the environment also keeps the hook off on Claude Code, and on Codex, GitHub Copilot, Muse, Antigravity, and Vibe when the runtime passes the variable to its hooks;");
+    expect(sheet).toContain("Setting `PSTACK_SESSION_HOOK=off` in the environment also keeps the hook off on Claude Code, and on Codex, GitHub Copilot, Muse, Antigravity, Vibe, and pigo when the runtime passes the variable to its hooks;");
     expect(sheet).toContain("MiniMax Code passes its hooks a fixed set of variables, and the Pi, OMP, and OpenCode 2 plugins read only the sheet.");
   });
 
@@ -132,10 +132,10 @@ describe("regions", () => {
     const text = readFileSync(join(repoRoot, "plugins/pstack/skills/setup-pstack/SKILL.md"), "utf8");
     const step8 = text.slice(text.indexOf("### 8. Confirm"), text.indexOf("### 9."));
     expect(step8).not.toContain("When `PSTACK_SESSION_HOOK` is `off` in the environment, say");
-    expect(step8).toContain("on Claude Code, or on Codex, GitHub Copilot, Muse, Antigravity, or Vibe when the runtime passes the variable to its hooks, say that it keeps the hook off over the sheet.");
+    expect(step8).toContain("on Claude Code, or on Codex, GitHub Copilot, Muse, Antigravity, Vibe, or pigo when the runtime passes the variable to its hooks, say that it keeps the hook off over the sheet.");
     expect(step8).toContain("MiniMax Code passes its hooks a fixed set of variables, and the Pi, OMP, and OpenCode 2 plugins read only the sheet, so do not report it there.");
     expect(text).not.toContain("An environment that sets `PSTACK_SESSION_HOOK=off` keeps the hook off whatever the sheet says.");
-    expect(text).toContain("On Claude Code, and on Codex, GitHub Copilot, Muse, Antigravity, and Vibe when the runtime passes the variable to its hooks, an environment that sets `PSTACK_SESSION_HOOK=off` keeps the hook off whatever the sheet says.");
+    expect(text).toContain("On Claude Code, and on Codex, GitHub Copilot, Muse, Antigravity, Vibe, and pigo when the runtime passes the variable to its hooks, an environment that sets `PSTACK_SESSION_HOOK=off` keeps the hook off whatever the sheet says.");
   });
 });
 
@@ -435,8 +435,8 @@ describe("lead lines", () => {
     for (const text of ["# X\n\nA.\n", "# X\n\nA."]) expect(stampLeadLine(text, "A.")).toBe(text);
   });
 
-  test("Codex, Copilot, Muse, Antigravity, Grok Build, DSH, OpenCode, Vibe, and Freehand stamp noted skill preambles; the other runtimes stamp none", () => {
-    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe", "Freehand"]);
+  test("Codex, Copilot, Muse, Antigravity, Grok Build, DSH, OpenCode, Vibe, Freehand, and pigo stamp noted skill preambles; the other runtimes stamp none", () => {
+    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe", "Freehand", "pigo"]);
     expect(codex.preamble).toBe(
       "On Codex, read the [platform mapping](../poteto-mode/references/codex-tools.md), including its per-skill notes, before following this skill.",
     );
@@ -460,11 +460,14 @@ describe("lead lines", () => {
     );
     const freehand = RUNTIMES.find((r) => r.id === "freehand");
     expect(freehand.preamble).toContain("find `poteto-mode` in the skill catalog");
+    const pigo = RUNTIMES.find((r) => r.id === "pigo");
+    expect(pigo.preamble).toContain("find `poteto-mode` in the skill catalog");
     for (const skill of [
       "automate-me", "create-formal-verification-skill", "create-verification-skill", "maintain-formal-verification-skill",
       "maintain-verification-skill", "recall", "reflect", "setup-pstack", "show-me-your-work",
     ]) {
       expect(leads.get(`plugins/pstack/skills/${skill}/SKILL.md`)).toContain(freehand.preamble);
+      expect(leads.get(`plugins/pstack/skills/${skill}/SKILL.md`)).toContain(pigo.preamble);
     }
     expect(RUNTIMES.find((r) => r.name === "Kimi Code CLI").preamble).toBeNull();
     expect(pi.preamble).toBeNull();
@@ -478,8 +481,19 @@ describe("lead lines", () => {
 
   test("poteto-mode's Platform Adaptation sentence points at every runtime's mapping in RUNTIMES order", () => {
     const text = readFileSync(join(repoRoot, "plugins/pstack/skills/poteto-mode/SKILL.md"), "utf8");
-    const pointers = [...text.matchAll(/On ([^,.]+), read \[`references\/([^`]+)`\]/g)].map(([, name, mapping]) => [name, mapping]);
+    const pointers = [...text.matchAll(/On ([^,.]+), [^[.]*read \[`references\/([^`]+)`\]/g)].map(([, name, mapping]) => [name, mapping]);
     expect(pointers).toEqual(RUNTIMES.map((r) => [r.name, r.mapping]));
+  });
+
+  // The generator stamps a runtime's current lead line and does not know an old wording of it.
+  test("no skill keeps two lead lines for one runtime", () => {
+    const skills = join(repoRoot, "plugins/pstack/skills");
+    const repeated = readdirSync(skills).flatMap((skill) => {
+      const lines = readFileSync(join(skills, skill, "SKILL.md"), "utf8").split("\n");
+      const leads = (r) => lines.filter((line) => line.startsWith(`On ${r.name}, `) && line.includes(`(../poteto-mode/references/${r.mapping})`));
+      return RUNTIMES.filter((r) => leads(r).length > 1).map((r) => `${skill}: ${r.name}`);
+    });
+    expect(repeated).toEqual([]);
   });
 
   test("a notes table lists its skills in row order and rejects a row without one", () => {

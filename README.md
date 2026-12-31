@@ -45,9 +45,9 @@ brew install michael-denyer/tap/open-pstack
 | `--dry-run` | Print every step without running or writing anything. |
 | `--list` | Show each harness id and whether it was detected. |
 
-The shared `~/.agents/skills` directory (id `skills`) is never chosen by default, because Codex and OpenCode read it as well as their own plugin and would load each skill twice. Choose it for Gemini CLI, Prime Agent, or DeepSeek Harness.
+The shared `~/.agents/skills` directory (id `skills`) is never chosen by default, because Codex and OpenCode read it as well as their own plugin and would load each skill twice. Choose it for Gemini CLI, Prime Agent, or DeepSeek Harness. pigo reads that directory too, so it is also installed only when you pick it.
 
-Muse, Grok Build, MiniMax Code, Antigravity, Vibe, Freehand, and the shared skills directory install from a local copy of the plugin, so no clone is needed. `open-pstack` stages the copy that ships with it at `~/.local/share/open-pstack/pstack`, or under `XDG_DATA_HOME` when that is set, and stages a copy without `agents/` at `pstack-agy` beside `pstack` for Antigravity. To update, upgrade the installer (`npm update -g open-pstack` or `brew upgrade open-pstack`) and run `open-pstack` again. That refreshes the staged copy, so the skill links pick up the new version and any new skills. Plugins that a harness installed itself update through that harness, as its section below describes. See [Install with open-pstack](docs/reference.md#install-with-open-pstack) for uninstalling.
+Muse, Grok Build, MiniMax Code, Antigravity, Vibe, Freehand, pigo, and the shared skills directory install from a local copy of the plugin, so no clone is needed. `open-pstack` stages the copy that ships with it at `~/.local/share/open-pstack/pstack`, or under `XDG_DATA_HOME` when that is set, and stages a copy without `agents/` at `pstack-agy` beside `pstack` for Antigravity. To update, upgrade the installer (`npm update -g open-pstack` or `brew upgrade open-pstack`) and run `open-pstack` again. That refreshes the staged copy, so the skill links pick up the new version and any new skills. Plugins that a harness installed itself update through that harness, as its section below describes. See [Install with open-pstack](docs/reference.md#install-with-open-pstack) for uninstalling.
 
 ### One harness at a time
 
@@ -288,6 +288,34 @@ The installer links pstack's skills into `~/.freehand/skills/` or `$FREEHAND_HOM
 
 </details>
 
+<a id="pigo"></a>
+<details>
+<summary><strong>pigo</strong></summary>
+
+Install [pigo](https://github.com/smallnest/pigo) 0.5.44 or later, from its [releases](https://github.com/smallnest/pigo/releases) or with Go 1.27 or later:
+
+```shell
+go install github.com/smallnest/pigo/cmd/pigo@v0.5.44
+```
+
+pstack supports pigo on macOS and Linux. The installer refuses on Windows, where pigo loads neither the linked skills nor the plugin.
+
+Then run:
+
+```shell
+npx open-pstack --only pigo
+```
+
+Or from a local checkout (Node 20+):
+
+```shell
+node installer/bin/open-pstack.mjs --only pigo
+```
+
+The installer links pstack's skills into `~/.agents/skills/`, or into `$PIGO_SKILLS_DIR` when that variable is set to an absolute path, installs the pstack plugin at `$PIGO_HOME/plugins/pstack.mjs` (`~/.pigo/plugins/pstack.mjs` by default), and adds a `UserPromptSubmit` hook to `config.json` in the same pigo home that injects the poteto-mode mandate with each user prompt. Codex and OpenCode also read `~/.agents/skills/` and would load each skill twice, so `open-pstack` never installs pigo by default. If you use either one, set `PIGO_SKILLS_DIR` to another directory for both the installer and pigo. The plugin adds the `skill`, `todo_write`, and `ask_user_question` tools to pigo's sessions; `ask_user_question` opens a dialog in the TUI or line-based REPL and reports that no interactive UI exists in headless runs. The sheet's `session hook: off` line and `PSTACK_SESSION_HOOK=off` turn the hook off. Start a fresh pigo session; enter `/poteto-mode` explicitly when the hook is off. The [pigo mapping](plugins/pstack/skills/poteto-mode/references/pigo-tools.md) covers the tool, plugin, subagent, session, and model differences.
+
+</details>
+
 <a id="deepseek-harness"></a>
 <details>
 <summary><strong>DeepSeek Harness (skills-only)</strong></summary>
@@ -322,7 +350,7 @@ Or, without a clone: `npx open-pstack --only skills`.
 
 ### Configure
 
-pstack provides automatic routing on Claude Code, Codex, Pi, GitHub Copilot, Muse, MiniMax Code, Antigravity, OMP, Kimi Code CLI, OpenCode 2, and Vibe. The runtimes deliver the instruction at different points: Kimi adds it while the plugin is enabled, OMP adds it before each main-agent turn, and OpenCode adds it at each model step in root sessions. Grok Build exposes a routing hint through a skill description; the model may not follow it. Codex requires hook trust through `/hooks`, and Muse requires `muse plugins approve pstack`. Other harnesses have no automatic routing.
+pstack provides automatic routing on Claude Code, Codex, Pi, GitHub Copilot, Muse, MiniMax Code, Antigravity, OMP, Kimi Code CLI, OpenCode 2, Vibe, and pigo. The runtimes deliver the instruction at different points: Kimi adds it while the plugin is enabled, OMP adds it before each main-agent turn, pigo adds it with each user prompt, and OpenCode adds it at each model step in root sessions. Grok Build exposes a routing hint through a skill description; the model may not follow it. Codex requires hook trust through `/hooks`, and Muse requires `muse plugins approve pstack`. Other harnesses have no automatic routing.
 
 Run `setup-pstack` to turn automatic routing on or off, change model defaults, or set a reasoning effort per role (`arena runners: opus @xhigh, fable @max`). On OMP, the session hook setting applies globally across profiles; on Kimi, enable or disable the plugin to control routing. See the [routing reference](docs/reference.md#automatic-routing).
 

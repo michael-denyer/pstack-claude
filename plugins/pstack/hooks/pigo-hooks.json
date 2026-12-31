@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh 'PLUGIN_ROOT/hooks/session-start.sh' pigo || exit 1"
+          }
+        ]
+      }
+    ]
+  }
+}

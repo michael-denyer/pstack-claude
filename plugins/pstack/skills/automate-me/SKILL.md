@@ -21,6 +21,8 @@ On OpenCode 2, read the [platform mapping](../poteto-mode/references/opencode-to
 
 On Freehand, read the [platform mapping](../poteto-mode/references/freehand-tools.md), including its per-skill notes, before following this skill. If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/freehand-tools.md` from its directory.
 
+On pigo, use `bash` with `cat` to read the [platform mapping](../poteto-mode/references/pigo-tools.md), including its per-skill notes, before following this skill, because pigo's `read` refuses pstack's linked files. If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/pigo-tools.md` from its directory.
+
 A guided flow for turning the user's working conventions into a skill agents will follow. The output is one `-mode` skill tailored to them (e.g. `jay-mode`, `priya-mode`).
 
 This skill orchestrates three others: an inline mining pass (see step 1), the **plugin-dev:skill-development** skill (authoring), and the **unslop** skill (prose discipline). It sequences them. It doesn't replace them.

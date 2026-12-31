@@ -106,7 +106,7 @@ describe("SessionStart hook", () => {
       const r = runHook("Claude Code", { command: `"\${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" ${arg}` });
       expect(r.status).not.toBe(0);
       expect(r.out).toBe("");
-      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, muse, or vibe)`]);
+      expect(r.err.trimEnd().split("\n")).toEqual([`session-start.sh: unknown runtime '${arg}' (expected agy, claude, codex, copilot, muse, pigo, or vibe)`]);
     });
   }
 
@@ -165,6 +165,21 @@ describe("SessionStart hook", () => {
     writeFileSync(join(repo, ".claude", "pstack-models.md"), "session hook: off\n");
     expect(spawnSync("git", ["init", repo]).status).toBe(0);
     expect(runHook("Claude Code", { home, env: { CLAUDE_PROJECT_DIR: join(repo, "sub", "deep") } }).out).toBe("");
+  });
+
+  // pigo runs this hook on each user prompt, and exit 2 would block the prompt.
+  // dash exits 2 for a missing script, and awk for a missing file.
+  test("a pigo hook whose plugin is missing or incomplete fails without blocking the prompt", () => {
+    const incomplete = pluginCopy(scratch("pstack-incomplete-"));
+    rmSync(join(incomplete, "hooks/json.awk"));
+    for (const plugin of [scratch("pstack-missing-"), incomplete]) {
+      const r = runHook("pigo", { plugin });
+      expect({ status: r.status, out: r.out }).toEqual({ status: 1, out: "" });
+    }
+  });
+
+  test("the pigo hook reads its own plugin when CLAUDE_PLUGIN_ROOT names another", () => {
+    expect(injected("pigo", { env: { CLAUDE_PLUGIN_ROOT: scratch("other-plugin-") } })).toBe(expectedText("pigo"));
   });
 });
 

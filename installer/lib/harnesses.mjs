@@ -29,10 +29,17 @@ export function resolveVibeHome(value = "", home, pathSep = sep) {
   return { root, to: join(root, "plugins", "pstack"), ignored };
 }
 
+// pigo uses PIGO_HOME and PIGO_SKILLS_DIR as written: it expands no ~, and
+// resolves a relative value against the folder it starts in. Only an absolute
+// value names one place, so any other is ignored, with a warning.
+const resolvePigoDir = (value = "", fallback) =>
+  isAbsolute(value) ? { to: value, ignored: false } : { to: fallback, ignored: value !== "" };
+
 // One row per harness. `steps` is a list of tagged steps: run (spawn the CLI),
 // copy (a tree), stage (a fresh copy without the top-level entries in exclude),
 // link-skills (one symlink per skill) or manual (in-session instructions,
-// nothing to run). Profiles that transform the staged plugin tree declare
+// nothing to run). A row with `optIn`, the reason it is never chosen by default,
+// is installed only when picked by id or number. Profiles that transform the staged plugin tree declare
 // `layout` here so build validators and the generator read the same overlay or
 // exclusion data.
 export const HARNESSES = [
@@ -174,6 +181,43 @@ export const HARNESSES = [
       return [
         { kind: "stage", from: pluginDir, to: agyDir, exclude: AGY_LAYOUT.exclude },
         run("agy", "plugin", "install", agyDir),
+      ];
+    },
+  },
+  {
+    id: "pigo",
+    name: "pigo",
+    bin: "pigo",
+    needsBundle: true,
+    optIn: "it reads ~/.agents/skills, and so do Codex and OpenCode, which would load each skill twice",
+    steps: ({ home, env, platform, pluginDir }) => {
+      // On Windows pigo skips a junction in its skills directory and loads only
+      // plugin files with an execute bit, which Windows files never have.
+      if (platform === "win32") {
+        return [{ kind: "unsupported", why: "pstack does not support pigo on Windows, where pigo loads neither the linked skills nor the plugin" }];
+      }
+      const skills = resolvePigoDir(env.PIGO_SKILLS_DIR, join(home, ".agents", "skills"));
+      const pigoHome = resolvePigoDir(env.PIGO_HOME, join(home, ".pigo"));
+      const warnings = [["PIGO_SKILLS_DIR", skills], ["PIGO_HOME", pigoHome]]
+        .filter(([, dir]) => dir.ignored)
+        .map(([name, { to }]) => `${name} "${env[name]}" is not an absolute path, so pstack uses ${to} instead. pigo does not expand ~ and resolves a relative ${name} against the folder it starts in. Set ${name} to an absolute path and run again.`);
+      const plugins = join(pigoHome.to, "plugins");
+      return [
+        {
+          kind: "link-skills",
+          from: join(pluginDir, "skills"),
+          to: skills.to,
+          ...(warnings.length && { warning: warnings.join("\n    ") }),
+        },
+        // The .mjs name makes every Node version read the plugin as an ES module.
+        {
+          kind: "pigo-plugin",
+          from: join(pluginDir, "pigo", "plugin.mjs"),
+          to: join(plugins, "pstack.mjs"),
+          config: join(plugins, "pstack.json"),
+          skillsDir: skills.to,
+        },
+        { kind: "pigo-hook", from: join(pluginDir, "hooks", "pigo-hooks.json"), to: join(pigoHome.to, "config.json"), pluginDir },
       ];
     },
   },

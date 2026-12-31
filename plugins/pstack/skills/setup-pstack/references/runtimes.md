@@ -1,6 +1,6 @@
 # Other runtimes
 
-The role lines are the same everywhere. What differs is the sheet path, how the runtime loads it, and how you list models. Detect models with the runtime's own tool and never write a slug you have not seen listed. A runtime whose subagent call has no model parameter still gets the sheet, as the record of the user's choice, and applies it where it can. The `session hook` line applies to the Claude Code, Codex, GitHub Copilot, Muse, MiniMax Code, Antigravity, OMP, OpenCode 2, and Vibe plugins and to the pstack Pi extension.
+The role lines are the same everywhere. What differs is the sheet path, how the runtime loads it, and how you list models. Detect models with the runtime's own tool and never write a slug you have not seen listed. A runtime whose subagent call has no model parameter still gets the sheet, as the record of the user's choice, and applies it where it can. The `session hook` line applies to the Claude Code, Codex, GitHub Copilot, Muse, MiniMax Code, Antigravity, OMP, OpenCode 2, Vibe, and pigo plugins and to the pstack Pi extension.
 
 `<codex-home>` is `$CODEX_HOME` when that variable is set and `~/.codex` otherwise.
 
@@ -20,6 +20,7 @@ The role lines are the same everywhere. What differs is the sheet path, how the 
 | Vibe | `${VIBE_HOME:-~/.vibe}/pstack-models.md` | the routing hook reads its `session hook` line; the agent reads its role lines | the `[[models]]` aliases in `config.toml`, see [vibe-tools.md](../../poteto-mode/references/vibe-tools.md#model-names) | native plugin load, routing hook, and subagent registration checked on Vibe 3.2.0 |
 | DeepSeek Harness | no role sheet | use the native delegation defaults | `list_subagent_models` when exposed, see [dsh-tools.md](../../poteto-mode/references/dsh-tools.md#model-names) | skills-only; no SessionStart hook or native pstack extension |
 | Freehand | no role sheet | model and effort apply to the session | `freehand models`, see [freehand-tools.md](../../poteto-mode/references/freehand-tools.md#model-names) | skills-only; discovery and headless invocation verified on 0.1.3 with a loopback provider |
+| pigo | `${XDG_CONFIG_HOME:-~/.config}/pigo/pstack-models.md` | the installed routing hook reads its `session hook` line; the agent reads the role lines before a role-model skill | `swarm` with `action: "models"`, `pigo provider list`, or `/models` in the session, see [pigo-tools.md](../../poteto-mode/references/pigo-tools.md#model-names) | skill links, plugin tools, and the routing hook checked on pigo 0.5.44 for Linux with a loopback provider; model compliance untested |
 | Gemini CLI | `~/.gemini/pstack-models.md` | `@~/.gemini/pstack-models.md` in `~/.gemini/GEMINI.md` | the `model` slash command in the session | from published docs, no live session |
 | Prime Agent | no documented sheet path; Prime's configuration chooses models | | | no live session |
 
@@ -28,6 +29,14 @@ Every runtime uses its row above in place of the Claude Code paths and step 7's 
 ## Freehand
 
 Skip steps 1 through 8. To confirm installation, run `freehand skills` and look for `poteto-mode`. Use Freehand's session model and effort settings. The verification skill offers in steps 9 and 10 still apply.
+
+## pigo
+
+- **Steps 2, 6, and 7 (sheet file).** pigo's `read`, `write`, and `edit` refuse the sheet, because it is outside the working directory. Read and write it with `bash`.
+- **Steps 3 and 5 (effort, validate).** pigo takes reasoning effort as `thinking_level` on the `task` tool, one of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`, or as an `@<level>` suffix on `model`. Write effort suffixes and validate them against those levels. `default effort: session` inherits the parent session's thinking level.
+- **Step 4 (session hook).** The installer adds a `UserPromptSubmit` hook to `${PIGO_HOME:-~/.pigo}/config.json` that runs `hooks/session-start.sh pigo` on every user prompt. The hook reads the sheet's `session hook` line, and `PSTACK_SESSION_HOOK=off` also turns it off. The hook injects the mandate only, not role lines.
+- **Step 7 (wire it in).** No include line exists: pigo has no `AGENTS.md` import syntax for the sheet. Tell the user the sheet path, and that the agent reads its role lines before a role-model skill.
+- **Step 8 (confirm).** Say whether the hook is on, and that role lines load only when the agent reads the sheet.
 
 ## Codex
 

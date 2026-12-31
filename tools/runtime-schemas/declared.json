@@ -150,6 +150,24 @@
       "tokens": ["cancel"],
       "phrase": "Use `cancel` only if the session exposes it (requires experimental full Code Mode); follow the stop rules below either way",
       "why": "OpenCode 2.4.6's default probed variant does not expose cancel; only this guarded wording pointing to the stop rules is excepted"
+    },
+    {
+      "runtime": "pigo",
+      "tool": null,
+      "tokens": ["skill"],
+      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack.mjs; the stock pigo 0.5.44 CLI snapshot has no skill tool, and the row falls back to read without the plugin"
+    },
+    {
+      "runtime": "pigo",
+      "tool": null,
+      "tokens": ["todo_write"],
+      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack.mjs; the stock pigo 0.5.44 CLI snapshot has no todo tool, and the row falls back to a Markdown checklist without the plugin"
+    },
+    {
+      "runtime": "pigo",
+      "tool": null,
+      "tokens": ["ask_user_question"],
+      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack.mjs; the stock pigo 0.5.44 CLI snapshot has no question tool, and the row falls back to asking in the chat reply"
     }
   ]
 }

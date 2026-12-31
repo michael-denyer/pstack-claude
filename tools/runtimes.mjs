@@ -21,10 +21,11 @@ import muse from "./harnesses/muse.mjs";
 import omp from "./harnesses/omp.mjs";
 import opencode from "./harnesses/opencode.mjs";
 import pi from "./harnesses/pi.mjs";
+import pigo from "./harnesses/pigo.mjs";
 import vibe from "./harnesses/vibe.mjs";
 import { registryFaults as checkRegistry } from "./harnesses/obligations.mjs";
 
-export const RUNTIMES = [codex, pi, copilot, muse, minimax, agy, omp, kimi, grok, dsh, opencode, vibe, freehand].map((runtime) => ({
+export const RUNTIMES = [codex, pi, copilot, muse, minimax, agy, omp, kimi, grok, dsh, opencode, vibe, freehand, pigo].map((runtime) => ({
   ...runtime,
   ...runtime.configureInstall?.(harnessById(runtime.install), runtime.install),
   tools: `${SKILLS}/poteto-mode/references/${runtime.mapping}`,
@@ -46,7 +47,7 @@ export const registryFaults = (subjects = OBLIGED, profiles) => checkRegistry(su
 export const PLATFORM_ADAPTATION_OPEN = "These skills use Claude Code tool names";
 
 export function platformAdaptation() {
-  const pointer = (runtime) => `On ${runtime.name}, read [\`references/${runtime.mapping}\`](references/${runtime.mapping})`;
+  const pointer = (runtime) => `On ${runtime.name}, ${runtime.readWith ?? "read"} [\`references/${runtime.mapping}\`](references/${runtime.mapping})`;
   const [first, ...rest] = RUNTIMES;
   return [
     `${PLATFORM_ADAPTATION_OPEN} (the \`Skill\` tool, the \`Agent\` tool, \`AskUserQuestion\`) and the Claude model names ` +

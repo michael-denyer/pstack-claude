@@ -1,0 +1,151 @@
+{
+  "id": "pigo",
+  "runtime": "pigo",
+  "version": "0.5.44",
+  "probed": "2026-12-31",
+  "variants": [
+    "default"
+  ],
+  "tools": {
+    "bash": {
+      "params": [
+        "command",
+        "run_in_background",
+        "timeout_ms"
+      ]
+    },
+    "bash_output": {
+      "params": [
+        "bash_id"
+      ]
+    },
+    "edit": {
+      "params": [
+        "new_string",
+        "old_string",
+        "path",
+        "replace_all"
+      ]
+    },
+    "find": {
+      "params": [
+        "glob",
+        "path"
+      ]
+    },
+    "grep": {
+      "params": [
+        "glob",
+        "path",
+        "pattern"
+      ]
+    },
+    "kill_bash": {
+      "params": [
+        "bash_id"
+      ]
+    },
+    "memory_search": {
+      "params": [
+        "limit",
+        "query",
+        "scope",
+        "type"
+      ]
+    },
+    "read": {
+      "params": [
+        "limit",
+        "offset",
+        "path"
+      ]
+    },
+    "schedule_create": {
+      "params": [
+        "at",
+        "date",
+        "every_seconds",
+        "prompt",
+        "time",
+        "time_zone"
+      ]
+    },
+    "schedule_delete": {
+      "params": [
+        "id"
+      ]
+    },
+    "schedule_list": {
+      "params": []
+    },
+    "swarm": {
+      "params": [
+        "action",
+        "brief",
+        "connection",
+        "limit",
+        "message",
+        "model",
+        "models",
+        "n",
+        "name",
+        "provider",
+        "tasks",
+        "thinking_level",
+        "title",
+        "wait",
+        "workspace"
+      ],
+      "enums": {
+        "action": [
+          "add",
+          "board",
+          "kill",
+          "model",
+          "models",
+          "send",
+          "status",
+          "title",
+          "wait"
+        ],
+        "workspace": [
+          "branch",
+          "inherit",
+          "share",
+          "worktree"
+        ]
+      }
+    },
+    "task": {
+      "params": [
+        "connection",
+        "description",
+        "model",
+        "prompt",
+        "provider",
+        "thinking_level"
+      ]
+    },
+    "webfetch": {
+      "params": [
+        "prompt",
+        "url"
+      ]
+    },
+    "websearch": {
+      "params": [
+        "allowed_domains",
+        "blocked_domains",
+        "count",
+        "query"
+      ]
+    },
+    "write": {
+      "params": [
+        "content",
+        "path"
+      ]
+    }
+  },
+  "variantSchemas": {}
+}

@@ -15,7 +15,7 @@ Install pstack into the agent harnesses on this machine.
 
 Options:
   --only <ids>   comma list of harness ids to install into
-  --yes          install into every detected harness, no prompt
+  --yes          install into every detected harness, no prompt (pigo only by id)
   --dry-run      print every step, run nothing, write nothing
   --list         show the harnesses and which are detected
   --version      print the version
@@ -69,9 +69,12 @@ function pickByIds(ids) {
 function printList(detected) {
   HARNESSES.forEach((h, i) => {
     const mark = detected.has(h.id) ? "x" : " ";
-    console.log(`  ${String(i + 1).padStart(2)}. [${mark}] ${h.id.padEnd(9)} ${h.name}`);
+    const note = h.optIn ? ` (pick it by id or number: ${h.optIn})` : "";
+    console.log(`  ${String(i + 1).padStart(2)}. [${mark}] ${h.id.padEnd(9)} ${h.name}${note}`);
   });
 }
+
+const chosenByDefault = (detected) => HARNESSES.filter((h) => detected.has(h.id) && !h.optIn);
 
 async function chooseInteractively(detected, rl) {
   console.log("Agent harnesses ([x] = found on PATH):");
@@ -79,7 +82,7 @@ async function chooseInteractively(detected, rl) {
   const answer = (
     await rl.question("Install into [Enter = detected, a = all, or numbers/ids like 1,3,pi]: ")
   ).trim();
-  if (answer === "") return HARNESSES.filter((h) => detected.has(h.id));
+  if (answer === "") return chosenByDefault(detected);
   if (answer === "a") return HARNESSES;
   const tokens = answer.split(/[,\s]+/).filter(Boolean);
   return pickByIds(tokens.map((t) => HARNESSES[Number(t) - 1]?.id ?? t));
@@ -105,8 +108,8 @@ function installHarness(harness, ctx, detected) {
 
 // The only variables the installer reads; nothing else is looked at or passed on.
 function readEnv() {
-  const { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME, FREEHAND_HOME } = process.env;
-  const env = { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME, FREEHAND_HOME };
+  const { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME, FREEHAND_HOME, PIGO_SKILLS_DIR, PIGO_HOME } = process.env;
+  const env = { PATH, Path, PATHEXT, XDG_DATA_HOME, MINIMAX_DATA_DIR, VIBE_HOME, FREEHAND_HOME, PIGO_SKILLS_DIR, PIGO_HOME };
   return Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined));
 }
 
@@ -147,7 +150,7 @@ export async function main(argv) {
   let rl = null;
   try {
     if (opts.only) selected = pickByIds(opts.only);
-    else if (opts.yes) selected = HARNESSES.filter((h) => detected.has(h.id));
+    else if (opts.yes) selected = chosenByDefault(detected);
     else {
       rl = createInterface({ input: process.stdin, output: process.stdout });
       selected = await chooseInteractively(detected, rl);

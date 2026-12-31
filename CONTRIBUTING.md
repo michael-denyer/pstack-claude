@@ -97,6 +97,7 @@ If you touched `plugins/pstack/opencode/`, `plugins/pstack/hooks/session-start-o
 node tools/runtime-schema-probe.mjs grok ~/.grok/bin/grok > /tmp/grok.json && mv /tmp/grok.json tools/runtime-schemas/grok.json
 node tools/runtime-schema-probe.mjs codex "$(command -v codex)" > /tmp/codex.json && mv /tmp/codex.json tools/runtime-schemas/codex.json
 node tools/runtime-schema-probe.mjs freehand "$(command -v freehand)" > /tmp/freehand.json && mv /tmp/freehand.json tools/runtime-schemas/freehand.json
+node tools/runtime-schema-probe.mjs pigo "$(command -v pigo)" > /tmp/pigo.json && mv /tmp/pigo.json tools/runtime-schemas/pigo.json
 node tools/runtime-schema-probe.mjs opencode "$(command -v opencode)" > /tmp/opencode.json && mv /tmp/opencode.json tools/runtime-schemas/opencode.json
 ```
 

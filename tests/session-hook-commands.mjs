@@ -94,6 +94,17 @@ export const COMMAND_HOOKS = {
     sheet: "bug-fix: muse-wonder-1.0\n",
     roles: ["bug-fix: muse-wonder-1.0"],
   },
+  // The installer writes this command into pigo's config.json with PLUGIN_ROOT
+  // replaced by a path. pigo sets no variable for the root, so TEST_ROOT only
+  // stands in for that path.
+  pigo: {
+    command: JSON.parse(read("hooks/pigo-hooks.json")).hooks.UserPromptSubmit[0].hooks[0].command.replace("'PLUGIN_ROOT", `"$TEST_ROOT"'`),
+    sheetDir: ".config/pigo",
+    roots: ["TEST_ROOT"],
+    path: ["additionalContext"],
+    mandate: mandate.trimEnd(),
+    sheet: everyRoleSheet("claude-opus-5"),
+  },
   Vibe: {
     command: Bun.TOML.parse(read("vibe/ai.mistral.vibe/hooks.toml")).hooks[0].command,
     inPlugin: true,

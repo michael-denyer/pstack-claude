@@ -9,7 +9,7 @@
 //
 // Some checks give paths under <scan-root>, the folder as the scanner saw it.
 // <repo-path> is the same folder in the repository.
-import { appendFileSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const [reportsDir, treesDir, scanRoot, repoPath] = process.argv.slice(2);
@@ -21,25 +21,33 @@ function readScan(side) {
   const name = readdirSync(join(reportsDir, side)).find((file) => file.endsWith(".json"));
   if (!name) throw new Error(`${side} has no report`);
   const { results } = JSON.parse(readFileSync(join(reportsDir, side, name), "utf8"));
-  const partial = results.filter((result) => result.incomplete_scans?.length);
   // A scanner that ran but could not read every file is in both lists. One that
   // crashed or timed out is only in the first, and its findings are missing.
-  const failed = partial.find((result) =>
-    result.incomplete_scans.some((scan) => !result.reported_incomplete_scans?.includes(scan)),
+  const unfinished = results.flatMap(({ incomplete_scans = [], reported_incomplete_scans = [] }) =>
+    incomplete_scans.filter((scan) => !reported_incomplete_scans.includes(scan)),
   );
-  if (failed) throw new Error(`${side}: ${failed.legacy?.errors?.[0] ?? failed.incomplete_scans.join(", ")}`);
+  if (unfinished.length) throw new Error(`${side} ${[...new Set(unfinished)].join(", ")}. The uploaded report says why.`);
+  const partial = results.filter((result) => result.incomplete_scans?.length).length;
   const findings = results
     .flatMap((result) => result.findings ?? [])
     .map((finding) => ({ ...finding, file_path: finding.file_path?.replace(`${scanRoot}/`, "") }))
     .map((finding) => ({ ...finding, source: sourceLine(side, finding) }));
-  return { findings, partial: partial.length };
+  return { findings, partial };
 }
 
+// SkillSpector, the security scanner, counts every line break that Python's
+// splitlines does. The other checks count only "\n".
+const SECURITY_LINE_BREAK = /\r\n|[\r\n\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u;
+
 // The report's own line_content is a window of lines, cut to a length, so it
-// changes when a neighbouring line does.
-function sourceLine(side, { file_path, line_number }) {
+// changes when a neighbouring line does. It is all there is for a file inside an
+// archive, which has a path like "bundle.zip!/notes.md".
+function sourceLine(side, { category, file_path, line_number, line_content }) {
   if (!file_path || !line_number) return null;
-  return readFileSync(join(treesDir, side, repoPath, file_path), "utf8").split("\n")[line_number - 1]?.trim();
+  const path = join(treesDir, side, repoPath, file_path);
+  if (!existsSync(path)) return line_content;
+  const lines = readFileSync(path, "utf8").split(category === "SECURITY" ? SECURITY_LINE_BREAK : "\n");
+  return lines[line_number - 1]?.trim();
 }
 
 // Counts in a message, such as the size of the skill list, change with every

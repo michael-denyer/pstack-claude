@@ -24,5 +24,6 @@ export function which(bin, { env, platform }) {
 
 // The shared skills dir has no bin to find, and Codex and OpenCode also read
 // it, so it is never chosen by default: a native install plus the links would
-// load every skill twice. Pick it by id or number.
+// load every skill twice. Pick it by id or number. pigo reads it too, and is
+// detected but marked `optIn` in harnesses.mjs for the same reason.
 export const detect = (harness, ctx) => harness.bin !== null && which(harness.bin, ctx) !== null;

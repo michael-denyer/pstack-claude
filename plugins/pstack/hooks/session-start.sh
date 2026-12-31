@@ -92,9 +92,11 @@ case "$runtime" in
     reader="${PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
   pigo)
-    # pigo runs the hook command from config.toml with the user's environment;
-    # it sets no plugin-root variable, so fall back to this script's location.
-    : "${CLAUDE_PLUGIN_ROOT:=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
+    # pigo injects a hook's context into one model request and keeps none of it,
+    # so it runs this on every user prompt. It blocks the prompt when the hook
+    # exits 2, so the shipped command turns any failure into exit 1. It names no
+    # plugin root: an inherited CLAUDE_PLUGIN_ROOT is another plugin's.
+    CLAUDE_PLUGIN_ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
     sheet="${XDG_CONFIG_HOME:-$HOME/.config}/pigo/pstack-models.md"
     reader="${CLAUDE_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;

@@ -159,7 +159,8 @@ function callSkill(args) {
     let names = [];
     try {
       names = readdirSync(skillsDir(), { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() || entry.name.endsWith(".md"))
+        // The installer links each skill, and a linked directory is not isDirectory().
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink() || entry.name.endsWith(".md"))
         .map((entry) => entry.name.replace(/\.md$/, ""))
         .sort();
     } catch {
@@ -168,7 +169,12 @@ function callSkill(args) {
     const hint = names.length ? ` Available: ${names.slice(0, 40).join(", ")}${names.length > 40 ? ", ..." : ""}` : "";
     return { content: `skill "${raw}" is not installed under ${skillsDir()}.${hint}`, isError: true };
   }
-  let body = stripFrontmatter(readFileSync(found.path, "utf8")).trim();
+  const text = readFileSync(found.path, "utf8");
+  let body = stripFrontmatter(text).trim();
+  // pigo leaves such a skill out of <available_skills>, for its user to start.
+  if (/^disable-model-invocation:[ \t]*true[ \t]*\r?$/m.test(text.slice(0, text.length - stripFrontmatter(text).length))) {
+    return { content: `skill "${raw}" can only be started by the user, with /${raw}. Ask them to run it.`, isError: true };
+  }
   const extra = typeof args?.args === "string" ? args.args.trim() : "";
   if (extra) body = body.includes("$ARGUMENTS") ? body.replaceAll("$ARGUMENTS", extra) : `${body}\n\n${extra}`;
   return { content: `Base directory for this skill: ${found.base}\n\n${body}` };

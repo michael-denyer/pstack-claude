@@ -155,19 +155,19 @@
       "runtime": "pigo",
       "tool": null,
       "tokens": ["skill"],
-      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack; the stock pigo 0.5.43 CLI snapshot has no skill tool, and the row falls back to read without the plugin"
+      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack.mjs; the stock pigo 0.5.44 CLI snapshot has no skill tool, and the row falls back to read without the plugin"
     },
     {
       "runtime": "pigo",
       "tool": null,
       "tokens": ["todo_write"],
-      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack; the stock pigo 0.5.43 CLI snapshot has no todo tool, and the row falls back to a Markdown checklist without the plugin"
+      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack.mjs; the stock pigo 0.5.44 CLI snapshot has no todo tool, and the row falls back to a Markdown checklist without the plugin"
     },
     {
       "runtime": "pigo",
       "tool": null,
       "tokens": ["ask_user_question"],
-      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack; the stock pigo 0.5.43 CLI snapshot has no question tool, and the row falls back to asking in the chat reply"
+      "why": "provided by the pstack pigo plugin installed at $PIGO_HOME/plugins/pstack.mjs; the stock pigo 0.5.44 CLI snapshot has no question tool, and the row falls back to asking in the chat reply"
     }
   ]
 }

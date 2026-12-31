@@ -1,9 +1,9 @@
 // The pstack pigo plugin speaks pigo's line-delimited JSON-RPC 2.0 plugin
-// protocol: initialize returns the manifest, tools/call runs skill and
-// todo_write, and shutdown exits. No pigo binary is needed.
+// protocol: initialize returns the manifest, tools/call runs its three tools,
+// and shutdown exits. No pigo binary is needed.
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,7 @@ async function call(requests, env = {}) {
 }
 
 describe("pstack pigo plugin", () => {
-  test("declares the skill and todo_write tools", async () => {
+  test("declares the skill, todo_write, and ask_user_question tools", async () => {
     const { code, replies } = await call([{ jsonrpc: "2.0", id: 1, method: "initialize" }]);
     expect(code).toBe(0);
     expect(replies).toEqual([
@@ -69,6 +69,28 @@ describe("pstack pigo plugin", () => {
       expect(replies[3].result.content).toContain("invalid skill name");
     } finally {
       rmSync(skills, { recursive: true, force: true });
+    }
+  });
+
+  test("skill lists linked skills as available and leaves a user-only skill to the user", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pstack-pigo-skills-"));
+    try {
+      const skills = join(root, "skills");
+      mkdirSync(skills);
+      for (const [name, extra] of [["linked", ""], ["mine", "disable-model-invocation: true\n"], ["mentions", ""]]) {
+        mkdirSync(join(root, name));
+        const body = name === "mentions" ? "disable-model-invocation: true\n" : "Body.\n";
+        writeFileSync(join(root, name, "SKILL.md"), `---\nname: ${name}\ndescription: d\n${extra}---\n${body}`);
+        symlinkSync(join(root, name), join(skills, name), process.platform === "win32" ? "junction" : "dir");
+      }
+      const ask = (id, name) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "skill", arguments: { name } } });
+      const { replies } = await call([ask(1, "absent"), ask(2, "mine"), ask(3, "mentions")], { PIGO_SKILLS_DIR: skills });
+      expect(replies[0].result.content).toContain("Available: linked, mentions, mine");
+      expect(replies[1].result).toEqual({ content: 'skill "mine" can only be started by the user, with /mine. Ask them to run it.', isError: true });
+      expect(replies[2].result.content).toContain("disable-model-invocation: true");
+      expect(replies[2].result.isError).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

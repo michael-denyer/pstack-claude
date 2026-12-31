@@ -9,7 +9,7 @@ export function pigoModelNamesSection(models) {
     "`high`, `xhigh`, or `max`; a `<spec> @<effort>` suffix on `model` does the same. List pigo's aliases and connections " +
     "with the `swarm` tool's `action: \"models\"` or `pigo provider list`, a connection's models with " +
     "`pigo provider models <connection>`, and the session's presets with `/models`.\n\n" +
-    "- The model sheet is `${XDG_CONFIG_HOME:-~/.config}/pigo/pstack-models.md`. The `SessionStart` hook reads only " +
+    "- The model sheet is `${XDG_CONFIG_HOME:-~/.config}/pigo/pstack-models.md`. The routing hook reads only " +
     "its `session hook` line, so before a skill that needs a role model " +
     `(${roleSkills(models).map(code).join(", ")}), read it with the read tool. ` +
     "With no sheet, omit `model` to inherit the parent's model.\n" +
@@ -35,7 +35,7 @@ export default {
   modelNames: pigoModelNamesSection,
   windowsHook: {
     form: "unknown",
-    file: "hooks/pigo-hooks.toml",
+    file: "hooks/pigo-hooks.json",
     why: "pigo runs hook commands through `sh -c`; this integration ships no Windows-specific pigo hook and pigo's shell on Windows is unverified",
   },
   sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
@@ -52,5 +52,5 @@ export default {
       stated: "Count the session as unable to wake itself after the turn ends",
     },
   ],
-  hookSources: () => ["hooks/pigo-hooks.toml"],
+  hookSources: () => ["hooks/pigo-hooks.json"],
 };

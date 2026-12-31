@@ -2,8 +2,6 @@ import { isAbsolute, join, resolve, sep } from "node:path";
 
 const REPO = "michael-denyer/pstack-claude";
 
-// Quotes a path for a POSIX shell single-quoted word.
-const shellQuote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 const SKILLS_LABEL =
   "~/.agents/skills (Gemini CLI, Prime Agent, DeepSeek Harness, skills-only Codex)";
 
@@ -32,27 +30,17 @@ export function resolveVibeHome(value = "", home, pathSep = sep) {
   return { root, to: join(root, "plugins", "pstack"), ignored };
 }
 
-// pigo loads user skills from $PIGO_SKILLS_DIR when set, else ~/.agents/skills.
-// A leading ~ is expanded; a relative value is ignored, because pigo resolves
-// it against its launch directory rather than the home directory.
-export function resolvePigoDir(value = "", home, fallback, pathSep = sep) {
-  const tilde = value === "~" || value.startsWith("~/") || (pathSep === "\\" && value.startsWith("~\\"));
-  const expanded = tilde ? join(home, value.slice(1)) : value;
-  const ignored = expanded !== "" && !isAbsolute(expanded);
-  return { to: isAbsolute(expanded) ? expanded : join(home, ...fallback), ignored };
-}
-
-export const resolvePigoSkillsDir = (value, home, pathSep) => {
-  const { to, ignored } = resolvePigoDir(value, home, [".agents", "skills"], pathSep);
-  return { to, ignored };
-};
-
-export const resolvePigoHome = (value, home, pathSep) => resolvePigoDir(value, home, [".pigo"], pathSep);
+// pigo uses PIGO_HOME and PIGO_SKILLS_DIR as written: it expands no ~, and
+// resolves a relative value against the folder it starts in. Only an absolute
+// value names one place, so any other is ignored, with a warning.
+const resolvePigoDir = (value = "", fallback) =>
+  isAbsolute(value) ? { to: value, ignored: false } : { to: fallback, ignored: value !== "" };
 
 // One row per harness. `steps` is a list of tagged steps: run (spawn the CLI),
 // copy (a tree), stage (a fresh copy without the top-level entries in exclude),
 // link-skills (one symlink per skill) or manual (in-session instructions,
-// nothing to run). Profiles that transform the staged plugin tree declare
+// nothing to run). A row with `optIn`, the reason it is never chosen by default,
+// is installed only when picked by id or number. Profiles that transform the staged plugin tree declare
 // `layout` here so build validators and the generator read the same overlay or
 // exclusion data.
 export const HARNESSES = [
@@ -202,35 +190,30 @@ export const HARNESSES = [
     name: "pigo",
     bin: "pigo",
     needsBundle: true,
-    // pigo reads skills from ~/.agents/skills or $PIGO_SKILLS_DIR and hooks
-    // from ${XDG_CONFIG_HOME:-~/.config}/pigo/config.toml. open-pstack writes a
-    // marked SessionStart block there, replacing only its own previous block.
+    optIn: "it reads ~/.agents/skills, and so do Codex and OpenCode, which would load each skill twice",
     steps: ({ home, env, pluginDir }) => {
-      const value = env.PIGO_SKILLS_DIR ?? "";
-      const { to, ignored } = resolvePigoSkillsDir(value, home);
-      const configHome = env.XDG_CONFIG_HOME || join(home, ".config");
-      const command = `sh ${shellQuote(join(pluginDir, "hooks", "session-start.sh"))} pigo`;
-      const pigoHomeValue = env.PIGO_HOME ?? "";
-      const { to: pigoHome, ignored: ignoredHome } = resolvePigoHome(pigoHomeValue, home);
-      const warnings = [
-        ignored && `PIGO_SKILLS_DIR "${value}" is not an absolute path, so pstack goes to ${to} instead. pigo resolves a relative PIGO_SKILLS_DIR against its launch directory. Set PIGO_SKILLS_DIR to an absolute path and run again.`,
-        ignoredHome && `PIGO_HOME "${pigoHomeValue}" is not an absolute path, so the pstack pigo plugin goes to ${pigoHome} instead. pigo resolves a relative PIGO_HOME against its launch directory. Set PIGO_HOME to an absolute path and run again.`,
-      ].filter(Boolean);
+      const skills = resolvePigoDir(env.PIGO_SKILLS_DIR, join(home, ".agents", "skills"));
+      const pigoHome = resolvePigoDir(env.PIGO_HOME, join(home, ".pigo"));
+      const warnings = [["PIGO_SKILLS_DIR", skills], ["PIGO_HOME", pigoHome]]
+        .filter(([, dir]) => dir.ignored)
+        .map(([name, { to }]) => `${name} "${env[name]}" is not an absolute path, so pstack uses ${to} instead. pigo does not expand ~ and resolves a relative ${name} against the folder it starts in. Set ${name} to an absolute path and run again.`);
+      const plugins = join(pigoHome.to, "plugins");
       return [
         {
           kind: "link-skills",
           from: join(pluginDir, "skills"),
-          to,
+          to: skills.to,
           ...(warnings.length && { warning: warnings.join("\n    ") }),
         },
+        // The .mjs name makes every Node version read the plugin as an ES module.
         {
           kind: "pigo-plugin",
           from: join(pluginDir, "pigo", "plugin.mjs"),
-          to: join(pigoHome, "plugins", "pstack"),
-          config: join(pigoHome, "plugins", "pstack.json"),
-          skillsDir: to,
+          to: join(plugins, "pstack.mjs"),
+          config: join(plugins, "pstack.json"),
+          skillsDir: skills.to,
         },
-        { kind: "pigo-hooks", path: join(configHome, "pigo", "config.toml"), command },
+        { kind: "pigo-hook", from: join(pluginDir, "hooks", "pigo-hooks.json"), to: join(pigoHome.to, "config.json"), pluginDir },
       ];
     },
   },

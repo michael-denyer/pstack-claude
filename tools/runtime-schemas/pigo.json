@@ -1,7 +1,7 @@
 {
   "id": "pigo",
   "runtime": "pigo",
-  "version": "0.5.43",
+  "version": "0.5.44",
   "probed": "2026-12-31",
   "variants": [
     "default"

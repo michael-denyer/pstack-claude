@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -14,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { which } from "./detect.mjs";
 import { entryExists, stagePlugin, withoutNodeModules } from "./bundle.mjs";
@@ -28,8 +30,8 @@ export function describeStep(step) {
       return `stage: ${step.from} -> ${step.to}${step.exclude?.length ? ` (without ${step.exclude.join(", ")})` : ""}${step.warning ? `\n    warning: ${step.warning}` : ""}`;
     case "link-skills":
       return `link each skill under ${step.from} into ${step.to}${step.warning ? `\n    warning: ${step.warning}` : ""}`;
-    case "pigo-hooks":
-      return `write the pstack SessionStart hook into ${step.path}`;
+    case "pigo-hook":
+      return `add the pstack routing hook to ${step.to}`;
     case "pigo-plugin":
       return `install the pstack pigo plugin at ${step.to} and its config at ${step.config}`;
     case "manual":
@@ -62,35 +64,45 @@ function spawnArgv(argv, ctx) {
     : { ok: false, detail: `exit ${result.status ?? result.signal}` };
 }
 
-export const PIGO_HOOK_START = "# pstack routing hook: managed by open-pstack";
-export const PIGO_HOOK_END = "# pstack routing hook: end";
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const PIGO_COMMAND = /[\\/]hooks[\\/]session-start\.sh' pigo\b/;
 
-// The managed TOML block open-pstack writes into pigo's config.toml. pigo
-// append-merges [hooks] from config.toml, so a separate [[hooks.SessionStart]]
-// group leaves every hook the user already has in place.
-export function pigoHookBlock(command) {
-  return [
-    PIGO_HOOK_START,
-    "[[hooks.SessionStart]]",
-    'matcher = "*"',
-    "",
-    "[[hooks.SessionStart.hooks]]",
-    'type = "command"',
-    `command = ${JSON.stringify(command)}`,
-    PIGO_HOOK_END,
-  ].join("\n");
+// Returns pigo's config.json with the shipped hook groups in place of any hook
+// that an earlier install added, under whichever event it used. Throws on a config
+// whose hooks pigo would reject, so the caller leaves the file as it is.
+function mergePigoHooks(config, shipped) {
+  if (!isObject(config)) throw new Error("it does not hold a JSON object");
+  const hooks = config.hooks ?? {};
+  if (!isObject(hooks)) throw new Error('its "hooks" is not an object');
+  const merged = {};
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) throw new Error(`its "hooks.${event}" is not an array`);
+    const kept = groups.flatMap((group) => {
+      if (!Array.isArray(group?.hooks)) return [group];
+      const theirs = group.hooks.filter((hook) => !PIGO_COMMAND.test(hook?.command));
+      if (theirs.length === group.hooks.length) return [group];
+      return theirs.length ? [{ ...group, hooks: theirs }] : [];
+    });
+    if (kept.length || !groups.length) merged[event] = kept;
+  }
+  for (const [event, groups] of Object.entries(shipped)) merged[event] = [...(merged[event] ?? []), ...groups];
+  return { ...config, hooks: merged };
 }
 
-// Inserts the managed block into config.toml text, or replaces the existing
-// one, so rerunning the installer converges on the same file.
-export function upsertPigoHooks(text, command) {
-  const block = pigoHookBlock(command);
-  const escape = (line) => line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const existing = new RegExp(`^${escape(PIGO_HOOK_START)}\\r?\\n[\\s\\S]*?^${escape(PIGO_HOOK_END)}(?:\\r?\\n|$)`, "m");
-  if (existing.test(text)) return { text: text.replace(existing, () => `${block}\n`), changed: text.replace(existing, () => `${block}\n`) !== text };
-  const base = text === "" || text.endsWith("\n") ? text : `${text}\n`;
-  const next = `${base}${base === "" ? "" : "\n"}${block}\n`;
-  return { text: next, changed: next !== text };
+// Replaces `path` in one rename, so a crash leaves the old file or the new one.
+// A link keeps pointing at the file it names, which keeps its mode. config.json
+// can hold credentials, so a new one is private, as pigo's own files are.
+function replaceFile(path, text) {
+  const target = existsSync(path) ? realpathSync(path) : path;
+  const temp = mkdtempSync(join(dirname(target), ".pstack-config-"));
+  try {
+    const next = join(temp, "config");
+    writeFileSync(next, text, { mode: 0o600 });
+    if (existsSync(target)) chmodSync(next, statSync(target).mode & 0o777);
+    renameSync(next, target);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 // Each executor returns { ok, skipped?, detail? }.
@@ -123,13 +135,14 @@ const EXECUTORS = {
     const warnings = stagePlugin(step.from, step.to, { exclude: step.exclude, add: step.add });
     return warnings.length ? { ok: true, detail: warnings.join("\n  ") } : { ok: true };
   },
-  "pigo-plugin": (step) => {
+  "pigo-plugin": (step, ctx) => {
     mkdirSync(dirname(step.to), { recursive: true });
     const source = readFileSync(step.from, "utf8");
     const config = `${JSON.stringify({ skillsDir: step.skillsDir }, null, 2)}\n`;
     const current = () => {
       try {
-        return (statSync(step.to).mode & 0o111) !== 0 && readFileSync(step.to, "utf8") === source && existsSync(step.config) && readFileSync(step.config, "utf8") === config;
+        const runnable = ctx.platform === "win32" || (statSync(step.to).mode & 0o111) !== 0;
+        return runnable && readFileSync(step.to, "utf8") === source && existsSync(step.config) && readFileSync(step.config, "utf8") === config;
       } catch {
         return false;
       }
@@ -140,12 +153,30 @@ const EXECUTORS = {
     writeFileSync(step.config, config);
     return { ok: true };
   },
-  "pigo-hooks": (step) => {
-    mkdirSync(dirname(step.path), { recursive: true });
-    const existing = existsSync(step.path) ? readFileSync(step.path, "utf8") : "";
-    const { text, changed } = upsertPigoHooks(existing, step.command);
-    if (!changed) return { ok: true, skipped: true, detail: `${step.path} already current` };
-    writeFileSync(step.path, text);
+  "pigo-hook": (step) => {
+    // The path sits inside a single-quoted sh word.
+    const pluginRoot = step.pluginDir.replaceAll("'", "'\\''");
+    const shipped = JSON.parse(readFileSync(step.from, "utf8"), (key, value) =>
+      key === "command" ? value.replace("PLUGIN_ROOT", () => pluginRoot) : value,
+    ).hooks;
+    const text = existsSync(step.to) ? readFileSync(step.to, "utf8") : "{}";
+    const unchanged = (why) => ({ ok: false, detail: `${step.to} was left unchanged: ${why}. Fix it and run again.` });
+    let config;
+    try {
+      config = JSON.parse(text);
+    } catch {
+      // The parser's message quotes the file, which can hold credentials.
+      return unchanged("it is not valid JSON");
+    }
+    let merged;
+    try {
+      merged = mergePigoHooks(config, shipped);
+    } catch (error) {
+      return unchanged(error.message);
+    }
+    if (isDeepStrictEqual(merged, config)) return { ok: true, skipped: true, detail: `${step.to} already current` };
+    mkdirSync(dirname(step.to), { recursive: true });
+    replaceFile(step.to, `${JSON.stringify(merged, null, 2)}\n`);
     return { ok: true };
   },
   "link-skills": (step, ctx) => {

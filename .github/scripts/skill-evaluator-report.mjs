@@ -1,47 +1,61 @@
 #!/usr/bin/env node
-// Usage: skill-evaluator-report.mjs <base-dir> <head-dir> <scan-root> <repo-path>
+// Usage: skill-evaluator-report.mjs <reports-dir> <trees-dir> <scan-root> <repo-path>
 //
-// Reads the SkillEvaluator JSON report in each folder and reports the findings
-// only the head has, as annotations and a job summary. It always exits 0,
-// because the job is advisory. SkillEvaluator's own report-diff command refuses
-// a report whose security scan is partial, and pstack's always is.
+// Reports the SkillEvaluator findings that only the head has, as annotations and
+// a job summary. <reports-dir> holds the JSON reports and <trees-dir> the
+// scanned checkouts, each in base/ and head/. It always exits 0, because the job
+// is advisory. SkillEvaluator's own report-diff command refuses a report whose
+// security scan is partial, and pstack's always is.
 //
 // Some checks give paths under <scan-root>, the folder as the scanner saw it.
 // <repo-path> is the same folder in the repository.
 import { appendFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-const [baseDir, headDir, scanRoot, repoPath] = process.argv.slice(2);
+const [reportsDir, treesDir, scanRoot, repoPath] = process.argv.slice(2);
 const LISTED = ["critical", "high", "medium"];
 const MAX_ROWS = 50;
 const MAX_ANNOTATIONS = 10; // GitHub shows no more per step.
 
-function readFindings(dir) {
-  const name = readdirSync(dir).find((file) => file.endsWith(".json"));
-  const { results } = JSON.parse(readFileSync(join(dir, name), "utf8"));
-  return results
+function readScan(side) {
+  const name = readdirSync(join(reportsDir, side)).find((file) => file.endsWith(".json"));
+  if (!name) throw new Error(`${side} has no report`);
+  const { results } = JSON.parse(readFileSync(join(reportsDir, side, name), "utf8"));
+  const partial = results.filter((result) => result.incomplete_scans?.length);
+  // A scanner that ran but could not read every file is in both lists. One that
+  // crashed or timed out is only in the first, and its findings are missing.
+  const failed = partial.find((result) =>
+    result.incomplete_scans.some((scan) => !result.reported_incomplete_scans?.includes(scan)),
+  );
+  if (failed) throw new Error(`${side}: ${failed.legacy?.errors?.[0] ?? failed.incomplete_scans.join(", ")}`);
+  const findings = results
     .flatMap((result) => result.findings ?? [])
-    .map((finding) => ({ ...finding, file_path: finding.file_path?.replace(`${scanRoot}/`, "") }));
+    .map((finding) => ({ ...finding, file_path: finding.file_path?.replace(`${scanRoot}/`, "") }))
+    .map((finding) => ({ ...finding, source: sourceLine(side, finding) }));
+  return { findings, partial: partial.length };
+}
+
+// The report's own line_content is a window of lines, cut to a length, so it
+// changes when a neighbouring line does.
+function sourceLine(side, { file_path, line_number }) {
+  if (!file_path || !line_number) return null;
+  return readFileSync(join(treesDir, side, repoPath, file_path), "utf8").split("\n")[line_number - 1]?.trim();
 }
 
 // Counts in a message, such as the size of the skill list, change with every
 // edit, so they are not part of what identifies a finding.
-const identity = (finding) =>
-  JSON.stringify([finding.category, finding.check_name, finding.file_path, finding.message.replace(/\d[\d,]*/g, "#")]);
+const identity = ({ category, check_name, file_path, message, source }) =>
+  JSON.stringify([category, check_name, file_path, message.replace(/\d[\d,]*/g, "#"), source]);
 
 function newFindings(base, head) {
   const known = Map.groupBy(base, identity);
-  return [...Map.groupBy(head, identity)].flatMap(([key, found]) => {
-    const before = known.get(key) ?? [];
-    const lines = new Set(before.map((finding) => finding.line_content));
-    const isOld = (finding) => Number(lines.has(finding.line_content));
-    return found.toSorted((a, b) => isOld(b) - isOld(a)).slice(before.length);
-  });
+  return [...Map.groupBy(head, identity)].flatMap(([key, found]) => found.slice(known.get(key)?.length ?? 0));
 }
 
 const data = (text) => text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 const property = (text) => data(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
 const cell = (text) => text.replace(/\s+/g, " ").replace(/[\\|`<>[\]*_]/g, "\\$&");
+const code = (text) => `\`${text.replace(/\s+/g, " ").replaceAll("`", "").replaceAll("|", "\\|")}\``;
 
 function annotation({ file_path, line_number, severity, message }) {
   const place = file_path ? `file=${property(join(repoPath, file_path))},line=${line_number ?? 1},` : "";
@@ -49,18 +63,20 @@ function annotation({ file_path, line_number, severity, message }) {
 }
 
 function row({ file_path, line_number, severity, check_name, message }) {
-  const place = file_path ? `\`${file_path.replaceAll("`", "")}${line_number ? `:${line_number}` : ""}\`` : "";
+  const place = file_path ? code(line_number ? `${file_path}:${line_number}` : file_path) : "";
   return `| ${severity} | ${place} | ${cell(check_name ?? "")} | ${cell(message)} |`;
 }
 
 function report() {
-  let added;
+  let base, head;
   try {
-    added = newFindings(readFindings(baseDir), readFindings(headDir));
+    base = readScan("base");
+    head = readScan("head");
   } catch (error) {
     const text = `A scan did not finish, so nothing was compared: ${error.message}`;
     return { annotations: [`::warning title=SkillEvaluator::${data(text)}`], summary: [cell(text)] };
   }
+  const added = newFindings(base.findings, head.findings);
   const listed = LISTED.flatMap((severity) => added.filter((finding) => finding.severity === severity));
   const minor = added.length - listed.length;
   const summary = listed.length
@@ -74,6 +90,12 @@ function report() {
     : ["No new findings of medium severity or above."];
   if (listed.length > MAX_ROWS) summary.push("", `${listed.length - MAX_ROWS} more are in the uploaded report.`);
   if (minor) summary.push("", `${minor} new low or info findings are in the uploaded report.`);
+  if (base.partial || head.partial) {
+    summary.push(
+      "",
+      `The scanners could not read every file in full (${base.partial} partial scans on the base, ${head.partial} on the change), so findings there can be missing.`,
+    );
+  }
   return { annotations: listed.slice(0, MAX_ANNOTATIONS).map(annotation), summary };
 }
 

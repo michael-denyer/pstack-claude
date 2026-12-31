@@ -33,9 +33,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.3"
-      # The image holds every scanner, so the scans need no network. NVIDIA
-      # publishes it without version tags, so neither Dependabot nor Renovate
-      # updates it. For a new release, copy the digest from
+      # The scans run without a network, which turns off their live lookup of
+      # vulnerable dependencies. The OSV and dependency review jobs cover those.
+      #
+      # NVIDIA publishes the image without version tags, so neither Dependabot
+      # nor Renovate updates it. For a new release, copy the digest from
       # ci/bundles/<version>/release.json in NVIDIA/SkillEvaluator.
       - name: Scan the base and the change with SkillEvaluator 1.5.0
         continue-on-error: true
@@ -44,28 +46,31 @@ jobs:
           IMAGE: ghcr.io/nvidia/skillevaluator-tier1@sha256:5c75c7fbb74be9a5c38648031a15a29c6e7ac8a79234cb8c37edfa1ae580e011
         run: |
           docker pull "$IMAGE"
+          # Not git archive, which leaves out files that .gitattributes marks
+          # export-ignore, so a change could hide a skill from the scan.
+          git worktree add --detach "$RUNNER_TEMP/trees/base" HEAD^1
+          git worktree add --detach "$RUNNER_TEMP/trees/head" HEAD
           scan() {
-            local tree="$RUNNER_TEMP/tree/$1" reports="$RUNNER_TEMP/reports/$1"
-            mkdir -p "$tree" "$reports"
-            git archive "$2" plugins/pstack | tar -x -C "$tree"
+            mkdir -p "$RUNNER_TEMP/reports/$1"
             # Exits 1 when it has findings, so the report decides, not the status.
             # The log can quote the change, which the runner could read as workflow
             # commands, so it goes to the uploaded reports and not to the job's log.
             docker run --rm --user "$(id -u):$(id -g)" --network=none --read-only \
               --tmpfs /tmp:rw,nosuid,noexec,size=1g --cap-drop=ALL --security-opt=no-new-privileges \
-              -v "$tree/plugins/pstack:/workspace/pstack:ro" -v "$reports:/reports" \
+              -v "$RUNNER_TEMP/trees/$1/plugins/pstack:/workspace/pstack:ro" \
+              -v "$RUNNER_TEMP/reports/$1:/reports" \
               --entrypoint skillevaluator "$IMAGE" \
               validate /workspace/pstack --tiers 1 --no-llm --harness claude-code,codex,copilot-cli \
               --report json --output-dir /reports > "$RUNNER_TEMP/reports/$1.log" 2>&1 || true
           }
-          scan base HEAD^1 &
-          scan head HEAD &
+          scan base &
+          scan head &
           wait
       - name: Report the new findings
         continue-on-error: true
         run: |
           node .github/scripts/skill-evaluator-report.mjs \
-            "$RUNNER_TEMP/reports/base" "$RUNNER_TEMP/reports/head" /workspace/pstack plugins/pstack
+            "$RUNNER_TEMP/reports" "$RUNNER_TEMP/trees" /workspace/pstack plugins/pstack
       - name: Upload the full reports
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

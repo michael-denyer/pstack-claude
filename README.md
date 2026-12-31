@@ -292,7 +292,14 @@ The installer links pstack's skills into `~/.freehand/skills/` or `$FREEHAND_HOM
 <details>
 <summary><strong>pigo</strong></summary>
 
-With [pigo](https://github.com/smallnest/pigo) 0.5.44 or later on your PATH, run:
+Install [pigo](https://github.com/smallnest/pigo) 0.5.44 or later (Go 1.27+ or the one-line script):
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/smallnest/pigo/master/install.sh | sh
+# or: go install github.com/smallnest/pigo/cmd/pigo@v0.5.44
+```
+
+Then run:
 
 ```shell
 npx open-pstack --only pigo

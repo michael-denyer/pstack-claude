@@ -27,6 +27,7 @@ pigo loads the shared Agent Skills tree from `~/.agents/skills/` (or `$PIGO_SKIL
 ## Subagent policy
 
 - `task` takes a short `description` and a complete `prompt`. The child starts with a fresh context and the parent's workspace, and its final text returns to the parent as the tool result.
+- A `task` child gets only the file, search, shell, and web tools. It has no `<available_skills>` list, no `skill`, `todo_write`, or `ask_user_question`, and no `task` or `swarm` of its own. Name the absolute path of each `SKILL.md` it must `read`, and start every worker from the parent.
 - `task` has no Claude Code `subagent_type`, `readonly`, `isolation`, or `run_in_background` parameter. Names such as `general-purpose`, `pstack:poteto-agent`, and `pstack:comment-sicko` are role instructions, not pigo agent types. Put the role, task boundary, skill paths, and expected result in the prompt.
 - For a read-only reviewer, state the restriction in the prompt and ask it not to use `write`, `edit`, or side-effecting `bash` calls. pigo has no read-only dispatch parameter, so the restriction is not enforced by the runtime.
 - For separate writing worktrees, prepare each worktree before dispatch and give each worker its absolute path in the prompt; pigo has no `isolation` dispatch parameter.

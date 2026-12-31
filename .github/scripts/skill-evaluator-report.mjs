@@ -33,11 +33,18 @@ function readScan(side) {
   const partial = results.filter((result) => result.incomplete_scans?.length).length;
   const findings = results
     .flatMap((result) => result.findings ?? [])
-    .map((finding) => ({ ...finding, file_path: finding.file_path?.replace(`${scanRoot}/`, "") }))
+    .map((finding) => ({ ...finding, file_path: pathInPlugin(finding), severity: severityOf(finding) }))
     .map((finding) => ({ ...finding, source: sourceLine(side, finding) }));
   const omitted = results.reduce((sum, result) => sum + omittedEntries(result), 0);
   return { findings: [...findings, ...results.flatMap(unreadFiles)], partial, omitted };
 }
+
+// A finding on the plugin as a whole has the scan root as its path, and no file.
+const pathInPlugin = ({ file_path }) => (file_path === scanRoot ? null : file_path?.replace(`${scanRoot}/`, ""));
+
+// SkillEvaluator rates its note on the folders that it skips, such as
+// node_modules, as low. Their files are unread, so the note is listed as well.
+const severityOf = ({ check_name, severity }) => (check_name === "plugin_unscanned_folders" ? "medium" : severity);
 
 const unread = (entry) => ({
   category: "COVERAGE",
@@ -51,12 +58,15 @@ const unread = (entry) => ({
 // deep. A new entry is reported like a finding, because a change could hide text
 // there. The report does not say which skill a path belongs to.
 //
-// A reference_resolution entry names a file with a link whose target is missing
-// or not fully read. A target in the plugin is also scanned as a file.
+// A reference_resolution entry has the path of the file that holds the link. A
+// link that matches no file, or more than one, leaves no file unread, and
+// SkillSpector does not count these two reasons as incomplete either.
+const LINK_ONLY = ["reference_missing", "reference_unresolved"];
 function unreadFiles({ skillspector_completeness, semgrep_unparsed_files = [] }) {
   const entries = (skillspector_completeness?.records ?? [])
     .flatMap((record) => record.ledger_exceptions)
-    .filter(({ phase }) => phase !== "reference_resolution")
+    .filter(({ reason_code }) => !LINK_ONLY.includes(reason_code))
+    .map((entry) => (entry.phase === "reference_resolution" ? { ...entry, path: `the target of a link in ${entry.path}` } : entry))
     .concat(semgrep_unparsed_files.map((path) => ({ path, reason_code: "semgrep" })))
     .map(({ path, reason_code }) => `${path}, relative to its skill or the plugin (${reason_code})`);
   return [...new Set(entries)].map(unread);

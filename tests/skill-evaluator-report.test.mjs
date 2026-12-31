@@ -201,7 +201,7 @@ const partialScan = (rows, semgrep_unparsed_files = [], omitted = {}) => ({
   semgrep_unparsed_files_omitted: omitted.semgrep,
 });
 
-test("a file that only the change's scan could not read is reported, but not the target of a link", () => {
+test("a file that only the change's scan could not read is reported, but not a link that leaves no file unread", () => {
   const old = ["omp/index.mjs", "static", "static_parse_limit"];
   const { stdout } = run({
     base: partialScan([old], ["hooks/session-start.sh"]),
@@ -211,6 +211,8 @@ test("a file that only the change's scan could not read is reported, but not the
         old,
         ["a.zip!/n1.zip", "nested_artifact_inspection", "archive_depth_limit"],
         ["SKILL.md", "reference_resolution", "reference_missing"],
+        ["SKILL.md", "reference_resolution", "reference_unresolved"],
+        ["SKILL.md", "reference_resolution", "referenced_uninspected"],
       ],
       ["hooks/session-start.sh", "hooks/new.sh"],
     ),
@@ -219,10 +221,25 @@ test("a file that only the change's scan could not read is reported, but not the
   expect(stdout).toBe(
     [
       `${note} a.zip!/n1.zip, relative to its skill or the plugin (archive_depth_limit)`,
+      `${note} the target of a link in SKILL.md, relative to its skill or the plugin (referenced_uninspected)`,
       `${note} hooks/new.sh, relative to its skill or the plugin (semgrep)`,
       "",
     ].join("\n"),
   );
+});
+
+test("a new folder that the scanners skip is reported, though SkillEvaluator rates it low", () => {
+  const skipped = finding({
+    category: "PLUGIN_SCHEMA",
+    severity: "low",
+    check_name: "plugin_unscanned_folders",
+    message: "Scans skip 'skills/a/node_modules/'",
+    file_path: "/workspace/pstack",
+    line_number: null,
+  });
+  const { stdout } = run({ base: [], head: [skipped] });
+  expect(stdout).toBe("::warning title=SkillEvaluator medium::Scans skip 'skills/a/node_modules/'\n");
+  expect(run({ base: [skipped], head: [skipped] }).stdout).toBe("");
 });
 
 test("unread files that the report has no room to name are reported when their number grows", () => {

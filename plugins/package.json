@@ -7,6 +7,7 @@
   },
   "overrides": {
     "minimatch": "11.0.25",
-    "semver": "7.8.6"
+    "semver": "7.8.6",
+    "ws": "8.23.4"
   }
 }

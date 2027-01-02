@@ -78,8 +78,8 @@ export const COMMAND_HOOKS = {
     mandate: note("agy"),
     text: (facts) => blocks("agy", facts).join("\n\n"),
     reads: (sheet) => ({ ignored: holds(sheet, /^bug-fix: /m) ? ["bug-fix"] : [] }),
-    sheet: "bug-fix: Gemini Neon (High)\ninterrogate reviewers: inherit, Gemini Neon (XHigh)\n",
-    roles: ["bug-fix: Gemini Neon (High)", "interrogate reviewers: inherit, Gemini Neon (XHigh)"],
+    sheet: "bug-fix: pro\ninterrogate reviewers: inherit, pro\n",
+    roles: ["bug-fix: pro", "interrogate reviewers: inherit, pro"],
   },
   // Muse spawns the argv the generator stamps into its manifest. The sheet
   // cases' only usable Muse line is `bug-fix: configured-model`.

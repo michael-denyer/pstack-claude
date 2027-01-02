@@ -7,16 +7,14 @@
 # in the environment.
 # With the session hook off, the mandate is left out and the rest stays, since
 # the agent cannot read the sheet. With nothing left, the output is {}.
-# Only known role lines whose entries are explicit Antigravity invoke_subagent
-# Model display names (such as Gemini Neon (High), Orchestrator (Neon), Claude
-# Opus 5.5 (Thinking), or GPT-OSS 120B (Medium)), inherit, or pstack aliases
-# (inherit-parent, auto) reach the output, rebuilt from their checked values,
-# so no other text in the sheet does. Bare tier aliases (pro, flash, flash_lite)
-# are deliberately rejected: they select fixed models outside the saved choice
-# (pro selects Helium XHigh, not Neon). invoke_subagent takes no separate
-# reasoning effort parameter, so a known effort suffix is dropped before the
-# check. A known role whose line fails it is named from the stamped role list,
-# never from the sheet.
+# Only known role lines whose entries are Antigravity invoke_subagent Model
+# values (inherit, flash_lite, flash, pro, or a supported model display name
+# such as Gemini Neon (High), Orchestrator (Neon), Claude Opus 5.5 (Thinking),
+# or GPT-OSS 120B (Medium)) or pstack aliases (inherit-parent, auto) reach the
+# output, rebuilt from their checked values, so no other text in the sheet does.
+# invoke_subagent takes no separate reasoning effort parameter, so a known
+# effort suffix is dropped before the check. A known role whose line fails it
+# is named from the stamped role list, never from the sheet.
 { sheet_add($0) }
 
 END {
@@ -56,7 +54,7 @@ function paragraph(body, s) {
 
 function agy_model(id) {
   if (length(id) > 64) return 0
-  return id == "inherit" || sheet_alias(id) || agy_family_model(id) || agy_orchestrator(id)
+  return id == "inherit" || sheet_alias(id) || id == "flash_lite" || id == "flash" || id == "pro" || agy_family_model(id) || agy_orchestrator(id)
 }
 
 # Capitalized identifier (Neon, Flash-Lite, Sonnet) or version/size token

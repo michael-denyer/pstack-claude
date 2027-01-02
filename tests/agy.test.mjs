@@ -47,16 +47,15 @@ describe("agy-tools.md Model names", () => {
     expect(mapping).toContain(section);
   });
 
-  test("keeps agents off the protected model sheet, allows specific Model enum values, rejects bare tier aliases, and defaults panels to inherit", () => {
+  test("keeps agents off the protected model sheet, allows specific Model enum values, and defaults panels to inherit", () => {
     expect(section).toContain("system protection boundary");
     expect(section).toContain("do not read or write it directly");
     expect(section).toContain("omit `Model`");
     expect(section).toContain("specific model display names");
     expect(section).toContain("`Gemini`, `Claude`, `GPT-*`, or `Orchestrator (...)` display names");
     expect(section).toContain("not in `invoke_subagent`'s `Model` enum in this session");
-    expect(section).toContain("Never pass the bare tier aliases `pro`, `flash`, or `flash_lite`");
-    expect(section).toContain("`pro` selects `gemini-helium-tiered-xhigh`");
-    expect(section).toContain("Do not fan out across the bare tier aliases `pro`, `flash`, and `flash_lite`");
+    expect(section).toContain("Do not fan out across `pro`, `flash`, and `flash_lite`");
+    expect(section).toContain("A tier picks whichever model Antigravity assigns to it");
   });
 });
 

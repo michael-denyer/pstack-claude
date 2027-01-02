@@ -58,7 +58,7 @@ Find each skill's instructions in the [skills tree](../plugins/pstack/skills/).
 
 ## Runtime support
 
-All runtimes share [one skills tree](../plugins/pstack/skills/). A skills-only installation includes the skills, scripts, agent references, and license notices. Claude Code, Codex, GitHub Copilot, Muse, MiniMax Code, and Antigravity use plugin hooks for routing. Kimi adds routing while its plugin is enabled, OMP adds it before main-agent turns, OpenCode adds it at each model step in root sessions, and Pi adds it through an extension that also supplies subagent tools. Grok exposes a routing hint through a skill description, which the model may not follow. Vibe loads the native plugin and adds routing through its `session_start` hook.
+All runtimes share [one skills tree](../plugins/pstack/skills/). A skills-only installation includes the skills, scripts, agent references, and license notices. Claude Code, Codex, GitHub Copilot, Muse, MiniMax Code, Antigravity, Vibe, and pigo use hooks for routing. Kimi adds routing while its plugin is enabled, OMP adds it before main-agent turns, OpenCode adds it at each model step in root sessions, and Pi adds it through an extension that also supplies subagent tools. Grok exposes a routing hint through a skill description, which the model may not follow. Vibe loads the native plugin and adds routing through its `session_start` hook.
 
 | Runtime | Setup and recorded verification |
 | --- | --- |
@@ -245,7 +245,7 @@ plugins/pstack/
   opencode/                      OpenCode 2 server plugin
   skills/                        Shared skills, references, and scripts
   agents/                        Claude Code subagent definitions (Muse agent definitions too)
-  hooks/                         Startup routing for Claude Code, Codex, Copilot, Muse, MiniMax Code, Antigravity, and OpenCode; Copilot tool checks
+  hooks/                         Startup routing text, and the hooks that load it; Copilot tool checks
 tools/                           Generation, validation, and upstream sync
 tests/                           Repository checks
 ```

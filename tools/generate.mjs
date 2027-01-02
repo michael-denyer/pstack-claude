@@ -82,6 +82,8 @@ import {
   declaredUnknowns,
   envOptOutPhrase,
   envOptOutSheetOnlyClause,
+  hookRoutingSentence,
+  localCopySentence,
   OBLIGED,
   PLATFORM_ADAPTATION_OPEN,
   platformAdaptation,
@@ -289,6 +291,24 @@ export function regions(models) {
       "automatic routing summary",
       "pstack provides automatic routing on ",
       [/^pstack provides automatic routing on .+?\.(?=\s|$)/, autoRoutingRuntimesSentence()],
+    ),
+    lineRegion(
+      "README.md",
+      "local copy runtime list",
+      "No clone is needed for ",
+      [/^No clone is needed for .+?, which install from a local copy of the plugin\./, localCopySentence()],
+    ),
+    lineRegion(
+      "docs/reference.md",
+      "hook routing runtime list",
+      "All runtimes share [one skills tree]",
+      [/Claude Code, .+? use hooks for routing\./, hookRoutingSentence()],
+    ),
+    lineRegion(
+      "docs/reference.md",
+      "PSTACK_SESSION_HOOK scope",
+      "To disable routing on runtimes that support the session hook setting,",
+      [/on Claude Code, and on .+? when the runtime passes the variable to its hooks/, envOptOutPhrase()],
     ),
     {
       file: ".github/ISSUE_TEMPLATE/bug_report.yml",

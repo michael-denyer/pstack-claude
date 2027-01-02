@@ -62,11 +62,22 @@ export function platformAdaptation() {
 const englishList = (items, conj = "and") =>
   items.length <= 1 ? (items[0] ?? "") : items.length === 2 ? `${items[0]} ${conj} ${items[1]}` : `${items.slice(0, -1).join(", ")}, ${conj} ${items.at(-1)}`;
 
-// Derived prose sentences stamped into README.md, setup-pstack, and the
-// override sheet so adding a harness cannot leave a runtime list behind.
+// Derived prose sentences stamped into README.md, docs/reference.md,
+// setup-pstack, and the override sheet so adding a harness cannot leave a
+// runtime list behind.
 export function autoRoutingRuntimesSentence() {
   const names = OBLIGED.filter((r) => ["hook", "module", "prompt"].includes(r.routing)).map((r) => r.name);
   return `pstack provides automatic routing on ${englishList(names)}.`;
+}
+
+export function hookRoutingSentence() {
+  const names = OBLIGED.filter((r) => r.routing === "hook").map((r) => r.name);
+  return `${englishList(names)} use hooks for routing.`;
+}
+
+export function localCopySentence() {
+  const names = RUNTIMES.filter((r) => r.install !== "skills" && harnessById(r.install).needsBundle).map((r) => r.name);
+  return `No clone is needed for ${englishList([...names, "the shared skills directory"], "or")}, which install from a local copy of the plugin.`;
 }
 
 export function sessionHookRuntimesSentence() {

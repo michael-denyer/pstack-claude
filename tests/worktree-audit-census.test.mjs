@@ -78,7 +78,7 @@ beforeAll(() => {
   }
   const table = audit({ repo, transcripts: [transcripts], gh: () => "[]", warn: () => {} });
   rows = table.trimEnd().split("\n").slice(1).map((line) => line.split("\t"));
-});
+}, process.platform === "win32" ? 180_000 : 60_000); // About a minute on Windows.
 afterAll(() => {
   if (fixture) rmSync(fixture.root, { recursive: true, force: true });
 });
@@ -168,7 +168,7 @@ const STATES = [
     build: withSubmodule,
     fact: (path) => {
       expect(status(path)).toBe("");
-      expect(read(path, "sub/lib.txt")).toBe("lib\n");
+      expect(read(path, "sub/lib.txt")).toMatch(/^lib\r?\n$/);
     },
     dirty: "clean",
     bucket: "safe",
@@ -228,7 +228,7 @@ const STATES = [
     build: (path) => git(path, "update-index", "--skip-worktree", "a.txt"),
     fact: (path) => {
       expect(git(path, "ls-files", "-v", "a.txt")).toBe("S a.txt");
-      expect(read(path, "a.txt")).toBe("a\n");
+      expect(read(path, "a.txt")).toMatch(/^a\r?\n$/);
     },
     dirty: "clean",
     bucket: "safe",

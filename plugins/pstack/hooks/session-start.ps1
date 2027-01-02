@@ -100,7 +100,37 @@ function ModelSheet([string[]] $lines) {
 }
 
 # Each runtime's hooks file passes its own name, as for session-start.sh.
+# MiniMax Code runs Claude Code's hooks file, so it is known by the
+# MINIMAX_PLUGIN_ROOT it sets.
+if ($Runtime -ceq 'claude' -and $env:MINIMAX_PLUGIN_ROOT) { $Runtime = 'minimax' }
+# Muse drops USERPROFILE from the hook environment, and a Claude Code hook set
+# to run in PowerShell outside Windows has none.
+$userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
 switch -CaseSensitive ($Runtime) {
+    'claude' {
+        $sheetRoot = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $userProfile '.claude' }
+        $sheet = Join-Path $sheetRoot 'pstack-models.md'
+        # A sheet committed with the project replaces the user's in that
+        # project. Claude Code may start in a subdirectory, so look at the
+        # repository root. Without Git Bash there may be no git either, and
+        # Windows PowerShell turns git's stderr into an error under Stop, so a
+        # failure of either kind falls back to the project folder. git's exit
+        # code is cleared, since the hooks file exits with $LASTEXITCODE.
+        if ($env:CLAUDE_PROJECT_DIR) {
+            $root = $null
+            try { $root = git -C $env:CLAUDE_PROJECT_DIR rev-parse --show-toplevel 2>$null } catch { $root = $null }
+            if ($LASTEXITCODE -ne 0 -or -not $root) { $root = $env:CLAUDE_PROJECT_DIR }
+            $global:LASTEXITCODE = 0
+            $projectSheet = Join-Path (Join-Path $root '.claude') 'pstack-models.md'
+            if (Test-Path -LiteralPath $projectSheet -PathType Leaf) { $sheet = $projectSheet }
+        }
+        $context = 'session-start-context.md'
+    }
+    'minimax' {
+        # MiniMax Code withholds MINIMAX_DATA_DIR from hooks.
+        $sheet = Join-Path (Join-Path $userProfile '.minimax') 'pstack-models.md'
+        $context = 'session-start-minimax.md'
+    }
     'codex' {
         $sheetRoot = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
         $sheet = Join-Path $sheetRoot 'pstack-models.md'
@@ -114,8 +144,6 @@ switch -CaseSensitive ($Runtime) {
         if ($PSScriptRoot -like '\\wsl*' -or $env:MUSE_PLUGIN_ROOT -like '/*') {
             exit 0
         }
-        # Muse drops USERPROFILE from the hook environment.
-        $userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
         $sheetRoot = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $userProfile '.config' }
         $sheet = Join-Path (Join-Path $sheetRoot 'muse') 'pstack-models.md'
         $context = 'session-start-muse.md'
@@ -134,7 +162,7 @@ switch -CaseSensitive ($Runtime) {
         $context = 'session-start-context.md'
     }
     default {
-        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected codex, copilot, muse, or vibe)")
+        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected claude, codex, copilot, muse, or vibe)")
         exit 2
     }
 }

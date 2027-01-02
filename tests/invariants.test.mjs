@@ -3,7 +3,7 @@
 // happened once (the 0.9.10 quad check hunted a retired slug for a whole
 // release), so every check gets a fixture that must trip it.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -152,6 +152,45 @@ describe("static plugin invariants", () => {
     expect(() => check(root)).toThrow(
       /skills\/good\/scripts\/run\.sh:2: <<<<<<< local\n.*run\.sh:4: \|{7} base\n.*run\.sh:6: =======\n.*run\.sh:8: >>>>>>> upstream/,
     );
+  });
+
+  test("a Trojan-Source bidi override fails and reports file, line, codepoint, and reason", () => {
+    const root = plugin((r) => skill(r, "bidi", "", "ok\nconst role = \u202eadmin\n"));
+    expect(() => check(root)).toThrow("skills/bidi/SKILL.md:7: U+202E (bidi override/embedding)");
+  });
+
+  test("a zero-width space fails and reports file, line, codepoint, and reason", () => {
+    const root = plugin((r) => skill(r, "zwsp", "", "hidden\u200binstruction\n"));
+    expect(() => check(root)).toThrow("skills/zwsp/SKILL.md:6: U+200B (zero-width space)");
+  });
+
+  test("a non-allowlisted zero-width joiner fails, while the exact labels.ts emoji vector passes", () => {
+    const unallowed = plugin((r) => skill(r, "zwj", "", "a\u200db\n"));
+    expect(() => check(unallowed)).toThrow("skills/zwj/SKILL.md:6: U+200D (zero-width joiner)");
+
+    const allowed = plugin((r) => {
+      mkdirSync(join(r, "skills/statechart/scripts/test"), { recursive: true });
+      writeFileSync(join(r, "skills/statechart/scripts/test/labels.ts"), 'const OTHER = [\n  "👩\u200d💻",\n];\n');
+    });
+    expect(() => check(allowed)).not.toThrow();
+
+    const extraInLabels = plugin((r) => {
+      mkdirSync(join(r, "skills/statechart/scripts/test"), { recursive: true });
+      writeFileSync(join(r, "skills/statechart/scripts/test/labels.ts"), 'const OTHER = [\n  "👩\u200d💻",\n  "x\u200dy",\n];\n');
+    });
+    expect(() => check(extraInLabels)).toThrow("skills/statechart/scripts/test/labels.ts:3: U+200D (zero-width joiner)");
+  });
+
+  test("binary files and symlinks are skipped by the invisible Unicode check", () => {
+    const outside = scratch("invariants-outside-");
+    const target = join(outside, "link.md");
+    writeFileSync(target, "external\u202e\n");
+    const root = plugin((r) => {
+      mkdirSync(join(r, "assets"), { recursive: true });
+      writeFileSync(join(r, "assets/icon.png"), "not-a-real-png\u200b");
+      symlinkSync(target, join(r, "skills/good/link.md"));
+    });
+    expect(() => check(root)).not.toThrow();
   });
 
   test("the body of a skill may mention the flag in prose", () => {

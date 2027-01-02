@@ -81,10 +81,46 @@ describe("each file the scan verified", () => {
   });
 });
 
+// Existing files outside VERIFIED that intentionally inherit or default to
+// process.env. New shipped scripts must not be added here without review.
+const WHOLE_ENVIRONMENT_ALLOWLIST = new Map([
+  ["pi/child.ts", "spawns child CLI process and `ps` with inherited env plus overrides"],
+  ["pi/hc-child.ts", "writes child env script inheriting env minus HC_ prefix"],
+  ["pi/orca-child.ts", "defaults env parameter to process.env for testability"],
+  ["pi/rex-child.ts", "defaults env parameter to process.env for testability"],
+  ["pi/tab-child.ts", "writes child env script inheriting env minus stripPrefix"],
+  ["skills/poteto-mode/scripts/watch-pr/check-suites.port.test.ts", "test spawns subprocess with prepended PATH"],
+  ["skills/poteto-mode/scripts/watch-pr/fresh-install.test.ts", "test spawns subprocess with temp XDG_CACHE_HOME"],
+  ["skills/poteto-mode/scripts/watch-pr/github.port.test.ts", "test spawns subprocess with prepended PATH"],
+  ["skills/poteto-mode/scripts/watch-pr/github.test.ts", "test spawns subprocess with prepended PATH"],
+  ["skills/poteto-mode/scripts/watch-pr/wrapper.test.ts", "test spawns subprocess with temp XDG_CACHE_HOME"],
+  ["skills/statechart/scripts/statechart.ts", "spawns TLC/Java with inherited env and private temp dir"],
+  ["skills/statechart/scripts/test/differential.test.ts", "test spawns subprocess with LC_ALL=C.UTF-8"],
+  ["skills/statechart/scripts/test/lean-cli.test.ts", "test spawns Lean CLI with inherited env and overrides"],
+  ["skills/statechart/scripts/test/lean-live.test.ts", "live test passes process.env to Lean subprocess"],
+  ["skills/statechart/scripts/test/lean-toolchain-port.test.ts", "test spawns subprocess with STATECHART_LEAN_REPLAY and inherited env"],
+  ["skills/statechart/scripts/test/tlc-out.test.ts", "test spawns subprocess with inherited env"],
+]);
+
 // The whole Pi extension is within the files the scanner reads, so moving a
 // function between its files can bring a file read beside a local named key.
-const shipped = (pattern) =>
-  execFileSync("git", ["ls-files", pattern], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+const shipped = (...patterns) =>
+  execFileSync("git", ["ls-files", ...patterns], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+
+const shippedScripts = shipped("*.js", "*.mjs", "*.ts");
+
+describe("all shipped JS/MJS/TS scripts outside the allowlist", () => {
+  test.each(shippedScripts.filter((file) => !WHOLE_ENVIRONMENT_ALLOWLIST.has(file)))("%s reads no whole environment", (file) => {
+    expect(offending(readFileSync(join(root, file), "utf8"), WHOLE_ENVIRONMENT)).toEqual([]);
+  });
+
+  test("every whole-environment allowlist entry exists and still matches", () => {
+    for (const file of WHOLE_ENVIRONMENT_ALLOWLIST.keys()) {
+      expect(shippedScripts).toContain(file);
+      expect(offending(readFileSync(join(root, file), "utf8"), WHOLE_ENVIRONMENT).length).toBeGreaterThan(0);
+    }
+  });
+});
 
 test("no Pi extension file both reads files and names something key", () => {
   const readers = shipped("pi/*.ts").filter((file) => readFileSync(join(root, file), "utf8").includes("readFileSync"));

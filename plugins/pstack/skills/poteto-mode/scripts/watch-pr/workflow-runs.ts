@@ -244,14 +244,13 @@ export function headRunStates(headRuns: HeadRuns): HeadRunStates {
   return { replaced, unfinished, attempts };
 }
 
+const isAgentRun = (run: WorkflowRun): boolean =>
+  run.path.startsWith("dynamic/agents/");
+
 // The suites of an agent's workflow, such as Copilot's code review, which gh pr
 // checks leaves out. A run with no path is not an agent's.
 export function agentSuiteIds(headRuns: HeadRuns): ReadonlySet<number> {
-  return new Set(
-    headRuns
-      .filter((run) => run.path.startsWith("dynamic/agents/"))
-      .map((run) => run.checkSuiteId)
-  );
+  return new Set(headRuns.filter(isAgentRun).map((run) => run.checkSuiteId));
 }
 
 // GitHub can list a run seconds after its suite, and until then a later run
@@ -282,9 +281,14 @@ export function resolveWorkflowRunChecks(
     if (suite.id === null) missing("check suite.id", suite.rawId);
     startupSuites.set(suite.id, suite.rawUpdatedAt);
   }
+  const ownedSuiteIds = new Set<number>();
   const runs: WorkflowRun[] = [];
   for (const run of headRuns) {
     if (!suites.actionsSuites.has(run.checkSuiteId)) continue;
+    if (isAgentRun(run)) {
+      ownedSuiteIds.add(run.checkSuiteId);
+      continue;
+    }
     if (run.status === "completed") {
       if (run.conclusion === null)
         missing("workflow run.conclusion of a completed run", run.conclusion);
@@ -294,8 +298,8 @@ export function resolveWorkflowRunChecks(
     runs.push(run);
   }
   const checks: SuiteCheck[] = [];
-  const ownedSuiteIds = new Set<number>();
   const matchedSuiteIds = new Set(runs.map((run) => run.checkSuiteId));
+  for (const suiteId of ownedSuiteIds) matchedSuiteIds.add(suiteId);
   for (const [suiteId, rawUpdatedAt] of startupSuites) {
     if (matchedSuiteIds.has(suiteId)) continue;
     const updatedAt = isoDate(rawUpdatedAt, "check suite.updated_at");
@@ -313,13 +317,17 @@ export function resolveWorkflowRunChecks(
       workflow: "",
     });
   }
+  const startupIdentities = new Set<string>();
+  for (const run of runs)
+    if (startupSuites.has(run.checkSuiteId))
+      startupIdentities.add(runIdentity(run));
   runs.sort(compareRuns);
   const latest = new Map<string, WorkflowRun>();
   for (const run of runs) {
     const identity = runIdentity(run);
     if (!latest.has(identity) || canSupersede(run)) latest.set(identity, run);
   }
-  for (const run of latest.values()) {
+  for (const [identity, run] of latest) {
     const details = {
       source: "check-suites" as const,
       name: `${run.name} workflow`,
@@ -327,8 +335,11 @@ export function resolveWorkflowRunChecks(
       link: run.link,
       workflow: run.name,
     };
-    if (canSupersede(run)) ownCorrelatedSuites(ownedSuiteIds, runs, run);
     if (run.status !== "completed") {
+      const zeroRuns =
+        suites.actionsSuites.get(run.checkSuiteId)?.latestCheckRunsCount === 0;
+      if (!startupIdentities.has(identity) && !zeroRuns) continue;
+      ownCorrelatedSuites(ownedSuiteIds, runs, run);
       checks.push({
         ...details,
         kind: "pending",
@@ -337,6 +348,7 @@ export function resolveWorkflowRunChecks(
       });
       continue;
     }
+    if (canSupersede(run)) ownCorrelatedSuites(ownedSuiteIds, runs, run);
     if (run.conclusion !== STARTUP_FAILURE) continue;
     checks.push({
       ...details,

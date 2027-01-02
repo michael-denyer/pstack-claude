@@ -214,9 +214,9 @@ describe("agent tool", () => {
   });
 
   test("final text survives U+2028 inside a JSON string", async () => {
-    const { pi, ctx } = setup({ script: { default: [{ reply: "line one line two" }] } });
+    const { pi, ctx } = setup({ script: { default: [{ reply: "line one\u2028line two" }] } });
     const result = await pi.call("agent", { description: "sep", prompt: "x" }, ctx);
-    expect(resultText(result)).toContain("line one line two");
+    expect(resultText(result)).toContain("line one\u2028line two");
     expect(result.details.status).toBe("completed");
   });
 

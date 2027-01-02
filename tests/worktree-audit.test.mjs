@@ -583,6 +583,136 @@ describe("lastChats matches a path as JSONL spells it, never a sibling's prefix"
   ])("does not match %s in %s", (path, cwd) => {
     expect(scan(path, cwd)).toBe(false);
   });
+
+  test("finds a Windows worktree in Antigravity's double-JSON-escaped tool_calls[].args without matching sibling prefixes", () => {
+    const brain = realpathSync(scratch("worktree-audit-agy-brain-"));
+    const log = join(brain, "11111111-2222-3333-4444-555555555555", ".system_generated", "logs", "transcript.jsonl");
+    mkdirSync(dirname(log), { recursive: true });
+    // Antigravity stores each tool_calls[].args value as a JSON-encoded string inside JSON.
+    const entry = {
+      role: "assistant",
+      tool_calls: [
+        { name: "read_file", args: { Path: JSON.stringify(String.raw`C:\work\active-wt\src\app.ts`) } },
+      ],
+    };
+    const serialized = `${JSON.stringify(entry)}\n`;
+    expect(serialized).toContain('"Path":"\\"C:\\\\\\\\work\\\\\\\\active-wt\\\\\\\\src\\\\\\\\app.ts\\""');
+    writeFileSync(log, serialized);
+
+    const active = lastChats([brain], new Map([
+      ["C:/work/active-wt", ["C:/work/active-wt"]],
+      [String.raw`C:\work\active-wt`, [String.raw`C:\work\active-wt`]],
+      ["C:/work/active-wt-other", ["C:/work/active-wt-other"]],
+    ]));
+    expect(active.has("C:/work/active-wt")).toBe(true);
+    expect(active.has(String.raw`C:\work\active-wt`)).toBe(true);
+    expect(active.has("C:/work/active-wt-other")).toBe(false);
+
+    const siblingBrain = realpathSync(scratch("worktree-audit-agy-sibling-"));
+    const siblingLog = join(siblingBrain, "66666666-7777-8888-9999-aaaaaaaaaaaa", ".system_generated", "logs", "transcript.jsonl");
+    mkdirSync(dirname(siblingLog), { recursive: true });
+    const siblingEntry = {
+      role: "assistant",
+      tool_calls: [
+        { name: "read_file", args: { Path: JSON.stringify(String.raw`C:\work\active-wt-other\src\app.ts`) } },
+        { name: "read_file", args: { Path: JSON.stringify(String.raw`C:\work\active-wt.bak\src\app.ts`) } },
+      ],
+    };
+    writeFileSync(siblingLog, `${JSON.stringify(siblingEntry)}\n`);
+
+    const sibling = lastChats([siblingBrain], new Map([
+      ["C:/work/active-wt", ["C:/work/active-wt"]],
+      [String.raw`C:\work\active-wt`, [String.raw`C:\work\active-wt`]],
+      ["C:/work/active-wt-other", ["C:/work/active-wt-other"]],
+    ]));
+    expect(sibling.has("C:/work/active-wt")).toBe(false);
+    expect(sibling.has(String.raw`C:\work\active-wt`)).toBe(false);
+    expect(sibling.has("C:/work/active-wt-other")).toBe(true);
+  });
+
+  test("prefers complete transcript_full.jsonl over truncated transcript.jsonl when both exist, and falls back to transcript.jsonl", () => {
+    const brain = realpathSync(scratch("worktree-audit-agy-full-"));
+    const pairedDir = join(brain, "conv-paired", ".system_generated", "logs");
+    mkdirSync(pairedDir, { recursive: true });
+    writeFileSync(join(pairedDir, "transcript.jsonl"), `${JSON.stringify({ cwd: "/work/only-in-compact" })}\n`);
+    writeFileSync(join(pairedDir, "transcript_full.jsonl"), `${JSON.stringify({ cwd: "/work/preserved-in-full" })}\n`);
+
+    const compactOnlyDir = join(brain, "conv-compact-only", ".system_generated", "logs");
+    mkdirSync(compactOnlyDir, { recursive: true });
+    writeFileSync(join(compactOnlyDir, "transcript.jsonl"), `${JSON.stringify({ cwd: "/work/standalone-compact" })}\n`);
+
+    const chats = lastChats([brain], new Map([
+      ["/work/only-in-compact", ["/work/only-in-compact"]],
+      ["/work/preserved-in-full", ["/work/preserved-in-full"]],
+      ["/work/standalone-compact", ["/work/standalone-compact"]],
+    ]));
+    expect(chats.has("/work/only-in-compact")).toBe(false);
+    expect(chats.has("/work/preserved-in-full")).toBe(true);
+    expect(chats.has("/work/standalone-compact")).toBe(true);
+  });
+
+  test("scans newer transcript.jsonl when sibling transcript_full.jsonl is stale", () => {
+    const brain = realpathSync(scratch("worktree-audit-agy-stale-full-"));
+    const dir = join(brain, "conv-stale", ".system_generated", "logs");
+    mkdirSync(dir, { recursive: true });
+    const full = join(dir, "transcript_full.jsonl");
+    const compact = join(dir, "transcript.jsonl");
+    writeFileSync(full, `${JSON.stringify({ cwd: "/work/old-wt" })}\n`);
+    writeFileSync(compact, `${JSON.stringify({ cwd: "/work/new-wt" })}\n`);
+    utimesSync(full, 100, 100);
+    utimesSync(compact, 200, 200);
+
+    const chats = lastChats([brain], new Map([
+      ["/work/old-wt", ["/work/old-wt"]],
+      ["/work/new-wt", ["/work/new-wt"]],
+    ]));
+    expect([...chats.entries()].sort()).toEqual([
+      ["/work/new-wt", 200],
+      ["/work/old-wt", 100],
+    ]);
+  });
+
+  test("scans both transcript.jsonl and transcript_full.jsonl outside .system_generated/logs", () => {
+    const root = realpathSync(scratch("worktree-audit-non-agy-"));
+    const dir = join(root, "plain-logs");
+    mkdirSync(dir, { recursive: true });
+    const full = join(dir, "transcript_full.jsonl");
+    const compact = join(dir, "transcript.jsonl");
+    writeFileSync(full, `${JSON.stringify({ cwd: "/work/main-wt" })}\n`);
+    writeFileSync(compact, `${JSON.stringify({ cwd: "/work/other-wt" })}\n`);
+    utimesSync(full, 300, 300);
+    utimesSync(compact, 200, 200);
+
+    const chats = lastChats([root], new Map([
+      ["/work/main-wt", ["/work/main-wt"]],
+      ["/work/other-wt", ["/work/other-wt"]],
+    ]));
+    expect([...chats.entries()].sort()).toEqual([
+      ["/work/main-wt", 300],
+      ["/work/other-wt", 200],
+    ]);
+  });
+
+  test.skipIf(noNode)("scans transcript.jsonl when sibling transcript_full.jsonl vanishes after listing (skipped without node)", () => {
+    const brain = realpathSync(scratch("worktree-audit-agy-toctou-"));
+    const dir = join(brain, "conv-toctou", ".system_generated", "logs");
+    mkdirSync(dir, { recursive: true });
+    const full = join(dir, "transcript_full.jsonl");
+    const compact = join(dir, "transcript.jsonl");
+    writeFileSync(full, `${JSON.stringify({ cwd: "/work/only-in-full" })}\n`);
+    writeFileSync(compact, `${JSON.stringify({ cwd: "/work/kept-in-compact" })}\n`);
+    utimesSync(full, 300, 300);
+    utimesSync(compact, 200, 200);
+
+    const body = `const { lastChats } = await import(${JSON.stringify(scriptUrl)});
+      console.log(JSON.stringify([...lastChats([${JSON.stringify(brain)}], new Map([
+        ["/work/only-in-full", ["/work/only-in-full"]],
+        ["/work/kept-in-compact", ["/work/kept-in-compact"]],
+      ]))]));`;
+    const run = removeDuring("statSync", full, [full], body);
+    expect(run.stderr).toBe("");
+    expect(JSON.parse(run.stdout)).toEqual([["/work/kept-in-compact", 200]]);
+  });
 });
 
 describe("pathSpellings", () => {
@@ -763,6 +893,31 @@ describe("default transcripts roots", () => {
     const exists = (path) => present.has(path);
     expect(roots({ copilotHome: "/cp", exists })).toEqual([claude, "/cp/session-state"]);
     expect(roots({ exists })).toEqual([claude, "/home/u/.copilot/session-state"]);
+  });
+
+  test("Antigravity's brain directories under ~/.gemini, or geminiDir when set", () => {
+    const present = new Set([
+      claude,
+      "/home/u/.gemini/antigravity/brain",
+      "/home/u/.gemini/antigravity-cli/brain",
+      "/home/u/.gemini/antigravity-ide/brain",
+      "/custom-gemini/antigravity/brain",
+      "/custom-gemini/antigravity-cli/brain",
+      "/custom-gemini/antigravity-ide/brain",
+    ]);
+    const exists = (path) => present.has(path);
+    expect(roots({ exists })).toEqual([
+      claude,
+      "/home/u/.gemini/antigravity/brain",
+      "/home/u/.gemini/antigravity-cli/brain",
+      "/home/u/.gemini/antigravity-ide/brain",
+    ]);
+    expect(roots({ geminiDir: "/custom-gemini", exists })).toEqual([
+      claude,
+      "/custom-gemini/antigravity/brain",
+      "/custom-gemini/antigravity-cli/brain",
+      "/custom-gemini/antigravity-ide/brain",
+    ]);
   });
 
   test("Claude Code's directory when no runtime directory exists, so the audit warns about it", () => {

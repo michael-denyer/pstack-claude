@@ -38,23 +38,28 @@ export function validateAgyManifest(manifest, { claude, read, statOf, checkExecu
 export function agyModelNamesSection(models) {
   return (
     "Skills name Claude Code model aliases in their Models sections. Those aliases do not resolve on Antigravity (`agy`). " +
-    "Antigravity's `invoke_subagent` `Model` parameter accepts the tier values `inherit` (the default, which uses " +
-    "the parent session's active model), `flash_lite`, `flash`, and `pro`, plus any specific model display names " +
-    "declared in the session's `invoke_subagent` `Model` enum (such as `Gemini Neon (High)`, `Gemini Carbon (Medium)`, " +
-    "`Orchestrator (Neon)`, or third-party models when enabled on the account). Passing a specific model name or fixed " +
-    "tier (`pro`, `flash`, `flash_lite`) routes subagents to that model instead of the parent session's active model.\n\n" +
+    "Antigravity's `invoke_subagent` `Model` parameter accepts `inherit` (the default, which uses the parent session's " +
+    "active model) and any specific model display names declared in the session's `invoke_subagent` `Model` enum " +
+    "(such as `Gemini Neon (High)`, `Gemini Neon (XHigh)`, `Gemini Carbon (Medium)`, `Orchestrator (Neon)`, or " +
+    "third-party models when enabled on the account). Never pass the bare tier aliases `pro`, `flash`, or " +
+    "`flash_lite`: `pro` selects `gemini-helium-tiered-xhigh`, `flash` selects `gemini-4-hydrogen-tiered-high`, and " +
+    "`flash_lite` selects `gemini-3.5-flash-lite`, so they silently route work to a different model family than the " +
+    "explicit display name you intended. Pass an explicit display name from the enum (prefer `Gemini Neon (High)` or " +
+    "`Gemini Neon (XHigh)` for Neon work) when a specific model is requested, or omit `Model` (`inherit`) to use the " +
+    "parent session's active model.\n\n" +
     "- The model sheet is `~/.gemini/config/pstack-models.md`. It sits behind Antigravity's system protection boundary, " +
     "so outside `/setup-pstack`, do not read or write it directly from agent tools. The plugin's `SessionStart` " +
-    "hook reads it and appends any valid role lines (tiers, pstack aliases, and `Gemini`, `Claude`, `GPT-*`, or " +
-    "`Orchestrator (...)` display names) to the session context as the user's saved pstack model choices, dropping any " +
-    "trailing `@<level>` effort suffix because `invoke_subagent` takes no separate effort parameter (thinking level is " +
-    "part of the display name when offered). Take role overrides from those lines (or from `AGENTS.md` / `GEMINI.md` " +
-    "when pasted there, including any `Model` enum display name from another family that the hook does not forward). " +
-    "After them the hook names each role whose saved line it ignored. Omit `Model` for those roles.\n" +
+    "hook reads it and appends any valid role lines (explicit `Gemini`, `Claude`, `GPT-*`, or `Orchestrator (...)` " +
+    "display names, `inherit`, and pstack aliases; bare tier aliases are rejected) to the session context as the user's " +
+    "saved pstack model choices, dropping any trailing `@<level>` effort suffix because `invoke_subagent` takes no " +
+    "separate effort parameter (thinking level is part of the display name when offered). Take role overrides from " +
+    "those lines (or from `AGENTS.md` / `GEMINI.md` when pasted there, including any `Model` enum display name from " +
+    "another family that the hook does not forward). After them the hook names each role whose saved line it ignored. " +
+    "Omit `Model` for those roles.\n" +
     `- When no saved role override is present for a role-model skill (${roleSkills(models).map(code).join(", ")}), ` +
     "omit `Model` (equivalent to `inherit`) so subagents run on the parent session's active model. Do not run " +
-    "`setup-pstack` just because no sheet is injected, and do not pass a specific model or tier (`pro`, `flash`, or " +
-    "`flash_lite`) unless a saved role line or the user explicitly asks for it.\n" +
+    "`setup-pstack` just because no sheet is injected, and never pass the bare tier aliases `pro`, `flash`, or " +
+    "`flash_lite`.\n" +
     "- Pass each saved role value as `Model` on `invoke_subagent` when it is in `invoke_subagent`'s `Model` enum for " +
     "this session. For `inherit`, `inherit-parent`, or `auto`, omit `Model`. If a saved value is not in " +
     "`invoke_subagent`'s `Model` enum in this session, omit `Model` and tell the user that their saved choice is not " +
@@ -63,15 +68,15 @@ export function agyModelNamesSection(models) {
     "omit `Model` (`inherit`) unless the user configured an explicit override.\n" +
     `- Diverse-model panels (${panelSkills(models)}): the adversarial signal comes from model diversity. ` +
     "When the user has configured a panel list in the sheet, pass each entry that is in `invoke_subagent`'s `Model` " +
-    "enum (omitting `Model` for `inherit`, `inherit-parent`, or `auto`). Do not fan out across `pro`, `flash`, and " +
-    "`flash_lite` to simulate diversity, and do not invent model choices; when no panel list is configured in the " +
-    "sheet, keep the panel on the parent model (omit `Model`) and report that model diversity was not established. " +
-    "When a panel runs only models from one family (for example, all Gemini models), report that cross-family " +
-    "diversity was not established.\n\n" +
-    "`/setup-pstack` prints or updates the sheet when the user asks to configure explicit model or tier overrides or " +
-    "turn off the `SessionStart` hook. Antigravity accepts `flash_lite` and exact display names from " +
-    "`invoke_subagent`'s `Model` enum; the Copilot sheet checker rejects underscores, spaces, uppercase letters, and " +
-    "parentheses in model IDs and does not apply to Antigravity."
+    "enum (omitting `Model` for `inherit`, `inherit-parent`, or `auto`). Do not fan out across the bare tier aliases " +
+    "`pro`, `flash`, and `flash_lite` to simulate diversity, and do not invent model choices; when no panel list is " +
+    "configured in the sheet, keep the panel on the parent model (omit `Model`) and report that model diversity was " +
+    "not established. When a panel runs only models from one family (for example, all Gemini models), report that " +
+    "cross-family diversity was not established.\n\n" +
+    "`/setup-pstack` prints or updates the sheet when the user asks to configure explicit model overrides or turn off " +
+    "the `SessionStart` hook. Antigravity accepts `inherit` and exact display names from `invoke_subagent`'s `Model` " +
+    "enum and rejects bare tier aliases; the Copilot sheet checker rejects underscores, spaces, uppercase letters, " +
+    "and parentheses in model IDs and does not apply to Antigravity."
   );
 }
 

@@ -102,11 +102,11 @@ const runAgyHook = (options) =>
 describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity SessionStart hook", () => {
   test.each([
     ["injects the mandate", undefined, undefined, false, []],
-    ["injects saved role lines", undefined, "bug-fix: pro\r\ninterrogate reviewers: flash_lite, inherit\r\n", false, ["bug-fix: pro", "interrogate reviewers: flash_lite, inherit"]],
+    ["injects saved role lines", undefined, "bug-fix: Gemini Neon (High)\r\ninterrogate reviewers: Gemini Neon (XHigh), inherit\r\n", false, ["bug-fix: Gemini Neon (High)", "interrogate reviewers: Gemini Neon (XHigh), inherit"]],
     ["injects saved specific model display names", undefined, "bug-fix: Gemini Neon (High)\r\narena runners: Gemini Carbon (Medium), Orchestrator (Neon)\r\n", false, ["bug-fix: Gemini Neon (High)", "arena runners: Gemini Carbon (Medium), Orchestrator (Neon)"]],
     ["honors the environment opt-out", "off", undefined, true, []],
     ["honors the sheet opt-out", undefined, Buffer.from("\ufeffsession hook: off\r\n", "utf16le"), true, []],
-    ["keeps saved role lines without the mandate under the sheet opt-out", undefined, "bug-fix: pro\r\nsession hook: off\r\n", true, ["bug-fix: pro"]],
+    ["keeps saved role lines without the mandate under the sheet opt-out", undefined, "bug-fix: Gemini Neon (High)\r\nsession hook: off\r\n", true, ["bug-fix: Gemini Neon (High)"]],
   ])("%s with only Git cmd on PATH", (_, sessionHook, sheet, off, roles) => {
     expect(textOf("Antigravity", runAgyHook({ sheet, sessionHook }))).toBe(expectedText("Antigravity", { off, roles }));
   });

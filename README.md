@@ -133,6 +133,8 @@ The first command installs the native Muse plugin bundle. The second approves it
 
 Or, without a clone: `npx open-pstack --only muse`.
 
+Install or approval trouble? See docs/muse-troubleshooting.md.
+
 </details>
 
 <details>

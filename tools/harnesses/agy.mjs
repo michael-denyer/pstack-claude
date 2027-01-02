@@ -1,7 +1,23 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertCanonicalExclude, isCanonicalRelPath } from "../../installer/lib/bundle.mjs";
 import { code, PLUGIN } from "../plugin.mjs";
 import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
+
+// Kept local because tools/ runs standalone in sync fixtures without installer/.
+const isCanonicalRelPath = (entry) =>
+  typeof entry === "string" &&
+  entry !== "" &&
+  !entry.startsWith("/") &&
+  !entry.endsWith("/") &&
+  !entry.includes("\\") &&
+  entry.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+
+function assertCanonicalExclude(exclude = []) {
+  for (const entry of exclude) {
+    if (!isCanonicalRelPath(entry)) {
+      throw new Error(`exclude entry "${entry}" must be a canonical POSIX relative path`);
+    }
+  }
+}
 
 const agyScript = "hooks/session-start.sh";
 // sh treats the fallback as a comment. cmd suppresses the launch error and

@@ -338,7 +338,7 @@
     },
     "plugins/pstack/skills/statechart/scripts/statechart.ts": {
       "kind": "policy",
-      "why": "Hides the windows of the detached worker and janitor.",
+      "why": "Hides the windows of the detached worker and janitor. Stops the parent-folder walk when path.dirname converges at a missing root such as an unmounted Windows drive or UNC share instead of looping forever. On Windows, removes an existing empty destination directory with fs.rmdirSync before retrying fs.renameSync on EPERM, EACCES, or EEXIST so --out accepts an existing empty folder while still failing on a concurrent writer, and guards the first-entry lookup when reporting a concurrent write.",
       "since": "0.9.116",
       "upstream": "not-proposed"
     },
@@ -368,7 +368,7 @@
     },
     "plugins/pstack/skills/statechart/scripts/test/lean-cli.test.ts": {
       "kind": "policy",
-      "why": "Writes fake extractor PID markers atomically, awaits child close instead of exit so stderr drains before matching, polls process.kill(pid, 0) until ESRCH like cli.test.ts so the signal-cleanup and abort tests do not flake while the kernel tears down and reaps the killed extractor, verifies AbortSignal kills pipe-inheriting grandchildren, and bounds test waits and fallback extractor cleanup on failure.",
+      "why": "Writes fake extractor PID markers atomically, awaits child close instead of exit so stderr drains before matching, polls process.kill(pid, 0) until ESRCH like cli.test.ts so the signal-cleanup and abort tests do not flake while the kernel tears down and reaps the killed extractor, verifies AbortSignal kills pipe-inheriting grandchildren, bounds test waits and fallback extractor cleanup on failure, and adds a Windows regression test verifying --out on a missing drive root fails promptly instead of hanging.",
       "since": "0.9.185",
       "upstream": "not-proposed"
     },

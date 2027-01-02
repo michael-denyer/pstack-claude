@@ -137,7 +137,14 @@ try {
     );
 
   let base = path.dirname(dest);
-  while (!fs.existsSync(base)) base = path.dirname(base);
+  while (!fs.existsSync(base)) {
+    const parent = path.dirname(base);
+    if (parent === base)
+      throw new Error(
+        `${out} cannot be the output folder. ${base} does not exist. Pass --out with a new folder.`,
+      );
+    base = parent;
+  }
   const stage = fs.mkdtempSync(path.join(base, `.${path.basename(dest)}.statechart-`));
   const done = path.join(stage, "done");
   let tmp: string | undefined;
@@ -209,13 +216,44 @@ try {
       exitCode = 2;
     } else if ((verdict === 0 || verdict === 1) && fs.existsSync(done)) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
+      let renameError: unknown;
       try {
         fs.renameSync(done, dest);
       } catch (error) {
-        if (codeOf(error) !== "ENOTEMPTY" && codeOf(error) !== "EEXIST") throw error;
+        const code = codeOf(error);
+        if (
+          process.platform === "win32" &&
+          (code === "EPERM" || code === "EACCES" || code === "EEXIST")
+        ) {
+          let removed = false;
+          try {
+            fs.rmdirSync(dest);
+            removed = true;
+          } catch (rmError) {
+            renameError = codeOf(rmError) === "ENOTEMPTY" ? rmError : error;
+          }
+          if (removed) {
+            try {
+              fs.renameSync(done, dest);
+            } catch (retryError) {
+              renameError = retryError;
+            }
+          }
+        } else {
+          renameError = error;
+        }
+      }
+      if (renameError !== undefined) {
+        const code = codeOf(renameError);
+        if (code !== "ENOTEMPTY" && code !== "EEXIST") throw renameError;
+        let first: string | undefined;
+        try {
+          first = fs.readdirSync(dest).sort()[0];
+        } catch {}
+        const subject = first === undefined ? out : path.join(out, first);
         throw new Error(
-          `${path.join(out, fs.readdirSync(dest).sort()[0])} appeared while the check ran, so the command wrote nothing. Pass --out with a new folder.`,
-          { cause: error },
+          `${subject} appeared while the check ran, so the command wrote nothing. Pass --out with a new folder.`,
+          { cause: renameError },
         );
       }
       process.stdout.write(fs.readFileSync(path.join(dest, "report.md")));

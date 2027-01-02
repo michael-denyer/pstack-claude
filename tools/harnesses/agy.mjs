@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { assertCanonicalExclude, isCanonicalRelPath } from "../../installer/lib/bundle.mjs";
 import { code, PLUGIN } from "../plugin.mjs";
 import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
 
@@ -14,6 +15,7 @@ export const AGY_HOOKS = {
 };
 
 export function validateAgyManifest(manifest, { claude, read, statOf, checkExecutable = true, exclude = [] }) {
+  assertCanonicalExclude(exclude);
   for (const required of ["agents", "hooks/hooks.json"]) {
     if (!exclude.includes(required)) {
       throw new Error(`installer/lib/harnesses.mjs: agy layout must exclude "${required}"`);
@@ -21,7 +23,12 @@ export function validateAgyManifest(manifest, { claude, read, statOf, checkExecu
   }
   const at = `${PLUGIN}/.antigravity-plugin/plugin.json`;
   if (manifest.name !== claude.name) throw new Error(`${at}: name "${manifest.name}" != Claude Code manifest name "${claude.name}"`);
-  if (manifest.logo && !statOf(manifest.logo)?.isFile()) throw new Error(`${at}: ${manifest.logo} is not a file in the plugin`);
+  if (manifest.logo) {
+    if (!isCanonicalRelPath(manifest.logo)) {
+      throw new Error(`${at}: logo "${manifest.logo}" must be a canonical POSIX relative path`);
+    }
+    if (!statOf(manifest.logo)?.isFile()) throw new Error(`${at}: ${manifest.logo} is not a file in the plugin`);
+  }
   const hooksFile = `${PLUGIN}/hooks.json`;
   if (!isDeepStrictEqual(JSON.parse(read(hooksFile)), AGY_HOOKS)) {
     throw new Error(`${hooksFile}: expected pstack-routing.SessionStart to run ${agyCommand}`);

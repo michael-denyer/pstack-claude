@@ -880,6 +880,33 @@ describe("open-pstack CLI", () => {
     expect(existsSync(join(dest, "skills", "example", "agents", "openai.yaml"))).toBe(true);
   });
 
+  test("stagePlugin rejects non-canonical exclude entries and add targets that collide with exclude", () => {
+    const root = scratch("open-pstack-stage-invalid-");
+    const source = join(root, "source");
+    const dest = join(root, "dest");
+    mkdirSync(join(source, "hooks"), { recursive: true });
+    writeFileSync(join(source, "hooks", "hooks.json"), "{}\n");
+    for (const bad of ["", "hooks/", "./hooks/hooks.json", "/hooks/hooks.json", "hooks/../hooks/hooks.json", "hooks\\hooks.json"]) {
+      expect(() => stagePlugin(source, dest, { exclude: [bad] })).toThrow(bad);
+      expect(existsSync(dest)).toBe(false);
+    }
+    for (const add of [
+      [{ from: "hooks/hooks.json", to: "hooks/hooks.json" }],
+      [{ from: "hooks", to: "hooks" }],
+    ]) {
+      expect(() => stagePlugin(source, dest, { exclude: ["hooks/hooks.json"], add })).toThrow("hooks/hooks.json");
+      expect(existsSync(dest)).toBe(false);
+    }
+    expect(() => stagePlugin(source, dest, { exclude: ["hooks"], add: [{ from: "hooks/hooks.json", to: "hooks/hooks.json" }] })).toThrow(
+      'add target "hooks/hooks.json" conflicts with excluded path "hooks"',
+    );
+    expect(existsSync(dest)).toBe(false);
+    expect(() => stagePlugin(source, dest, { add: [{ from: "hooks/hooks.json", to: "./hooks/hooks.json" }] })).toThrow(
+      'add target "./hooks/hooks.json" must be a canonical POSIX relative path',
+    );
+    expect(existsSync(dest)).toBe(false);
+  });
+
   test("agy harness stage step stages plugins/pstack without agents or hooks/hooks.json", () => {
     const root = scratch("open-pstack-agy-stage-");
     const pluginDir = join(repoRoot, "plugins", "pstack");

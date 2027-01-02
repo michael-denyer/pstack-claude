@@ -65,6 +65,16 @@ describe("validateAgyManifest", () => {
     expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents"] })).toThrow('must exclude "hooks/hooks.json"');
     expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents", "hooks/hooks.json", "hooks"] })).toThrow('is excluded by "hooks"');
     expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents", "hooks/hooks.json", "hooks/session-start.sh"] })).toThrow('is excluded by "hooks/session-start.sh"');
+    for (const bad of ["", "hooks/", "./hooks/hooks.json", "/hooks/hooks.json", "hooks/../hooks/hooks.json", "hooks\\hooks.json"]) {
+      expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents", "hooks/hooks.json", bad] })).toThrow(
+        `exclude entry "${bad}" must be a canonical POSIX relative path`,
+      );
+    }
+    for (const logo of ["./assets/pstack-icon.png", "/assets/pstack-icon.png", "assets\\pstack-icon.png", "assets/../assets/pstack-icon.png"]) {
+      expect(() => validateAgyManifest({ ...manifest, logo }, options)).toThrow(
+        `logo "${logo}" must be a canonical POSIX relative path`,
+      );
+    }
   });
 
   test("requires the hook script on every host and execute bits on POSIX", () => {

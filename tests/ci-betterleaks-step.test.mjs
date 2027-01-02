@@ -88,7 +88,7 @@ describe("the betterleaks scan step", () => {
       "--redact",
       "--no-allow-signatures",
       "--include",
-      "merge-edits",
+      "merges",
       "--revision",
       `${base}..HEAD`,
     ]);

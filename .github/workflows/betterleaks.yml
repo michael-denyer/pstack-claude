@@ -40,7 +40,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # Betterleaks v2 never auto-loads config or ignore files from the scan
       # target. --no-allow-signatures disables inline allow markers, and
-      # --include merge-edits covers lines added while merging. Never pass -v,
+      # --include merges covers lines added while merging. Never pass -v,
       # which enables live HTTP credential validation in Betterleaks v2.
       # Wrap output with stop-commands so commit text cannot emit workflow commands.
       - name: Scan new commits
@@ -56,7 +56,7 @@ jobs:
             --no-color
             --redact
             --no-allow-signatures
-            --include merge-edits
+            --include merges
           )
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             args+=(--revision "$BASE_SHA..HEAD")

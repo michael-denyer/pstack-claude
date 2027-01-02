@@ -297,19 +297,21 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
 // -ExecutionPolicy, and adds MINIMAX_PLUGIN_ROOT. This PATH has no sh or Git.
 const claudeCommand = windowsCommand("Claude Code").replaceAll("${CLAUDE_PLUGIN_ROOT}", "${env:CLAUDE_PLUGIN_ROOT}");
 
-function runClaudeHook(shell, { minimax = false, configDir = false, project, ...options } = {}) {
+// Claude Code starts in `start`, a folder under the project's.
+function runClaudeHook(shell, { minimax = false, configDir = false, project, start = "", extraEnv = {}, ...options } = {}) {
   const { dir, file } = vibeShells[shell];
   const sheetDir = configDir ? (profile) => join(profile, "..", "claude config") : minimax ? ".minimax" : ".claude";
   return inFixture({ sheetDir, ...options }, ({ fixture, plugin, sheetRoot, env }) => {
     const projectDir = join(fixture, "project folder");
     mkdirSync(projectDir, { recursive: true });
     project?.(projectDir);
-    Object.assign(env, { PATH: `${dir};${system32}`, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: projectDir });
+    const startDir = join(projectDir, start);
+    Object.assign(env, { PATH: `${dir};${system32}`, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: startDir }, extraEnv);
     if (configDir) env.CLAUDE_CONFIG_DIR = sheetRoot;
     if (minimax) env.MINIMAX_PLUGIN_ROOT = plugin;
     const policy = minimax ? [] : ["-ExecutionPolicy", "Bypass"];
     const args = ["-NoProfile", "-NonInteractive", ...policy, "-Command", claudeCommand];
-    return spawnSync(join(dir, file), args, { cwd: projectDir, env, encoding: "utf8" });
+    return spawnSync(join(dir, file), args, { cwd: startDir, env, encoding: "utf8" });
   });
 }
 const claudeShell = () => (required || vibeShellInstalled("PowerShell 7") ? "PowerShell 7" : "Windows PowerShell");
@@ -337,6 +339,48 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Claude Code 
         expect(runClaudeHook(shell, { sheet: "session hook: on\n", project })).toEqual({ status: 0, out: "", err: "" });
       });
 
+      const repositoryDir = (path) => {
+        mkdirSync(path);
+        writeFileSync(join(path, "HEAD"), "ref: refs/heads/main\n");
+      };
+      test.each([
+        ["a .git directory", repositoryDir],
+        ["the .git file of a worktree", (path) => writeFileSync(path, "gitdir: elsewhere\n")],
+      ])("finds the project sheet from a subdirectory by %s", (_, makeGit) => {
+        const project = (dir) => {
+          makeGit(join(dir, ".git"));
+          mkdirSync(join(dir, ".claude"));
+          writeSheet(join(dir, ".claude", "pstack-models.md"), "session hook: off\n");
+          // git skips a .git directory with no HEAD.
+          mkdirSync(join(dir, "sub", ".git"), { recursive: true });
+          mkdirSync(join(dir, "sub", "deeper"));
+        };
+        const result = runClaudeHook(shell, { sheet: "session hook: on\n", project, start: join("sub", "deeper") });
+        expect(result).toEqual({ status: 0, out: "", err: "" });
+      });
+
+      test("loads the mandate when the project path is too long to walk up", () => {
+        const extraEnv = { CLAUDE_PROJECT_DIR: `C:\\${"a".repeat(300)}` };
+        expect(runClaudeHook(shell, { extraEnv })).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+      });
+
+      test.each([
+        ["an interactive Orca terminal", { ORCA_TERMINAL_HANDLE: "term-1", CLAUDE_CODE_ENTRYPOINT: "cli" }, false],
+        ["claude -p in an Orca terminal", { ORCA_TERMINAL_HANDLE: "term-1", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, true],
+        ["Orca's chat panel", { ORCA_STRUCTURED_SESSION: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, false],
+      ])("points %s at the Orca seats reference", (_, extraEnv, isPrint) => {
+        const { status, out, err } = runClaudeHook(shell, { sheet: "orca seats: antigravity\r\n", extraEnv });
+        const pointer = out.slice(expectedText("Claude Code").length);
+        expect({ status, err, mandate: out.startsWith(expectedText("Claude Code")) }).toEqual({ status: 0, err: "", mandate: true });
+        expect(pointer).toMatch(/This session runs in Orca\..*pstack-models\.md.*orca-seats\.md/);
+        expect(pointer.includes("`claude -p`")).toBe(isPrint);
+      });
+
+      test("adds no Orca pointer outside Orca", () => {
+        const result = runClaudeHook(shell, { sheet: "orca seats: antigravity\n" });
+        expect(result).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+      });
+
       test("injects the MiniMax Code mandate under MiniMax Code's PowerShell, which sets no execution policy", () => {
         expect(runClaudeHook(shell, { minimax: true })).toEqual({ status: 0, out: expectedText("MiniMax Code"), err: "" });
       });
@@ -352,6 +396,19 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Claude Code 
       });
     });
   }
+});
+
+// Where Claude Code finds Git Bash, it runs the same command there instead.
+describe.skipIf(process.platform !== "win32" && !required)("Windows Claude Code SessionStart hook in Git Bash", () => {
+  test("injects the mandate", () => {
+    const result = inFixture({ sheetDir: ".claude" }, ({ plugin, profile, env }) =>
+      spawnSync(join(process.env.ProgramFiles, "Git", "bin", "bash.exe"), ["-c", windowsCommand("Claude Code")], {
+        env: { ...env, PATH: system32, HOME: profile, CLAUDE_PLUGIN_ROOT: plugin },
+        encoding: "utf8",
+      }),
+    );
+    expect(result).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+  });
 });
 
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {

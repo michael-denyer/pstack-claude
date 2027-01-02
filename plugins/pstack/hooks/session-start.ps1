@@ -111,16 +111,22 @@ switch -CaseSensitive ($Runtime) {
         $sheetRoot = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $userProfile '.claude' }
         $sheet = Join-Path $sheetRoot 'pstack-models.md'
         # A sheet committed with the project replaces the user's in that
-        # project. Claude Code may start in a subdirectory, so look at the
-        # repository root. Without Git Bash there may be no git either, and
-        # Windows PowerShell turns git's stderr into an error under Stop, so a
-        # failure of either kind falls back to the project folder. git's exit
-        # code is cleared, since the hooks file exits with $LASTEXITCODE.
+        # project. Claude Code may start in a subdirectory, so look for the
+        # repository root, the nearest folder with a .git file or .git/HEAD.
+        # Git is not run here: without Git Bash there may be none, which
+        # PowerShell spends seconds looking for in its modules, and Windows
+        # PowerShell decodes git's UTF-8 paths with the console's code page.
         if ($env:CLAUDE_PROJECT_DIR) {
-            $root = $null
-            try { $root = git -C $env:CLAUDE_PROJECT_DIR rev-parse --show-toplevel 2>$null } catch { $root = $null }
-            if ($LASTEXITCODE -ne 0 -or -not $root) { $root = $env:CLAUDE_PROJECT_DIR }
-            $global:LASTEXITCODE = 0
+            $root = $env:CLAUDE_PROJECT_DIR
+            # Windows PowerShell's GetDirectoryName throws from 248 characters,
+            # so a deeper project folder counts as its own root.
+            for ($dir = $root; $dir -and $dir.Length -lt 248; $dir = [System.IO.Path]::GetDirectoryName($dir)) {
+                $git = [System.IO.Path]::Combine($dir, '.git')
+                if ([System.IO.File]::Exists($git) -or [System.IO.File]::Exists([System.IO.Path]::Combine($git, 'HEAD'))) {
+                    $root = $dir
+                    break
+                }
+            }
             $projectSheet = Join-Path (Join-Path $root '.claude') 'pstack-models.md'
             if (Test-Path -LiteralPath $projectSheet -PathType Leaf) { $sheet = $projectSheet }
         }
@@ -190,6 +196,16 @@ if ($off -and $Runtime -cne 'muse' -and $Runtime -cne 'copilot') {
 }
 
 $output = if ($off) { '' } else { ReadHookFile $context }
+# Orca sets ORCA_TERMINAL_HANDLE in its terminals and ORCA_STRUCTURED_SESSION in
+# its chat panel. Only there can an Orca worker report back to this session.
+if ($Runtime -ceq 'claude' -and ($env:ORCA_TERMINAL_HANDLE -or $env:ORCA_STRUCTURED_SESSION) -and (@($sheetLines) -cmatch '^orca seats:\s*\S')) {
+    $seats = Join-Path (Split-Path $PSScriptRoot -Parent) 'skills/poteto-mode/references/orca-seats.md'
+    $output += "`nThis session runs in Orca. Use ``$sheet`` for every role, including ``orca seats:``, even if CLAUDE.md imports another sheet. Before ``arena`` or ``interrogate`` fans out, read ``$seats``.`n"
+    # Claude Code sets sdk-cli for `claude -p`, which Orca cannot wake.
+    if ($env:CLAUDE_CODE_ENTRYPOINT -ceq 'sdk-cli' -and -not $env:ORCA_STRUCTURED_SESSION) {
+        $output += "This is a ``claude -p`` session, so Orca cannot wake it. When a panel runs, stay in the turn as the seats reference says.`n"
+    }
+}
 # Muse reads stdout as plain context, so the sheet's checked role lines follow
 # the mandate, as muse-context.awk prints them.
 if ($Runtime -ceq 'muse') {

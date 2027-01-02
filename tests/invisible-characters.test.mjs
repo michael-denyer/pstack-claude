@@ -12,16 +12,17 @@ import { fileURLToPath } from "node:url";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 // Control characters but tab, LF and CR, then no-break and zero-width spaces,
-// line separators, and the marks that reorder text.
-const INVISIBLE = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f\xa0\xad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu;
+// line separators, the marks that reorder text, and tag characters.
+const INVISIBLE = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\xa0\xad\u061c\u200b-\u200f\u2028-\u202f\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 // A zero-width joiner inside an emoji, as in the woman technologist, is part of it.
-const EMOJI_JOINER = /(?<=\p{Extended_Pictographic}\ufe0f?)\u200d(?=\p{Extended_Pictographic})/gu;
+const EMOJI_JOINER = /(?<=\p{Extended_Pictographic}[\ufe0f\p{Emoji_Modifier}]?)\u200d(?=\p{Extended_Pictographic})/gu;
 
 function invisible(file, text) {
   return text.split("\n").flatMap((line, i) =>
     [...line.replace(EMOJI_JOINER, "").matchAll(INVISIBLE)].map(([char]) => {
       const hex = char.codePointAt(0).toString(16).padStart(4, "0");
-      return `${file}:${i + 1} holds a raw U+${hex.toUpperCase()}; write an escape such as \\u${hex}`;
+      const escape = hex.length > 4 ? `{${hex}}` : hex;
+      return `${file}:${i + 1} holds a raw U+${hex.toUpperCase()}; write an escape such as \\u${escape}`;
     }),
   );
 }
@@ -43,4 +44,14 @@ test.each([
   ["a joiner outside an emoji", "a\u200db", ["f:1 holds a raw U+200D; write an escape such as \\u200d"]],
 ])("%s", (_, text, found) => {
   expect(invisible("f", text)).toEqual(found);
+});
+
+test.each(["0085", "061c", "202f", "{e0041}"])("a raw character of escape %s is found", (escape) => {
+  const hex = escape.replace(/[{}]/g, "");
+  const text = `a${String.fromCodePoint(Number.parseInt(hex, 16))}b`;
+  expect(invisible("f", text)).toEqual([`f:1 holds a raw U+${hex.toUpperCase()}; write an escape such as \\u${escape}`]);
+});
+
+test("an emoji joined after a skin tone passes", () => {
+  expect(invisible("f", String.fromCodePoint(0x1f469, 0x1f3fd, 0x200d, 0x1f4bb))).toEqual([]);
 });

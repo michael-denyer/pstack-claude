@@ -47,7 +47,7 @@ function checkBody(body) {
 
 test("a commit written and described by a person passes", () => {
   const dir = branch([{ message: "Read BOM-led plans\n\nCo-authored-by: Sam Peer <sam@example.com>" }]);
-  expect(check(dir, "base..HEAD")).toEqual({ status: 0, output: "ok: 1 commit carries no AI attribution\n" });
+  expect(check(dir, "base..HEAD")).toEqual({ status: 0, output: "ok: 1 commit carries no Claude attribution\n" });
 });
 
 test.each([
@@ -61,6 +61,14 @@ test.each([
   expect(output).toContain(named);
   expect(output).toContain("git commit --amend --reset-author");
   expect(output).not.toContain("First commit, clean");
+});
+
+// `git commit --amend` alone would change the newer commit.
+test("a commit below a clean one gets a command that reaches it", () => {
+  const message = "Wait on the gate\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
+  const { status, output } = check(branch([{ message }, { message: "Newer commit, clean" }]), "base..HEAD");
+  expect(status).toBe(1);
+  expect(output).toMatch(/git rebase -i [0-9a-f]+\^/);
 });
 
 test.each([

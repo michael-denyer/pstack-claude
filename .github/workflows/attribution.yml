@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   attribution:
-    name: No AI attribution
+    name: No Claude attribution
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -29,6 +29,35 @@ function Resolve-HomeDir([string] $value, [string] $defaultDir, [string] $userPr
     return (Join-Path $userProfile $defaultDir)
 }
 
+# git's top level for a folder, or nothing. git refuses a repository that
+# another user owns. It is found on PATH by hand, since without Git Bash there
+# may be none, and PowerShell spends seconds looking in its modules for a
+# command it does not find. Its output is UTF-8, which Windows PowerShell does
+# not read by default.
+function Resolve-GitRoot([string] $folder) {
+    $name = if ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows) { 'git.exe' } else { 'git' }
+    foreach ($entry in "$env:PATH".Split([System.IO.Path]::PathSeparator)) {
+        # A relative or empty entry could run a git the project itself carries.
+        $dir = $entry.Trim('"')
+        $git = "$dir/$name"
+        if ($dir -notmatch '^([A-Za-z]:[\\/]|\\\\|/)' -or -not [System.IO.File]::Exists($git)) { continue }
+        try {
+            $start = [System.Diagnostics.ProcessStartInfo]::new($git, 'rev-parse --show-toplevel')
+            $start.WorkingDirectory = $folder
+            $start.UseShellExecute = $false
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+            $process = [System.Diagnostics.Process]::Start($start)
+            $root = $process.StandardOutput.ReadToEnd().TrimEnd("`r", "`n")
+            $null = $process.StandardError.ReadToEnd()
+            $process.WaitForExit()
+            if ($process.ExitCode -eq 0) { return $root }
+        } catch { return }
+        return
+    }
+}
+
 # copilot-context.awk's text() drops only the file's final newline.
 function AsText([string] $text) {
     if ($text.EndsWith("`n", [System.StringComparison]::Ordinal)) { $text.Substring(0, $text.Length - 1) } else { $text }
@@ -111,22 +140,11 @@ switch -CaseSensitive ($Runtime) {
         $sheetRoot = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $userProfile '.claude' }
         $sheet = Join-Path $sheetRoot 'pstack-models.md'
         # A sheet committed with the project replaces the user's in that
-        # project. Claude Code may start in a subdirectory, so look for the
-        # repository root, the nearest folder with a .git file or .git/HEAD.
-        # Git is not run here: without Git Bash there may be none, which
-        # PowerShell spends seconds looking for in its modules, and Windows
-        # PowerShell decodes git's UTF-8 paths with the console's code page.
+        # project. Claude Code may start in a subdirectory, so ask git for the
+        # repository root, as session-start.sh does.
         if ($env:CLAUDE_PROJECT_DIR) {
-            $root = $env:CLAUDE_PROJECT_DIR
-            # Windows PowerShell's GetDirectoryName throws from 248 characters,
-            # so a deeper project folder counts as its own root.
-            for ($dir = $root; $dir -and $dir.Length -lt 248; $dir = [System.IO.Path]::GetDirectoryName($dir)) {
-                $git = [System.IO.Path]::Combine($dir, '.git')
-                if ([System.IO.File]::Exists($git) -or [System.IO.File]::Exists([System.IO.Path]::Combine($git, 'HEAD'))) {
-                    $root = $dir
-                    break
-                }
-            }
+            $root = Resolve-GitRoot $env:CLAUDE_PROJECT_DIR
+            if (-not $root) { $root = $env:CLAUDE_PROJECT_DIR }
             $projectSheet = Join-Path (Join-Path $root '.claude') 'pstack-models.md'
             if (Test-Path -LiteralPath $projectSheet -PathType Leaf) { $sheet = $projectSheet }
         }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/harnesses/obligations.mjs";
@@ -294,11 +294,12 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
 // -ExecutionPolicy Bypass and the command as one -Command argument, and runs
 // the hook in the project folder with the plugin and project folders in the
 // environment. MiniMax Code runs the same hooks file the same way, without
-// -ExecutionPolicy, and adds MINIMAX_PLUGIN_ROOT. This PATH has no sh or Git.
+// -ExecutionPolicy, and adds MINIMAX_PLUGIN_ROOT. This PATH has no sh, and git
+// only when a test asks for it.
 const claudeCommand = windowsCommand("Claude Code").replaceAll("${CLAUDE_PLUGIN_ROOT}", "${env:CLAUDE_PLUGIN_ROOT}");
 
 // Claude Code starts in `start`, a folder under the project's.
-function runClaudeHook(shell, { minimax = false, configDir = false, project, start = "", extraEnv = {}, ...options } = {}) {
+function runClaudeHook(shell, { minimax = false, configDir = false, git = false, project, start = "", extraEnv = {}, ...options } = {}) {
   const { dir, file } = vibeShells[shell];
   const sheetDir = configDir ? (profile) => join(profile, "..", "claude config") : minimax ? ".minimax" : ".claude";
   return inFixture({ sheetDir, ...options }, ({ fixture, plugin, sheetRoot, env }) => {
@@ -306,7 +307,8 @@ function runClaudeHook(shell, { minimax = false, configDir = false, project, sta
     mkdirSync(projectDir, { recursive: true });
     project?.(projectDir);
     const startDir = join(projectDir, start);
-    Object.assign(env, { PATH: `${dir};${system32}`, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: startDir }, extraEnv);
+    const path = [dir, system32, ...(git ? [dirname(Bun.which("git"))] : [])].join(";");
+    Object.assign(env, { PATH: path, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: startDir }, extraEnv);
     if (configDir) env.CLAUDE_CONFIG_DIR = sheetRoot;
     if (minimax) env.MINIMAX_PLUGIN_ROOT = plugin;
     const policy = minimax ? [] : ["-ExecutionPolicy", "Bypass"];
@@ -339,29 +341,27 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Claude Code 
         expect(runClaudeHook(shell, { sheet: "session hook: on\n", project })).toEqual({ status: 0, out: "", err: "" });
       });
 
-      const repositoryDir = (path) => {
-        mkdirSync(path);
-        writeFileSync(join(path, "HEAD"), "ref: refs/heads/main\n");
+      // The repository's name is not ASCII, which Windows PowerShell would
+      // misread in git's output by default.
+      const repository = (dir) => {
+        const root = join(dir, "café");
+        spawnSync("git", ["init", root]);
+        mkdirSync(join(root, ".claude"));
+        writeSheet(join(root, ".claude", "pstack-models.md"), "session hook: off\n");
+        mkdirSync(join(root, "sub"));
       };
-      test.each([
-        ["a .git directory", repositoryDir],
-        ["the .git file of a worktree", (path) => writeFileSync(path, "gitdir: elsewhere\n")],
-      ])("finds the project sheet from a subdirectory by %s", (_, makeGit) => {
-        const project = (dir) => {
-          makeGit(join(dir, ".git"));
-          mkdirSync(join(dir, ".claude"));
-          writeSheet(join(dir, ".claude", "pstack-models.md"), "session hook: off\n");
-          // git skips a .git directory with no HEAD.
-          mkdirSync(join(dir, "sub", ".git"), { recursive: true });
-          mkdirSync(join(dir, "sub", "deeper"));
-        };
-        const result = runClaudeHook(shell, { sheet: "session hook: on\n", project, start: join("sub", "deeper") });
-        expect(result).toEqual({ status: 0, out: "", err: "" });
+      const fromSubdirectory = { sheet: "session hook: on\n", project: repository, start: join("café", "sub"), git: true };
+
+      test("finds the project sheet from a subdirectory of the repository", () => {
+        expect(runClaudeHook(shell, fromSubdirectory)).toEqual({ status: 0, out: "", err: "" });
       });
 
-      test("loads the mandate when the project path is too long to walk up", () => {
-        const extraEnv = { CLAUDE_PROJECT_DIR: `C:\\${"a".repeat(300)}` };
-        expect(runClaudeHook(shell, { extraEnv })).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+      // A repository another user owns, which git's safe.directory check
+      // refuses. Runner images may allow every folder in the system config.
+      test("ignores the sheet of a repository that git refuses", () => {
+        const extraEnv = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_NOSYSTEM: "1" };
+        const result = runClaudeHook(shell, { ...fromSubdirectory, extraEnv });
+        expect(result).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
       });
 
       test.each([

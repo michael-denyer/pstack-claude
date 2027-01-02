@@ -29,6 +29,35 @@ function Resolve-HomeDir([string] $value, [string] $defaultDir, [string] $userPr
     return (Join-Path $userProfile $defaultDir)
 }
 
+# git's top level for a folder, or nothing. git refuses a repository that
+# another user owns. It is found on PATH by hand, since without Git Bash there
+# may be none, and PowerShell spends seconds looking in its modules for a
+# command it does not find. Its output is UTF-8, which Windows PowerShell does
+# not read by default.
+function Resolve-GitRoot([string] $folder) {
+    $name = if ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows) { 'git.exe' } else { 'git' }
+    foreach ($entry in "$env:PATH".Split([System.IO.Path]::PathSeparator)) {
+        # A relative or empty entry could run a git the project itself carries.
+        $dir = $entry.Trim('"')
+        $git = "$dir/$name"
+        if ($dir -notmatch '^([A-Za-z]:[\\/]|\\\\|/)' -or -not [System.IO.File]::Exists($git)) { continue }
+        try {
+            $start = [System.Diagnostics.ProcessStartInfo]::new($git, 'rev-parse --show-toplevel')
+            $start.WorkingDirectory = $folder
+            $start.UseShellExecute = $false
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+            $process = [System.Diagnostics.Process]::Start($start)
+            $root = $process.StandardOutput.ReadToEnd().TrimEnd("`r", "`n")
+            $null = $process.StandardError.ReadToEnd()
+            $process.WaitForExit()
+            if ($process.ExitCode -eq 0) { return $root }
+        } catch { return }
+        return
+    }
+}
+
 # copilot-context.awk's text() drops only the file's final newline.
 function AsText([string] $text) {
     if ($text.EndsWith("`n", [System.StringComparison]::Ordinal)) { $text.Substring(0, $text.Length - 1) } else { $text }
@@ -100,7 +129,32 @@ function ModelSheet([string[]] $lines) {
 }
 
 # Each runtime's hooks file passes its own name, as for session-start.sh.
+# MiniMax Code runs Claude Code's hooks file, so it is known by the
+# MINIMAX_PLUGIN_ROOT it sets.
+if ($Runtime -ceq 'claude' -and $env:MINIMAX_PLUGIN_ROOT) { $Runtime = 'minimax' }
+# Muse drops USERPROFILE from the hook environment, and a Claude Code hook set
+# to run in PowerShell outside Windows has none.
+$userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
 switch -CaseSensitive ($Runtime) {
+    'claude' {
+        $sheetRoot = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $userProfile '.claude' }
+        $sheet = Join-Path $sheetRoot 'pstack-models.md'
+        # A sheet committed with the project replaces the user's in that
+        # project. Claude Code may start in a subdirectory, so ask git for the
+        # repository root, as session-start.sh does.
+        if ($env:CLAUDE_PROJECT_DIR) {
+            $root = Resolve-GitRoot $env:CLAUDE_PROJECT_DIR
+            if (-not $root) { $root = $env:CLAUDE_PROJECT_DIR }
+            $projectSheet = Join-Path (Join-Path $root '.claude') 'pstack-models.md'
+            if (Test-Path -LiteralPath $projectSheet -PathType Leaf) { $sheet = $projectSheet }
+        }
+        $context = 'session-start-context.md'
+    }
+    'minimax' {
+        # MiniMax Code withholds MINIMAX_DATA_DIR from hooks.
+        $sheet = Join-Path (Join-Path $userProfile '.minimax') 'pstack-models.md'
+        $context = 'session-start-minimax.md'
+    }
     'codex' {
         $sheetRoot = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
         $sheet = Join-Path $sheetRoot 'pstack-models.md'
@@ -114,8 +168,6 @@ switch -CaseSensitive ($Runtime) {
         if ($PSScriptRoot -like '\\wsl*' -or $env:MUSE_PLUGIN_ROOT -like '/*') {
             exit 0
         }
-        # Muse drops USERPROFILE from the hook environment.
-        $userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
         $sheetRoot = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $userProfile '.config' }
         $sheet = Join-Path (Join-Path $sheetRoot 'muse') 'pstack-models.md'
         $context = 'session-start-muse.md'
@@ -134,7 +186,7 @@ switch -CaseSensitive ($Runtime) {
         $context = 'session-start-context.md'
     }
     default {
-        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected codex, copilot, muse, or vibe)")
+        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected claude, codex, copilot, muse, or vibe)")
         exit 2
     }
 }
@@ -162,6 +214,16 @@ if ($off -and $Runtime -cne 'muse' -and $Runtime -cne 'copilot') {
 }
 
 $output = if ($off) { '' } else { ReadHookFile $context }
+# Orca sets ORCA_TERMINAL_HANDLE in its terminals and ORCA_STRUCTURED_SESSION in
+# its chat panel. Only there can an Orca worker report back to this session.
+if ($Runtime -ceq 'claude' -and ($env:ORCA_TERMINAL_HANDLE -or $env:ORCA_STRUCTURED_SESSION) -and (@($sheetLines) -cmatch '^orca seats:\s*\S')) {
+    $seats = Join-Path (Split-Path $PSScriptRoot -Parent) 'skills/poteto-mode/references/orca-seats.md'
+    $output += "`nThis session runs in Orca. Use ``$sheet`` for every role, including ``orca seats:``, even if CLAUDE.md imports another sheet. Before ``arena`` or ``interrogate`` fans out, read ``$seats``.`n"
+    # Claude Code sets sdk-cli for `claude -p`, which Orca cannot wake.
+    if ($env:CLAUDE_CODE_ENTRYPOINT -ceq 'sdk-cli' -and -not $env:ORCA_STRUCTURED_SESSION) {
+        $output += "This is a ``claude -p`` session, so Orca cannot wake it. When a panel runs, stay in the turn as the seats reference says.`n"
+    }
+}
 # Muse reads stdout as plain context, so the sheet's checked role lines follow
 # the mandate, as muse-context.awk prints them.
 if ($Runtime -ceq 'muse') {

@@ -313,6 +313,14 @@ describe("validateHooks", () => {
     expect(() => validateHooks(hooks(sh, undefined, otherRoot), { statOf, root })).toThrow("does not reference ${COPILOT_PLUGIN_ROOT}");
   });
 
+  test("checks the script a command's PowerShell half names from $env", () => {
+    const cmd = hooks('set pstack "\\" ; & $env:CLAUDE_PLUGIN_ROOT/hooks/session-start.ps1 claude ; exit $LASTEXITCODE # \\"" ; sh "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" claude');
+    expect(() => validateHooks(cmd, { statOf: () => plain })).not.toThrow();
+    expect(() => validateHooks(cmd, { statOf: (rel) => (rel.endsWith(".sh") ? plain : null) })).toThrow(
+      "SessionStart: hooks/session-start.ps1 does not exist",
+    );
+  });
+
   test("accepts exit 0 as the only PowerShell override that names no plugin file", () => {
     const root = "COPILOT_PLUGIN_ROOT";
     const sh = '"${COPILOT_PLUGIN_ROOT}/hooks/pre-tool-use.sh"';

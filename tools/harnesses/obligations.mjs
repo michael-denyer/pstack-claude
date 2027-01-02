@@ -27,6 +27,12 @@ const sessionStartHooks = (source) => (Array.isArray(source.hooks) ? source.hook
 // it holds none of those either.
 const POWERSHELL_POLYGLOT = /^set \w+ "\\" ; (?:[^"\\`$&|<>^%]|\$(?![({]))+ ; exit \$LASTEXITCODE # \\"" ; (?:[^"#&|<>^%]|"[^"]*")+ # >NUL 2>NUL & \S/;
 
+// `set <name> "\" ; <PowerShell> ; exit $LASTEXITCODE # \"" ; <sh>`: the same
+// two halves for a runtime that runs a hook in Git Bash or, without it, in
+// PowerShell, and never in cmd.exe, so the PowerShell half may hold cmd.exe's
+// operators. sh still reads that half inside double quotes.
+const POWERSHELL_SH_POLYGLOT = /^set \w+ "\\" ; (?:[^"\\`$]|\$(?![({]))+ ; exit \$LASTEXITCODE # \\"" ; (?:[^"#]|"[^"]*")+$/;
+
 // Each form a row can declare in `windowsHook`. `lacks` names what a hook source
 // needs to be of that form, and `command` reads the command a session starts
 // with. A form with no `command` gives Windows no command of its own.
@@ -64,10 +70,20 @@ export const WINDOWS_HOOK_FORMS = {
     },
     command: (source) => sessionStartHooks(source)[0]?.command,
   },
+  "powershell-sh-polyglot": {
+    lacks: (text) => {
+      const commands = (JSON.parse(text).hooks?.SessionStart ?? []).flatMap((group) => group.hooks ?? []).map((hook) => hook.command);
+      if (!commands.length) return ["has no SessionStart hook"];
+      return commands
+        .filter((command) => !POWERSHELL_SH_POLYGLOT.test(command ?? ""))
+        .map((command) => `has no PowerShell half free of sh expansions that exits before the sh half in: ${command}`);
+    },
+    command: (source) => source.hooks?.SessionStart?.[0]?.hooks?.[0]?.command,
+  },
   module: { lacks: (_, { file }) => (/\.(?:[cm]?js|ts)$/.test(file) ? [] : ["is not a JavaScript or TypeScript module"]) },
   none: { lacks: () => [] },
   unknown: {
-    lacks: (text) => (/commandWindows|powershell|2>NUL/i.test(text) ? ["carries a Windows form, so its Windows hook is no longer unknown"] : []),
+    lacks: (text) => (/commandWindows|powershell|2>NUL|\.ps1\b/i.test(text) ? ["carries a Windows form, so its Windows hook is no longer unknown"] : []),
   },
 };
 

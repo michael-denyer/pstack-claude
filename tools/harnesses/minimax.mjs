@@ -1,5 +1,5 @@
 import { code, PLUGIN } from "../plugin.mjs";
-import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_SH, tierRoles } from "./shared.mjs";
+import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_PS1, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
 
 // The manifests MiniMax Code 0.7.4 looks for in a plugin directory, in the
 // order its loader tries them. It reads the plugin through the reader for the
@@ -54,14 +54,17 @@ export default {
   envOptOut: "blocked",
   mapping: "minimax-tools.md",
   modelNames: minimaxModelNamesSection,
-  windowsHook: {
-    form: "unknown",
-    file: "hooks/hooks.json",
-    why: "MiniMax Code runs the Claude Code hooks file, whose command starts a .sh script; nothing here says how MiniMax Code runs it on Windows",
-  },
-  sheetReaders: [{ file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" }],
+  // MiniMax Code runs the Claude Code hooks file in Git Bash on Windows, or in
+  // PowerShell without -ExecutionPolicy when it finds no Git Bash, as its
+  // Compatible Hook runner reads in @minimax-ai/code 0.9.4. The PowerShell half
+  // sets the process's execution policy itself for that.
+  windowsHook: { form: "powershell-sh-polyglot", file: "hooks/hooks.json" },
+  sheetReaders: [
+    { file: SESSION_START_SH, through: [READ_SHEET_SH], cases: "tests/session-hook.test.mjs" },
+    { file: SESSION_START_PS1, cases: "tests/session-hook-windows.test.mjs" },
+  ],
   reflect: { folder: "`.claude/skills/`", stated: "load from `.claude/skills/`, `.agents/skills/`, or `.minimax/skills/` in the workspace" },
-  sessionHookOff: { form: "silent", cases: OFF_CASES },
+  sessionHookOff: { form: "silent", cases: OFF_CASES, windowsCases: WINDOWS_OFF_CASES },
   wakeUp: [{ when: "any session", answer: "able", stated: "count the session as able to wake itself while it stays open" }],
   // MiniMax Code's Claude Code reader loads this manifest with the skills,
   // agents, and hooks/hooks.json beside it, so the build has no manifest or

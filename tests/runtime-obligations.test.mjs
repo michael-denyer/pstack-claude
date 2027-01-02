@@ -84,10 +84,8 @@ describe("declared obligations", () => {
 
   test("the unknowns are the ones listed here", () => {
     expect(declaredUnknowns().map((line) => line.split(": ").slice(0, 2).join(": "))).toEqual([
-      "Claude Code: windowsHook",
       "Muse: reflect",
       "Muse: wakeUp",
-      "MiniMax Code: windowsHook",
       "Antigravity: reflect",
       "Antigravity: wakeUp",
       "Kimi Code CLI: reflect",
@@ -109,6 +107,7 @@ describe("a declared Windows hook form the hook source lacks", () => {
   const agyHooks = `${PLUGIN}/hooks.json`;
   const vibeHooks = `${PLUGIN}/vibe/ai.mistral.vibe/hooks.toml`;
   const claudeHooks = `${PLUGIN}/hooks/hooks.json`;
+  const pigoHooks = `${PLUGIN}/hooks/pigo-hooks.json`;
   const withoutField = (field) => (text) => JSON.stringify(JSON.parse(text), (key, value) => (key === field ? undefined : value));
 
   test.each([
@@ -136,6 +135,12 @@ describe("a declared Windows hook form the hook source lacks", () => {
       edited(vibeHooks, (text) => text.replace(/^command = .*$/m, () => `command = 'sh "$PLUGIN_ROOT/hooks/session-start.sh" vibe'`)),
       /^Vibe: windowsHook declares "powershell-polyglot", but .*hooks\.toml has no PowerShell half free of sh expansions and cmd\.exe operators that exits before the sh half, then a cmd\.exe half after "# >NUL 2>NUL &", in: sh /,
     ],
+    ...["Claude Code", "MiniMax Code"].map((name) => [
+      name,
+      "powershell-sh-polyglot",
+      edited(claudeHooks, (text) => text.replace(/"command": "[^\n]*",/, () => '"command": "sh \\"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\\" claude",')),
+      new RegExp(`^${name}: windowsHook declares "powershell-sh-polyglot", but .*hooks/hooks\\.json has no PowerShell half free of sh expansions that exits before the sh half in: sh `),
+    ]),
   ])("%s declares %s and fails when its hooks file drops it", (name, form, over, fault) => {
     expect(row(name).windowsHook.form).toBe(form);
     const faults = faultsOf(name, {}, over);
@@ -148,6 +153,12 @@ describe("a declared Windows hook form the hook source lacks", () => {
   test.each(["$(whoami)", "`whoami`", "${HOME}"])("Vibe fails a PowerShell half holding %s", (text) => {
     const over = edited(vibeHooks, (source) => source.replace("session-start.ps1 vibe", () => `session-start.ps1 vibe ${text}`));
     expect(faultsOf("Vibe", {}, over)).toEqual([expect.stringMatching(/hooks\.toml has no PowerShell half .*that exits before the sh half, .* in: set pstack /)]);
+  });
+
+  // sh reads Claude Code's PowerShell half inside double quotes too.
+  test.each(["$(whoami)", "`whoami`", "${HOME}"])("Claude Code fails a PowerShell half holding %s", (text) => {
+    const over = edited(claudeHooks, (source) => source.replace("session-start.ps1 claude", () => `session-start.ps1 claude ${JSON.stringify(text).slice(1, -1)}`));
+    expect(faultsOf("Claude Code", {}, over)).toEqual([expect.stringMatching(/hooks\.json has no PowerShell half .*that exits before the sh half in: set pstack /)]);
   });
 
   // cmd.exe reads Vibe's PowerShell half outside any quote, where it acts on
@@ -181,7 +192,7 @@ describe("a declared Windows hook form the hook source lacks", () => {
   });
 
   test("every form that reads a hooks file has a case above, or is covered below", () => {
-    expect(Object.keys(WINDOWS_HOOK_FORMS).sort()).toEqual(["commandWindows", "module", "none", "polyglot", "powershell", "powershell-argv", "powershell-polyglot", "unknown"]);
+    expect(Object.keys(WINDOWS_HOOK_FORMS).sort()).toEqual(["commandWindows", "module", "none", "polyglot", "powershell", "powershell-argv", "powershell-polyglot", "powershell-sh-polyglot", "unknown"]);
   });
 
   test.each([
@@ -222,11 +233,12 @@ describe("a declared Windows hook form the hook source lacks", () => {
   // An unknown stays honest: once the hooks file gains a Windows form, the
   // row has to declare it.
   test("fails an unknown whose hooks file has since gained a Windows form", () => {
-    const over = edited(claudeHooks, (text) => text.replace('"command":', '"commandWindows": "powershell -File x.ps1", "command":'));
-    expect(over[claudeHooks]).toContain("commandWindows");
-    for (const name of ["Claude Code", "MiniMax Code"]) {
-      expect(faultsOf(name, {}, over)).toEqual([
-        `${name}: windowsHook declares "unknown", but ${claudeHooks} carries a Windows form, so its Windows hook is no longer unknown`,
+    const forms = [(text) => text.replace('"command":', '"commandWindows": "powershell -File x.ps1", "command":'), (text) => text.replace("session-start.sh'", "session-start.ps1'")];
+    for (const form of forms) {
+      const over = edited(pigoHooks, form);
+      expect(over[pigoHooks]).not.toBe(readFileSync(join(root, pigoHooks), "utf8"));
+      expect(faultsOf("pigo", {}, over)).toEqual([
+        `pigo: windowsHook declares "unknown", but ${pigoHooks} carries a Windows form, so its Windows hook is no longer unknown`,
       ]);
     }
   });
@@ -301,7 +313,7 @@ describe("a declared session hook off form the tree does not carry", () => {
     ["a hook, where the runtime has none", "Grok Build", { form: "silent", cases }, /^Grok Build: sessionHookOff declares "silent", but windowsHook declares no hook$/],
     ["a form without cases", "OMP", { form: "drops-mandate" }, /^OMP: sessionHookOff form "drops-mandate" needs cases, the test file whose sessionHookOffCases call proves it$/],
     ["a Windows command without Windows cases", "Vibe", { form: "silent", cases }, /^Vibe: sessionHookOff needs windowsCases, since Windows runs its "powershell-polyglot" hook another way$/],
-    ["Windows cases where Windows runs no command of its own", "MiniMax Code", { form: "silent", cases, windowsCases }, /^MiniMax Code: sessionHookOff names windowsCases, but windowsHook "unknown" gives Windows no command of its own$/],
+    ["Windows cases where Windows runs no command of its own", "pigo", { form: "silent", cases, windowsCases }, /^pigo: sessionHookOff names windowsCases, but windowsHook "unknown" gives Windows no command of its own$/],
     ["a cases file that does not exist", "Pi", { form: "keeps-roles", cases: "tests/gone.test.mjs" }, /^Pi: sessionHookOff names tests\/gone\.test\.mjs, which does not exist$/],
     ["an empty cases path", "OMP", { form: "drops-mandate", cases: "" }, /^OMP: sessionHookOff form "drops-mandate" needs cases, the test file whose sessionHookOffCases call proves it$/],
     ["Windows cases set to null", "Vibe", { form: "silent", cases, windowsCases: null }, /^Vibe: sessionHookOff needs windowsCases, since Windows runs its "powershell-polyglot" hook another way$/],

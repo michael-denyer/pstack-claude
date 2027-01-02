@@ -80,9 +80,12 @@ export function validateHooks(hooksJson, { statOf, file = "hooks/hooks.json", ro
       if (hook.type !== "command") continue;
       // Copilot runs powershell on Windows in place of command, and PowerShell
       // reads the root from $env. `exit 0`, a PreToolUse hook that leaves each
-      // call to Copilot, is the one override that names no plugin file.
+      // call to Copilot, is the one override that names no plugin file. A
+      // command whose PowerShell half reads the root from $env names its
+      // script there too.
       const commands = [
         [hook.command, `\\$\\{${root}\\}/`],
+        [hook.command.includes(`$env:${root}/`) ? hook.command : undefined, `\\$env:${root}/`],
         [hook.commandWindows, `\\$\\{${root}\\}/`],
         [hook.powershell === "exit 0" ? undefined : hook.powershell, `\\$env:${root}/`],
       ];

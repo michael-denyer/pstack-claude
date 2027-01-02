@@ -2,24 +2,24 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/harnesses/obligations.mjs";
-import { RUNTIMES, sessionHookOffIn, sheetReadersIn } from "../tools/runtimes.mjs";
+import { OBLIGED, sessionHookOffIn, sheetReadersIn } from "../tools/runtimes.mjs";
 import { sessionHookOffCases } from "./session-hook-off.mjs";
 import { expectedText, expectInjected, offCase, pluginCopy, pluginRoot, textOf } from "./session-hook-commands.mjs";
 import { roleCases, sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const TESTS = "tests/session-hook-windows.test.mjs";
-const rowsWithWindowsCommand = RUNTIMES.filter((row) => WINDOWS_COMMAND_FORMS.includes(row.windowsHook.form));
+const rowsWithWindowsCommand = OBLIGED.filter((row) => WINDOWS_COMMAND_FORMS.includes(row.windowsHook.form));
 
 // The SessionStart command a row's declared Windows form runs, through the
 // same reader the obligation check in generate.mjs uses.
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const windowsCommand = (name) =>
   windowsSessionStart(
-    RUNTIMES.find((row) => row.name === name),
+    OBLIGED.find((row) => row.name === name),
     (file) => readFileSync(join(repoRoot, file), "utf8"),
   );
 
@@ -288,6 +288,129 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Vibe Session
   });
 });
 
+// Claude Code runs a shell-form hook on Windows in Git Bash, or in PowerShell
+// when it finds no Git Bash. It rewrites ${CLAUDE_PLUGIN_ROOT} to
+// ${env:CLAUDE_PLUGIN_ROOT}, starts PowerShell 7 before Windows PowerShell with
+// -ExecutionPolicy Bypass and the command as one -Command argument, and runs
+// the hook in the project folder with the plugin and project folders in the
+// environment. MiniMax Code runs the same hooks file the same way, without
+// -ExecutionPolicy, and adds MINIMAX_PLUGIN_ROOT. This PATH has no sh, and git
+// only when a test asks for it.
+const claudeCommand = windowsCommand("Claude Code").replaceAll("${CLAUDE_PLUGIN_ROOT}", "${env:CLAUDE_PLUGIN_ROOT}");
+
+// Claude Code starts in `start`, a folder under the project's.
+function runClaudeHook(shell, { minimax = false, configDir = false, git = false, project, start = "", extraEnv = {}, ...options } = {}) {
+  const { dir, file } = vibeShells[shell];
+  const sheetDir = configDir ? (profile) => join(profile, "..", "claude config") : minimax ? ".minimax" : ".claude";
+  return inFixture({ sheetDir, ...options }, ({ fixture, plugin, sheetRoot, env }) => {
+    const projectDir = join(fixture, "project folder");
+    mkdirSync(projectDir, { recursive: true });
+    project?.(projectDir);
+    const startDir = join(projectDir, start);
+    const path = [dir, system32, ...(git ? [dirname(Bun.which("git"))] : [])].join(";");
+    Object.assign(env, { PATH: path, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: startDir }, extraEnv);
+    if (configDir) env.CLAUDE_CONFIG_DIR = sheetRoot;
+    if (minimax) env.MINIMAX_PLUGIN_ROOT = plugin;
+    const policy = minimax ? [] : ["-ExecutionPolicy", "Bypass"];
+    const args = ["-NoProfile", "-NonInteractive", ...policy, "-Command", claudeCommand];
+    return spawnSync(join(dir, file), args, { cwd: startDir, env, encoding: "utf8" });
+  });
+}
+const claudeShell = () => (required || vibeShellInstalled("PowerShell 7") ? "PowerShell 7" : "Windows PowerShell");
+
+describe.skipIf(process.platform !== "win32" && !required)("Windows Claude Code SessionStart hook in PowerShell", () => {
+  for (const shell of ["Windows PowerShell", "PowerShell 7"]) {
+    describe.skipIf(process.platform === "win32" && !required && !vibeShellInstalled(shell))(shell, () => {
+      test("injects the mandate", () => {
+        expect(runClaudeHook(shell)).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+      });
+
+      test("injects nothing when PSTACK_SESSION_HOOK is off", () => {
+        expect(runClaudeHook(shell, { sessionHook: "off" })).toEqual({ status: 0, out: "", err: "" });
+      });
+
+      test("reads the sheet from CLAUDE_CONFIG_DIR", () => {
+        expect(runClaudeHook(shell, { configDir: true, sheet: "session hook: off\r\n" })).toEqual({ status: 0, out: "", err: "" });
+      });
+
+      test("a sheet in the project's .claude folder replaces the user's", () => {
+        const project = (dir) => {
+          mkdirSync(join(dir, ".claude"));
+          writeSheet(join(dir, ".claude", "pstack-models.md"), "session hook: off\n");
+        };
+        expect(runClaudeHook(shell, { sheet: "session hook: on\n", project })).toEqual({ status: 0, out: "", err: "" });
+      });
+
+      // The repository's name is not ASCII, which Windows PowerShell would
+      // misread in git's output by default.
+      const repository = (dir) => {
+        const root = join(dir, "café");
+        spawnSync("git", ["init", root]);
+        mkdirSync(join(root, ".claude"));
+        writeSheet(join(root, ".claude", "pstack-models.md"), "session hook: off\n");
+        mkdirSync(join(root, "sub"));
+      };
+      const fromSubdirectory = { sheet: "session hook: on\n", project: repository, start: join("café", "sub"), git: true };
+
+      test("finds the project sheet from a subdirectory of the repository", () => {
+        expect(runClaudeHook(shell, fromSubdirectory)).toEqual({ status: 0, out: "", err: "" });
+      });
+
+      // A repository another user owns, which git's safe.directory check
+      // refuses. Runner images may allow every folder in the system config.
+      test("ignores the sheet of a repository that git refuses", () => {
+        const extraEnv = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_NOSYSTEM: "1" };
+        const result = runClaudeHook(shell, { ...fromSubdirectory, extraEnv });
+        expect(result).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+      });
+
+      test.each([
+        ["an interactive Orca terminal", { ORCA_TERMINAL_HANDLE: "term-1", CLAUDE_CODE_ENTRYPOINT: "cli" }, false],
+        ["claude -p in an Orca terminal", { ORCA_TERMINAL_HANDLE: "term-1", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, true],
+        ["Orca's chat panel", { ORCA_STRUCTURED_SESSION: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, false],
+      ])("points %s at the Orca seats reference", (_, extraEnv, isPrint) => {
+        const { status, out, err } = runClaudeHook(shell, { sheet: "orca seats: antigravity\r\n", extraEnv });
+        const pointer = out.slice(expectedText("Claude Code").length);
+        expect({ status, err, mandate: out.startsWith(expectedText("Claude Code")) }).toEqual({ status: 0, err: "", mandate: true });
+        expect(pointer).toMatch(/This session runs in Orca\..*pstack-models\.md.*orca-seats\.md/);
+        expect(pointer.includes("`claude -p`")).toBe(isPrint);
+      });
+
+      test("adds no Orca pointer outside Orca", () => {
+        const result = runClaudeHook(shell, { sheet: "orca seats: antigravity\n" });
+        expect(result).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+      });
+
+      test("injects the MiniMax Code mandate under MiniMax Code's PowerShell, which sets no execution policy", () => {
+        expect(runClaudeHook(shell, { minimax: true })).toEqual({ status: 0, out: expectedText("MiniMax Code"), err: "" });
+      });
+
+      test.each([
+        ["session-start.ps1 does not parse", holding("session-start.ps1", "if ( {\n")],
+        ["the context cannot be read", without("session-start-context.md")],
+      ])("fails when %s", (_, change) => {
+        const result = runClaudeHook(shell, { change });
+        expect(result.status).not.toBe(0);
+        expect(result.out).toBe("");
+        expect(result.err).not.toBe("");
+      });
+    });
+  }
+});
+
+// Where Claude Code finds Git Bash, it runs the same command there instead.
+describe.skipIf(process.platform !== "win32" && !required)("Windows Claude Code SessionStart hook in Git Bash", () => {
+  test("injects the mandate", () => {
+    const result = inFixture({ sheetDir: ".claude" }, ({ plugin, profile, env }) =>
+      spawnSync(join(process.env.ProgramFiles, "Git", "bin", "bash.exe"), ["-c", windowsCommand("Claude Code")], {
+        env: { ...env, PATH: system32, HOME: profile, CLAUDE_PLUGIN_ROOT: plugin },
+        encoding: "utf8",
+      }),
+    );
+    expect(result).toEqual({ status: 0, out: expectedText("Claude Code"), err: "" });
+  });
+});
+
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
   const mandate = expectedText("Codex");
 
@@ -344,7 +467,7 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
       expect({ status: r.status, out: r.stdout, err: r.stderr.trimEnd() }).toEqual({
         status: 2,
         out: "",
-        err: `session-start.ps1: unknown runtime '${arg}' (expected codex, copilot, muse, or vibe)`,
+        err: `session-start.ps1: unknown runtime '${arg}' (expected claude, codex, copilot, muse, or vibe)`,
       });
     });
   }
@@ -500,6 +623,8 @@ const RUNNERS = {
   Muse: runMuseHook,
   Antigravity: runAgyHook,
   Vibe: (options) => runVibeHook(required || vibeShellInstalled("PowerShell 7") ? "PowerShell 7" : "Windows PowerShell", options),
+  "Claude Code": (options) => runClaudeHook(claudeShell(), options),
+  "MiniMax Code": (options) => runClaudeHook(claudeShell(), { minimax: true, ...options }),
 };
 
 // Runs on every platform, so a new row with a Windows command fails here

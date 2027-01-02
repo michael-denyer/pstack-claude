@@ -9,8 +9,8 @@
 //
 // Some checks give paths under <scan-root>, the folder as the scanner saw it.
 // <repo-path> is the same folder in the repository.
-import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const [reportsDir, treesDir, scanRoot, repoPath] = process.argv.slice(2);
 const LISTED = ["critical", "high", "medium"];
@@ -85,13 +85,21 @@ function omittedEntries({ skillspector_completeness, semgrep_unparsed_files_omit
 const SECURITY_LINE_BREAK = /\r\n|[\r\n\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u;
 const LINE_BREAK = /\r\n?|\n/;
 
+function pathIsInside(root, path) {
+  const rel = relative(root, path);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 // The report's own line_content is a window of lines, cut to a length, so it
 // changes when a neighbouring line does. It is all there is for a file inside an
 // archive, which has a path like "bundle.zip!/notes.md".
 function sourceLine(side, { category, file_path, line_number, line_content }) {
   if (!file_path || !line_number) return null;
-  const path = join(treesDir, side, repoPath, file_path);
+  const root = resolve(treesDir, side, repoPath);
+  const path = resolve(root, file_path);
+  if (!pathIsInside(root, path)) return null;
   if (!existsSync(path)) return line_content;
+  if (!pathIsInside(realpathSync(root), realpathSync(path))) return null;
   const lines = readFileSync(path, "utf8").split(category === "SECURITY" ? SECURITY_LINE_BREAK : LINE_BREAK);
   return lines[line_number - 1]?.trim();
 }

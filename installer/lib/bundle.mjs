@@ -1,5 +1,5 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const installerRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -22,8 +22,12 @@ export function bundledPluginSource() {
   throw new Error("bundled pstack plugin not found next to this installer");
 }
 
-export const stableDir = ({ home, env }) =>
-  join(env.XDG_DATA_HOME || join(home, ".local", "share"), "open-pstack", "pstack");
+// Per the XDG Base Directory Specification, a relative XDG_DATA_HOME is
+// ignored and falls back to ~/.local/share.
+export const stableDir = ({ home, env }) => {
+  const xdg = env.XDG_DATA_HOME ?? "";
+  return join(isAbsolute(xdg) ? xdg : join(home, ".local", "share"), "open-pstack", "pstack");
+};
 
 // Filter for cpSync from `root`: judge the path below root, because root itself
 // sits under node_modules when the installer runs from an npm install.

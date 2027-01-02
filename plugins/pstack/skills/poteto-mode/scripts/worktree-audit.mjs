@@ -259,10 +259,14 @@ function mentions(text, needle) {
 }
 
 // Git on Windows may spell a path with forward slashes while the session uses backslashes.
+// A Git Bash command says /c/repo for C:/repo. That form also ends WSL's /mnt/c/repo.
 function transcriptNeedles(spellings) {
-  const forms = spellings.flatMap((spelling) => (/^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(spelling)
-    ? [spelling.replaceAll("\\", "/"), spelling.replaceAll("/", "\\")]
-    : [spelling]));
+  const forms = spellings.flatMap((spelling) => {
+    if (!/^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(spelling)) return [spelling];
+    const slashed = spelling.replaceAll("\\", "/");
+    const gitBash = slashed.replace(/^([a-z]):/i, (_, drive) => `/${drive.toLowerCase()}`);
+    return [slashed, spelling.replaceAll("/", "\\"), gitBash];
+  });
   return [...new Set(forms)].map((form) => Buffer.from(JSON.stringify(form).slice(1, -1)));
 }
 

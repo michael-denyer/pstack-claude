@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { withoutNodeModules } from "../installer/lib/bundle.mjs";
+import { stableDir, withoutNodeModules } from "../installer/lib/bundle.mjs";
 import { which } from "../installer/lib/detect.mjs";
 import { execute } from "../installer/lib/steps.mjs";
 import { HARNESSES } from "../installer/lib/harnesses.mjs";
@@ -116,6 +116,21 @@ describe("registry matches the README recipes", () => {
     expect(step).toEqual({ kind: "copy", from: PLUGIN_DIR, to: join("/home/u", ".minimax", "plugins", "pstack") });
     const [moved] = minimax.steps({ ...ctx, env: { MINIMAX_DATA_DIR: "/data" } });
     expect(moved.to).toBe(join("/data", "plugins", "pstack"));
+    for (const value of ["rel-minimax", "~/.minimax", ""]) {
+      const [fallback] = minimax.steps({ ...ctx, env: { MINIMAX_DATA_DIR: value } });
+      expect(fallback.to).toBe(join("/home/u", ".minimax", "plugins", "pstack"));
+    }
+  });
+
+  test("stableDir honors an absolute XDG_DATA_HOME and ignores relative or tilde values", () => {
+    expect(stableDir({ home: "/home/u", env: { XDG_DATA_HOME: "/data/xdg" } })).toBe(
+      join("/data/xdg", "open-pstack", "pstack"),
+    );
+    const fallback = join("/home/u", ".local", "share", "open-pstack", "pstack");
+    expect(stableDir({ home: "/home/u", env: {} })).toBe(fallback);
+    for (const value of ["rel-xdg", "~/.local/share", ""]) {
+      expect(stableDir({ home: "/home/u", env: { XDG_DATA_HOME: value } })).toBe(fallback);
+    }
   });
 
   test("vibe stages the plugin and overlays the native build, and README delegates to open-pstack", () => {
@@ -479,6 +494,29 @@ describe("open-pstack CLI", () => {
       expect(realpathSync(join(s.home, ".agents", "skills", skill))).toBe(
         realpathSync(join(s.staged, "skills", skill)),
       );
+    }
+  });
+
+  run("--only skills ignores a relative XDG_DATA_HOME without polluting cwd", () => {
+    const s = sandbox({}, { XDG_DATA_HOME: "rel-xdg" });
+    const cwd = join(s.root, "cwd");
+    mkdirSync(cwd);
+    const r = spawnSync(nodePath(), [cli, "--only", "skills"], {
+      cwd,
+      env: s.env,
+      encoding: "utf8",
+      input: "",
+    });
+    expect({ status: r.status, err: r.stderr }).toEqual({ status: 0, err: "" });
+    expect(readdirSync(cwd)).toEqual([]);
+    const fallbackStaged = join(s.home, ".local", "share", "open-pstack", "pstack");
+    expect(existsSync(join(fallbackStaged, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
+    const skills = readdirSync(join(fallbackStaged, "skills"));
+    expect(skills).toContain("poteto-mode");
+    for (const skill of skills) {
+      const link = join(s.home, ".agents", "skills", skill);
+      expect(existsSync(join(link, "SKILL.md"))).toBe(true);
+      expect(realpathSync(link)).toBe(realpathSync(join(fallbackStaged, "skills", skill)));
     }
   });
 

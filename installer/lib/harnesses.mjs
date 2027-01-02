@@ -131,13 +131,16 @@ export const HARNESSES = [
     name: "MiniMax Code",
     bin: "mcode",
     needsBundle: true,
-    steps: ({ home, env, pluginDir }) => [
-      {
-        kind: "copy",
-        from: pluginDir,
-        to: join(env.MINIMAX_DATA_DIR || join(home, ".minimax"), "plugins", "pstack"),
-      },
-    ],
+    steps: ({ home, env, pluginDir }) => {
+      const dataDir = env.MINIMAX_DATA_DIR ?? "";
+      return [
+        {
+          kind: "copy",
+          from: pluginDir,
+          to: join(isAbsolute(dataDir) ? dataDir : join(home, ".minimax"), "plugins", "pstack"),
+        },
+      ];
+    },
   },
   {
     id: "opencode",

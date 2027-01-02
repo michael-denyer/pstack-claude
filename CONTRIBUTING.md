@@ -6,7 +6,7 @@ Thanks for helping out. This repo is a **port**, not an original work: the `skil
 
 ## The sync boundary
 
-Upstream owns skill content. This port owns the Cursor-to-Claude-Code translation. It also carries named forks, each declared in [`tools/forks.json`](tools/forks.json) as a `port-feature` (Claude Code, Codex, Pi, GitHub Copilot, Muse, or MiniMax Code mechanics upstream cannot carry) or a `policy` (a workflow change the port chose to keep).
+Upstream owns skill content. This port owns the Cursor-to-Claude-Code translation. It also carries named forks, each declared in [`tools/forks.json`](tools/forks.json) as a `port-feature` (the mechanics of a runtime the port ships to, which upstream cannot carry) or a `policy` (a workflow change the port chose to keep).
 
 Both kinds of `SKILL.md` change land here. Upstream rarely merges pull requests from outside its own team, so this port does not ask you to land a change there first. Before changing a `SKILL.md`, work out which kind yours is:
 
@@ -162,8 +162,28 @@ uvx zizmor@1.33.1 --persona pedantic --min-severity low --collect default -- .
 - **A Markdown correctness error.** Reversed link syntax, an empty link target, a missing image alt, a fragment link to a heading that is not there, or an undefined or unused reference definition. The rule set is deliberately correctness-only and lives in `.markdownlint-cli2.jsonc`. Run `npx --yes markdownlint-cli2@0.18.1 '**/*.md'`.
 - **A broken relative link in any Markdown file.** The link job resolves file and fragment targets offline and never touches a remote URL, so external link rot cannot fail your PR. Run `lychee --offline --include-fragments --exclude-path node_modules --exclude-path .git '**/*.md'`.
 - **A plugin-scanner score below 75.** The `HOL Plugin Scanner` job runs HOL's `plugin-scanner`, the check the [awesome-ai-plugins](https://github.com/hashgraph-online/awesome-ai-plugins) catalog runs before it lists a plugin, and fails when the score drops below 75. A finding alone does not fail the job. A missing `plugins/pstack/LICENSE` and a long placeholder `api_key` in a test each cost points before [#427](https://github.com/michael-denyer/pstack-claude/pull/427).
+- **Claude attribution.** The `No Claude attribution` job fails a commit whose author, committer, or co-author is `noreply@anthropic.com`, and a commit message or pull request description with a `Claude-Session:` trailer, a "Generated with Claude Code" footer, or a session link. Text that only mentions a trailer or a footer passes, but a session link fails anywhere. The job does not check for other tools' trailers. Before you push, run `bun tools/attribution.mjs origin/main..HEAD`, with `--body <file>` for the description. When you correct the description on GitHub, the job runs again.
+- **A raw invisible character.** `tests/invisible-characters.test.mjs` fails on a byte-order mark, a no-break or zero-width space, a line separator, a mark that reorders text, a tag character, or a control character in a tracked text file. Write the escape, such as `\ufeff`.
 
 No finding from the `SkillEvaluator (advisory)` job fails your PR. When you change `plugins/pstack/`, it runs [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator)'s static checks and security scan on the base and on your change, and reports the findings that only your change has. An old finding counts as new when you edit its line, add an identical line, or rename its file. It also reports where only your change's scan is incomplete, and dependency folders that the scan skips, such as `node_modules`. SkillEvaluator leaves a skill's `evals`, `results` and `versions` folders out of the security scan without a note, so read any file that you add there yourself. The job annotates the first 10 findings of medium severity or above and lists the first 50 in its summary. Many of its rules match ordinary text, such as `return prompt` in a script or a `git push --force` that a skill warns about, so judge each finding and do not reword upstream text to silence one. The full reports are in the run's `skill-evaluator-reports` artifact.
+
+## Mistakes that came back
+
+Each rule here was broken at least twice. When a maintainer corrects you, fix the mistake and add its rule. If the rule is already here with nothing that enforces it, add the check in the same change, and prove that the check fails on one of the past mistakes. Prefer a design that rules the mistake out, then a check whose error names the fix, then a test. Remove a rule once its mistake can no longer happen.
+
+| Rule | Broken in | What enforces it |
+| --- | --- | --- |
+| Commits and descriptions never credit Claude or link a session. | [#266](https://github.com/michael-denyer/pstack-claude/pull/266), [#761](https://github.com/michael-denyer/pstack-claude/pull/761), [#768](https://github.com/michael-denyer/pstack-claude/pull/768) | `tools/attribution.mjs`, in the `No Claude attribution` job |
+| Take a list of runtimes from `RUNTIMES`, or leave the list out. | [#482](https://github.com/michael-denyer/pstack-claude/pull/482), [#719](https://github.com/michael-denyer/pstack-claude/pull/719), [#808](https://github.com/michael-denyer/pstack-claude/pull/808) | `tools/generate.mjs --check`, for the lists it stamps. Nothing finds a new typed list, because many sentences name only some runtimes on purpose. |
+| Write an invisible character as an escape. | [#332](https://github.com/michael-denyer/pstack-claude/pull/332), [#342](https://github.com/michael-denyer/pstack-claude/pull/342), [#697](https://github.com/michael-denyer/pstack-claude/pull/697) | `tests/invisible-characters.test.mjs` |
+| Leave `VERSION` and the `CHANGES.md` headings to the release. | [#374](https://github.com/michael-denyer/pstack-claude/pull/374) and [#376](https://github.com/michael-denyer/pstack-claude/pull/376), [#621](https://github.com/michael-denyer/pstack-claude/pull/621) and [#622](https://github.com/michael-denyer/pstack-claude/pull/622) | `tools/release.mjs check` |
+| Name a runtime's tools and parameters as its CLI sends them. | [#410](https://github.com/michael-denyer/pstack-claude/pull/410), [#676](https://github.com/michael-denyer/pstack-claude/pull/676) | `tests/runtime-schemas.test.mjs`, for a runtime with a snapshot |
+| When you fix a fact for one runtime, state it for every runtime. | [#489](https://github.com/michael-denyer/pstack-claude/pull/489), [#498](https://github.com/michael-denyer/pstack-claude/pull/498), [#786](https://github.com/michael-denyer/pstack-claude/issues/786) | The obligations of each `RUNTIMES` row, and `tests/mapping-coverage.test.mjs` |
+| Read the model sheet by one grammar, byte-order marks and CRLF included. | [#175](https://github.com/michael-denyer/pstack-claude/pull/175), [#191](https://github.com/michael-denyer/pstack-claude/pull/191), [#342](https://github.com/michael-denyer/pstack-claude/pull/342) | The `sheetCasesFor` cases, which each row's `sheetReaders` must name |
+| Read a format that has a spec with the runtime's parser. | [#362](https://github.com/michael-denyer/pstack-claude/pull/362), [#455](https://github.com/michael-denyer/pstack-claude/pull/455) | Nothing. Whether a format has a spec is a judgment. |
+| A test's child process writes a file under another name, then renames it, before the test waits for it. | [#743](https://github.com/michael-denyer/pstack-claude/pull/743), [#806](https://github.com/michael-denyer/pstack-claude/pull/806) | Nothing. Both tests are fixed. |
+| Pass `--paginate` when `gh api` reads a list. | [#519](https://github.com/michael-denyer/pstack-claude/pull/519), [#521](https://github.com/michael-denyer/pstack-claude/pull/521) | Nothing. A read that returns one item is right without it. |
+| Break what a test or a check guards once, and see it fail. | [#225](https://github.com/michael-denyer/pstack-claude/pull/225), [#793](https://github.com/michael-denyer/pstack-claude/pull/793) | Nothing. Review asks for the failing run. |
 
 ## Dependency updates
 
@@ -187,6 +207,6 @@ The `open-pstack` installer in `installer/` is versioned with the rest: the gene
 
 ## Reporting bugs
 
-Include the pstack version, the Claude Code (or Codex, Pi, GitHub Copilot, Muse, or MiniMax Code) version, and the reproduction steps. [#22](https://github.com/michael-denyer/pstack-claude/issues/22) is the model to copy: it named versions, gave numbered steps, and included the experiment that isolated the cause.
+Include the pstack version, the name and version of the runtime, and the reproduction steps. [#22](https://github.com/michael-denyer/pstack-claude/issues/22) is the model to copy: it named versions, gave numbered steps, and included the experiment that isolated the cause.
 
 Reproduce the bug on the latest release before you file it, because only that release receives fixes. The [bug report form](.github/ISSUE_TEMPLATE/bug_report.yml) asks for each of these fields. An issue filed through `gh` or the API skips the form, so give the same fields in the same order.

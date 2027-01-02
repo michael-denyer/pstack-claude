@@ -1,0 +1,35 @@
+name: Attribution
+
+# `edited` runs the check again when someone corrects the title or description,
+# which CI's default events do not.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attribution:
+    name: No Claude attribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Full history, so the range below holds every commit of the branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      # The description is read from the event file, so its text never reaches
+      # the shell.
+      - name: Check the commits and the description
+        run: |
+          jq -r '.pull_request | .title, "", (.body // "")' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/description.md"
+          bun tools/attribution.mjs 'HEAD^1..HEAD^2' --body "$RUNNER_TEMP/description.md"

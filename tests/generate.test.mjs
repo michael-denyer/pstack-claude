@@ -117,6 +117,33 @@ describe("regions", () => {
     expect(stamped).toContain("and pigo. Consult its mapping before enabling the hook. The runtimes deliver");
   });
 
+  // Each stale line is one that main carried. #808 added pigo and left it out of the hook list.
+  test.each([
+    [
+      "docs/reference.md",
+      /Claude Code, [^.]+ use hooks for routing\./,
+      "Claude Code, Codex, GitHub Copilot, Muse, MiniMax Code, and Antigravity use hooks for routing.",
+      "Claude Code, Codex, GitHub Copilot, Muse, MiniMax Code, Antigravity, Vibe, and pigo use hooks for routing. Kimi adds",
+    ],
+    [
+      "docs/reference.md",
+      /on Claude Code, and on [^.]+ when the runtime passes the variable to its hooks/,
+      "on Claude Code, and on Codex, GitHub Copilot, Muse, and Antigravity when the runtime passes the variable to its hooks",
+      "on Claude Code, and on Codex, GitHub Copilot, Muse, Antigravity, Vibe, and pigo when the runtime passes the variable to its hooks. MiniMax Code",
+    ],
+    [
+      "README.md",
+      /^No clone is needed for [^.]+\./m,
+      "No clone is needed for Muse, Grok Build, MiniMax Code, Antigravity, Vibe, or the shared skills directory, which install from a local copy of the plugin.",
+      "Vibe, Freehand, pigo, or the shared skills directory, which install from a local copy of the plugin. `open-pstack` stages",
+    ],
+  ])("%s: a runtime list that lacks a runtime is stamped from the registry", (file, list, stale, stamped) => {
+    const source = readFileSync(join(repoRoot, file), "utf8");
+    const text = source.replace(list, stale);
+    expect(text).toContain(stale);
+    expect(applyRegions(file, text, models)).toContain(stamped);
+  });
+
   test("setup-pstack override sheet scopes PSTACK_SESSION_HOOK=off to the runtimes that honor it", () => {
     const file = "plugins/pstack/skills/setup-pstack/SKILL.md";
     const stamped = applyRegions(file, readFileSync(join(repoRoot, file), "utf8"), models);

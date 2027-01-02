@@ -230,6 +230,39 @@ describe("detection", () => {
     const env = { PATH: dir, PATHEXT: ".exe;.cmd" };
     expect(which("claude", { env, platform: "win32" })).toBe(join(dir, "claude.cmd"));
   });
+
+  test("on win32 finds binaries inside quoted PATH entries with spaces or semicolons", () => {
+    const root = scratch("open-pstack-which-quoted-");
+    const spaced = join(root, "Program Files", "Tool");
+    const semi = join(root, "Tools;v2", "bin");
+    mkdirSync(spaced, { recursive: true });
+    mkdirSync(semi, { recursive: true });
+    writeFileSync(join(spaced, "alpha.cmd"), "@echo off\n");
+    writeFileSync(join(semi, "beta.cmd"), "@echo off\n");
+    const env = { PATH: `;"${spaced}";"";"${semi}"`, PATHEXT: ".exe;.cmd" };
+    expect(which("alpha", { env, platform: "win32" })).toBe(join(spaced, "alpha.cmd"));
+    expect(which("beta", { env, platform: "win32" })).toBe(join(semi, "beta.cmd"));
+  });
+
+  test.skipIf(!onWindows)("executes a .cmd shim inside a directory containing '='", () => {
+    const root = realpathSync(scratch("open-pstack-eq-"));
+    const bin = join(root, "dir=one");
+    const out = join(root, "out.json");
+    const logger = join(root, "log.mjs");
+    mkdirSync(bin);
+    writeFileSync(
+      logger,
+      `import { writeFileSync } from "node:fs";\n` +
+        `writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)));\n`,
+    );
+    writeFileSync(join(bin, "tool.cmd"), `@"${nodePath()}" "${logger}" %*\r\n@exit /b %ERRORLEVEL%\r\n`);
+    const result = execute(
+      { kind: "run", argv: ["tool", "k=v"] },
+      { env: { PATH: `"${bin}"`, PATHEXT: ".CMD" }, platform: "win32" },
+    );
+    expect(result).toEqual({ ok: true });
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(["k=v"]);
+  }, 90000);
 });
 
 function nodePath() {

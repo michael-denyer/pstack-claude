@@ -48,7 +48,7 @@ export function describeStep(step) {
 // variable. The shim's own expansion of %* or %~1 does not expand the text it
 // inserts again, so one caret is enough, and a shim that reads %~1 gets the
 // argument without carets. A path cannot hold the : of %NAME:a=b%.
-const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
+const CMD_META = /([()\][%!^"`<>&|;,= *?])/g;
 const cmdEscape = (text) => text.replace(CMD_META, "^$1");
 const programQuote = (arg) => `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`;
 const shimArg = (arg) => cmdEscape(programQuote(arg));

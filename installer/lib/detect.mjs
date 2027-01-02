@@ -1,10 +1,29 @@
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
+
+function splitPath(raw, platform) {
+  if (platform !== "win32") return raw.split(":").filter(Boolean);
+  const dirs = [];
+  let current = "";
+  let inQuotes = false;
+  for (const ch of raw) {
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (ch === ";" && !inQuotes) {
+      if (current) dirs.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current) dirs.push(current);
+  return dirs;
+}
 
 // Look `bin` up on PATH ourselves, so a test can stub PATH and win32's
 // PATHEXT shims resolve. Returns the full path, or null.
 export function which(bin, { env, platform }) {
-  const dirs = (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
+  const dirs = splitPath(env.PATH ?? env.Path ?? "", platform);
   const exts =
     platform === "win32"
       ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)

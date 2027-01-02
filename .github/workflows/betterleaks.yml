@@ -1,0 +1,64 @@
+name: Betterleaks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Give each push to main its own concurrency group so consecutive pushes never
+# cancel an earlier push's commit-range scan, while PR runs still cancel stale pushes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  betterleaks:
+    name: Betterleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      # The release archive is checksum-verified so a replaced asset fails the
+      # job instead of running.
+      - name: Install betterleaks 2.0.3
+        run: |
+          archive="$RUNNER_TEMP/betterleaks.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --no-progress-meter --show-error --location \
+            https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz \
+            --output "$archive"
+          sha256=08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac
+          printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" betterleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Betterleaks v2 never auto-loads config or ignore files from the scan
+      # target. --no-allow-signatures disables inline allow markers, and
+      # --include merges covers lines added while merging. Never pass -v,
+      # which enables live HTTP credential validation in Betterleaks v2.
+      # Wrap output with stop-commands so commit text cannot emit workflow commands.
+      - name: Scan new commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          exec 2>&1
+          resume_token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$resume_token"
+          args=(
+            git
+            --no-banner
+            --no-color
+            --redact
+            --no-allow-signatures
+            --include merges
+          )
+          if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            args+=(--revision "$BASE_SHA..HEAD")
+          fi
+          betterleaks "${args[@]}"

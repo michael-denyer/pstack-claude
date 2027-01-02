@@ -646,6 +646,60 @@ describe("Antigravity SessionStart context", () => {
     writeFileSync(join(root, "hooks/session-start-agy-sheet.md"), `${odd}\n`);
     expect(injected("Antigravity", { home: root, plugin: root, sheet: "bug-fix: flash_lite\n" })).toContain(`\n\n${odd}\nbug-fix: flash_lite`);
   });
+
+  test.skipIf(process.platform === "win32")("normalizes a backslash USERPROFILE under Windows_NT sh", () => {
+    const tmp = scratch("pstack-agy-win-");
+    const bin = join(tmp, "bin");
+    const plugin = pluginCopy(join(tmp, "plugin"));
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Windows_NT\n", { mode: 0o755 });
+    const dir = join(plugin, "C:/Users/alice/.gemini/config");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "pstack-models.md"), "bug-fix: pro\nsession hook: off\n");
+    const msg = injected("Antigravity", {
+      home: join(tmp, "home"),
+      plugin,
+      sheet: "bug-fix: flash\nsession hook: on\n",
+      env: { PATH: `${bin}:${process.env.PATH}`, USERPROFILE: "C:\\Users\\alice" },
+    });
+    expect(msg).toBe(agyText({ off: true, roles: ["bug-fix: pro"] }));
+  });
+
+  test.skipIf(process.platform === "win32")("resolves a drive-root USERPROFILE under Windows_NT sh", () => {
+    const tmp = scratch("pstack-agy-win-");
+    const bin = join(tmp, "bin");
+    const plugin = pluginCopy(join(tmp, "plugin"));
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Windows_NT\n", { mode: 0o755 });
+    writeFileSync(join(bin, "cygpath"), "#!/bin/sh\necho D:/work\n", { mode: 0o755 });
+    const dir = join(plugin, "D:/Users/alice/.gemini/config");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "pstack-models.md"), "bug-fix: pro\nsession hook: off\n");
+    const msg = injected("Antigravity", {
+      home: join(tmp, "home"),
+      plugin,
+      sheet: "bug-fix: flash\nsession hook: on\n",
+      env: { PATH: `${bin}:${process.env.PATH}`, USERPROFILE: "\\Users\\alice" },
+    });
+    expect(msg).toBe(agyText({ off: true, roles: ["bug-fix: pro"] }));
+  });
+
+  test.skipIf(process.platform === "win32")("reads USERPROFILE when OS is Windows_NT and uname fails", () => {
+    const tmp = scratch("pstack-agy-win-");
+    const bin = join(tmp, "bin");
+    const profile = join(tmp, "profile");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "uname"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const dir = join(profile, ".gemini/config");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "pstack-models.md"), "bug-fix: pro\nsession hook: off\n");
+    const msg = injected("Antigravity", {
+      home: join(tmp, "home"),
+      sheet: "bug-fix: flash\nsession hook: on\n",
+      env: { PATH: `${bin}:${process.env.PATH}`, OS: "Windows_NT", USERPROFILE: profile },
+    });
+    expect(msg).toBe(agyText({ off: true, roles: ["bug-fix: pro"] }));
+  });
 });
 
 // awk expands escapes in a -v value, so a hooks directory passed that way

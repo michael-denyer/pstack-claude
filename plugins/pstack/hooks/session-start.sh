@@ -9,7 +9,7 @@ resolve_home_dir() {
   dir="$1"
   fallback="$2"
   case "$(uname -s 2>/dev/null || true)" in
-    MINGW* | MSYS* | CYGWIN*)
+    MINGW* | MSYS* | CYGWIN* | Windows_NT)
       # Keep any trailing newlines in the path through command substitution.
       dir=$(printf '%s.' "$dir" | tr '\134' /)
       dir=${dir%.}
@@ -47,14 +47,15 @@ case "$runtime" in
     # stores its sheet under %USERPROFILE%\.gemini\config even when HOME points
     # elsewhere.
     agy_home=$HOME
+    agy_windows=0
     case "$(uname -s 2>/dev/null || true)" in
-      MINGW* | MSYS* | CYGWIN* | Windows_NT)
-        if [ -n "${USERPROFILE:-}" ]; then
-          resolve_home_dir "$USERPROFILE" "$HOME"
-          agy_home=$resolved_home_dir
-        fi
-        ;;
+      MINGW* | MSYS* | CYGWIN* | Windows_NT) agy_windows=1 ;;
     esac
+    [ "${OS:-}" != Windows_NT ] || agy_windows=1
+    if [ "$agy_windows" = 1 ] && [ -n "${USERPROFILE:-}" ]; then
+      resolve_home_dir "$USERPROFILE" "$HOME"
+      agy_home=$resolved_home_dir
+    fi
     sheet="$agy_home/.gemini/config/pstack-models.md"
     reader=./skills/setup-pstack/scripts/read-sheet.sh
     ;;

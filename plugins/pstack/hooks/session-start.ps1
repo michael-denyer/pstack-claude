@@ -195,7 +195,7 @@ function AgySheet([string[]] $lines) {
 # Each runtime's hooks file passes its own name, as for session-start.sh.
 switch -CaseSensitive ($Runtime) {
     'agy' {
-        $userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
+        $userProfile = if ($env:USERPROFILE -match '^(?:[A-Za-z]:)?[\\/]') { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
         $sheet = Join-Path (Join-Path (Join-Path $userProfile '.gemini') 'config') 'pstack-models.md'
         $context = 'session-start-agy.md'
     }

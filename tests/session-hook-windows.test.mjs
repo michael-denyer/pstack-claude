@@ -196,6 +196,22 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity 
     expect(textOf("Antigravity", result)).toBe(expectedText("Antigravity", { off: true, roles: ["bug-fix: pro"] }));
   });
 
+  test("ignores a relative USERPROFILE and falls back to the system profile", () => {
+    const result = inFixture({ sheetDir: ".gemini/config" }, ({ plugin, env }) => {
+      const relative = "relative-user-profile";
+      const relSheetDir = join(plugin, relative, ".gemini", "config");
+      mkdirSync(relSheetDir, { recursive: true });
+      writeSheet(join(relSheetDir, "pstack-models.md"), "bug-fix: flash\r\nsession hook: off\r\n");
+      return spawnSync(cmdExe, ["/d", "/c", windowsCommand("Antigravity")], {
+        cwd: plugin,
+        env: { ...env, PATH: system32, USERPROFILE: relative },
+        encoding: "utf8",
+        windowsVerbatimArguments: true,
+      });
+    });
+    expect(textOf("Antigravity", result)).toBe(expectedText("Antigravity"));
+  });
+
   test.each([
     ["session-start-agy.md is missing", without("session-start-agy.md"), "FileNotFoundException", true],
     ["session-start.ps1 is missing", without("session-start.ps1"), "hooks\\session-start.ps1", false],

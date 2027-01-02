@@ -43,19 +43,41 @@ const running = (pid) => {
   }
 };
 
+export const isCanonicalRelPath = (entry) =>
+  typeof entry === "string" &&
+  entry !== "" &&
+  !entry.startsWith("/") &&
+  !entry.endsWith("/") &&
+  !entry.includes("\\") &&
+  entry.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+
+export function assertCanonicalExclude(exclude = []) {
+  for (const entry of exclude) {
+    if (!isCanonicalRelPath(entry)) {
+      throw new Error(`exclude entry "${entry}" must be a canonical POSIX relative path`);
+    }
+  }
+}
+
 // Copy into a scratch directory beside the destination, then swap, so a rerun
 // converges and a crash leaves the previous copy whole. The scratch directory
 // holds the fresh and old copies one level down, so its own root carries no
 // manifest: a harness that loads every directory in the destination's parent
 // (Vibe does) never reads a leftover from an interrupted run as a second
-// pstack. `exclude` names top-level entries only, so a nested
-// directory of the same name is still copied. `add` copies entries from the
-// source into the fresh copy after it, which is how a runtime whose manifest
-// must sit at the plugin root gets one. Returns the warnings from removing the
-// scratch directories earlier runs left.
+// pstack. `exclude` names POSIX relative paths from the plugin root (either a
+// top-level entry like "agents" or a nested path like "hooks/hooks.json"), so a
+// deeper directory of the same name is still copied. `add` copies entries from
+// the source into the fresh copy after it, which is how a runtime whose
+// manifest must sit at the plugin root gets one. Returns the warnings from
+// removing the scratch directories earlier runs left.
 export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
+  assertCanonicalExclude(exclude);
   const keep = withoutNodeModules(source);
-  const filter = (src) => keep(src) && !exclude.includes(relative(source, src).split(sep)[0]);
+  const filter = (src) => {
+    if (!keep(src)) return false;
+    const rel = relative(source, src).split(sep).join("/");
+    return rel === "" || !exclude.some((ex) => rel === ex || rel.startsWith(`${ex}/`));
+  };
   mkdirSync(dirname(dest), { recursive: true });
   const scratch = mkdtempSync(join(dirname(dest), `.pstack-stage-${process.pid}-${basename(dest)}-`));
   const fresh = join(scratch, "new");
@@ -63,6 +85,13 @@ export function stagePlugin(source, dest, { exclude = [], add = [] } = {}) {
   try {
     cpSync(source, fresh, { recursive: true, filter });
     for (const { from, to } of add) {
+      if (!isCanonicalRelPath(to)) {
+        throw new Error(`add target "${to}" must be a canonical POSIX relative path`);
+      }
+      const excluded = exclude.find((ex) => to === ex || to.startsWith(`${ex}/`) || ex.startsWith(`${to}/`));
+      if (excluded) {
+        throw new Error(`add target "${to}" conflicts with excluded path "${excluded}"`);
+      }
       const entry = join(source, from);
       mkdirSync(dirname(join(fresh, to)), { recursive: true });
       cpSync(entry, join(fresh, to), { recursive: true, filter: withoutNodeModules(entry) });

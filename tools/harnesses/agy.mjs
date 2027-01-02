@@ -2,6 +2,23 @@ import { isDeepStrictEqual } from "node:util";
 import { code, PLUGIN } from "../plugin.mjs";
 import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_PS1, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
 
+// Kept local because tools/ runs standalone in sync fixtures without installer/.
+const isCanonicalRelPath = (entry) =>
+  typeof entry === "string" &&
+  entry !== "" &&
+  !entry.startsWith("/") &&
+  !entry.endsWith("/") &&
+  !entry.includes("\\") &&
+  entry.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+
+function assertCanonicalExclude(exclude = []) {
+  for (const entry of exclude) {
+    if (!isCanonicalRelPath(entry)) {
+      throw new Error(`exclude entry "${entry}" must be a canonical POSIX relative path`);
+    }
+  }
+}
+
 const agyScript = "hooks/session-start.sh";
 const agyWindowsScript = "hooks/session-start.ps1";
 // sh treats the fallback as a comment. cmd suppresses the launch error and
@@ -16,12 +33,20 @@ export const AGY_HOOKS = {
 };
 
 export function validateAgyManifest(manifest, { claude, read, statOf, checkExecutable = true, exclude = [] }) {
-  if (!exclude.includes("agents")) {
-    throw new Error('installer/lib/harnesses.mjs: agy layout must exclude top-level "agents"');
+  assertCanonicalExclude(exclude);
+  for (const required of ["agents", "hooks/hooks.json"]) {
+    if (!exclude.includes(required)) {
+      throw new Error(`installer/lib/harnesses.mjs: agy layout must exclude "${required}"`);
+    }
   }
   const at = `${PLUGIN}/.antigravity-plugin/plugin.json`;
   if (manifest.name !== claude.name) throw new Error(`${at}: name "${manifest.name}" != Claude Code manifest name "${claude.name}"`);
-  if (manifest.logo && !statOf(manifest.logo)?.isFile()) throw new Error(`${at}: ${manifest.logo} is not a file in the plugin`);
+  if (manifest.logo) {
+    if (!isCanonicalRelPath(manifest.logo)) {
+      throw new Error(`${at}: logo "${manifest.logo}" must be a canonical POSIX relative path`);
+    }
+    if (!statOf(manifest.logo)?.isFile()) throw new Error(`${at}: ${manifest.logo} is not a file in the plugin`);
+  }
   const hooksFile = `${PLUGIN}/hooks.json`;
   if (!isDeepStrictEqual(JSON.parse(read(hooksFile)), AGY_HOOKS)) {
     throw new Error(`${hooksFile}: expected pstack-routing.SessionStart to run ${agyCommand}`);
@@ -31,9 +56,9 @@ export function validateAgyManifest(manifest, { claude, read, statOf, checkExecu
   if (checkExecutable && !(script.mode & 0o111)) throw new Error(`${hooksFile}: ${agyScript} is not executable`);
   if (!statOf(agyWindowsScript)?.isFile()) throw new Error(`${hooksFile}: ${agyWindowsScript} is not a file in the plugin`);
   for (const rel of [manifest.logo, "hooks.json", agyScript, agyWindowsScript].filter(Boolean)) {
-    const top = rel.split("/")[0];
-    if (exclude.includes(top)) {
-      throw new Error(`${at}: required path "${rel}" sits under excluded top-level entry "${top}"`);
+    const matched = exclude.find((ex) => rel === ex || rel.startsWith(`${ex}/`));
+    if (matched) {
+      throw new Error(`${at}: required path "${rel}" is excluded by "${matched}"`);
     }
   }
 }

@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { withoutNodeModules } from "../installer/lib/bundle.mjs";
+import { stagePlugin, withoutNodeModules } from "../installer/lib/bundle.mjs";
 import { which } from "../installer/lib/detect.mjs";
 import { execute } from "../installer/lib/steps.mjs";
 import { HARNESSES } from "../installer/lib/harnesses.mjs";
@@ -87,11 +87,11 @@ describe("registry matches the README recipes", () => {
     });
   }
 
-  test("agy stages a copy without agents before installing, and README delegates to open-pstack", () => {
+  test("agy stages a copy without agents and Claude hooks before installing, and README delegates to open-pstack", () => {
     const agy = HARNESSES.find((h) => h.id === "agy");
-    expect(agy.layout).toEqual({ exclude: ["agents"] });
+    expect(agy.layout).toEqual({ exclude: ["agents", "hooks/hooks.json"] });
     expect(agy.steps(ctx)).toEqual([
-      { kind: "stage", from: PLUGIN_DIR, to: AGY_PLUGIN_DIR, exclude: ["agents"] },
+      { kind: "stage", from: PLUGIN_DIR, to: AGY_PLUGIN_DIR, exclude: ["agents", "hooks/hooks.json"] },
       { kind: "run", argv: ["agy", "plugin", "install", AGY_PLUGIN_DIR] },
     ]);
     const agyLines = sections["Antigravity (agy)"];
@@ -338,8 +338,10 @@ describe("open-pstack CLI", () => {
       realpathSync(join(s.staged, "skills", "poteto-mode")),
     );
     expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
+    expect(existsSync(join(`${s.staged}-agy`, "hooks", "hooks.json"))).toBe(false);
     expect(existsSync(join(`${s.staged}-agy`, ".antigravity-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);
+    expect(existsSync(join(`${s.staged}-agy`, "hooks", "session-start.sh"))).toBe(true);
     expect(
       existsSync(join(`${s.staged}-agy`, "skills", "principle-laziness-protocol", "agents", "openai.yaml")),
     ).toBe(true);
@@ -493,6 +495,9 @@ describe("open-pstack CLI", () => {
     expect(readdirSync(join(s.home, ".agents", "skills")).sort()).toEqual(before);
     expect(readdirSync(join(s.xdg, "open-pstack")).sort()).toEqual(["pstack", "pstack-agy"]);
     expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
+    expect(existsSync(join(`${s.staged}-agy`, "hooks", "hooks.json"))).toBe(false);
+    expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);
+    expect(existsSync(join(`${s.staged}-agy`, "hooks", "session-start.sh"))).toBe(true);
     expect(existsSync(join(s.staged, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
     expect(r.out).toMatch(/minimax\s+skipped/);
     expect(r.out).toMatch(/skills\s+skipped/);
@@ -845,10 +850,75 @@ describe("open-pstack CLI", () => {
     const agyDest = `${agyPacked.s.staged}-agy`;
     expect(agyPacked.s.argvs()).toEqual([["agy", "plugin", "install", agyDest]]);
     expect(existsSync(join(agyDest, "agents"))).toBe(false);
+    expect(existsSync(join(agyDest, "hooks", "hooks.json"))).toBe(false);
     expect(existsSync(join(agyDest, ".antigravity-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(agyDest, "hooks.json"))).toBe(true);
+    expect(existsSync(join(agyDest, "hooks", "session-start.sh"))).toBe(true);
     expect(existsSync(join(agyDest, "skills", "principle-laziness-protocol", "agents", "openai.yaml"))).toBe(true);
   }, 60000);
+
+  test("stagePlugin excludes relative paths while preserving root hooks.json, sibling hook scripts, and nested same-name dirs", () => {
+    const root = scratch("open-pstack-stage-exclude-");
+    const source = join(root, "source");
+    const dest = join(root, "dest");
+    for (const rel of [
+      "agents/poteto-agent.md",
+      "hooks.json",
+      "hooks/hooks.json",
+      "hooks/session-start.sh",
+      "skills/example/agents/openai.yaml",
+    ]) {
+      const file = join(source, rel);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, `${rel}\n`);
+    }
+    expect(stagePlugin(source, dest, { exclude: ["agents", "hooks/hooks.json"] })).toEqual([]);
+    expect(existsSync(join(dest, "agents"))).toBe(false);
+    expect(existsSync(join(dest, "hooks", "hooks.json"))).toBe(false);
+    expect(existsSync(join(dest, "hooks.json"))).toBe(true);
+    expect(existsSync(join(dest, "hooks", "session-start.sh"))).toBe(true);
+    expect(existsSync(join(dest, "skills", "example", "agents", "openai.yaml"))).toBe(true);
+  });
+
+  test("stagePlugin rejects non-canonical exclude entries and add targets that collide with exclude", () => {
+    const root = scratch("open-pstack-stage-invalid-");
+    const source = join(root, "source");
+    const dest = join(root, "dest");
+    mkdirSync(join(source, "hooks"), { recursive: true });
+    writeFileSync(join(source, "hooks", "hooks.json"), "{}\n");
+    for (const bad of ["", "hooks/", "./hooks/hooks.json", "/hooks/hooks.json", "hooks/../hooks/hooks.json", "hooks\\hooks.json"]) {
+      expect(() => stagePlugin(source, dest, { exclude: [bad] })).toThrow(bad);
+      expect(existsSync(dest)).toBe(false);
+    }
+    for (const add of [
+      [{ from: "hooks/hooks.json", to: "hooks/hooks.json" }],
+      [{ from: "hooks", to: "hooks" }],
+    ]) {
+      expect(() => stagePlugin(source, dest, { exclude: ["hooks/hooks.json"], add })).toThrow("hooks/hooks.json");
+      expect(existsSync(dest)).toBe(false);
+    }
+    expect(() => stagePlugin(source, dest, { exclude: ["hooks"], add: [{ from: "hooks/hooks.json", to: "hooks/hooks.json" }] })).toThrow(
+      'add target "hooks/hooks.json" conflicts with excluded path "hooks"',
+    );
+    expect(existsSync(dest)).toBe(false);
+    expect(() => stagePlugin(source, dest, { add: [{ from: "hooks/hooks.json", to: "./hooks/hooks.json" }] })).toThrow(
+      'add target "./hooks/hooks.json" must be a canonical POSIX relative path',
+    );
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  test("agy harness stage step stages plugins/pstack without agents or hooks/hooks.json", () => {
+    const root = scratch("open-pstack-agy-stage-");
+    const pluginDir = join(repoRoot, "plugins", "pstack");
+    const [stageStep] = HARNESSES.find((h) => h.id === "agy").steps({ ...ctx, pluginDir });
+    const dest = join(root, "pstack-agy");
+    expect(execute({ ...stageStep, to: dest }, ctx)).toEqual({ ok: true });
+    expect(existsSync(join(dest, "agents"))).toBe(false);
+    expect(existsSync(join(dest, "hooks", "hooks.json"))).toBe(false);
+    expect(existsSync(join(dest, "hooks.json"))).toBe(true);
+    expect(existsSync(join(dest, "hooks", "session-start.sh"))).toBe(true);
+    expect(existsSync(join(dest, "skills", "principle-laziness-protocol", "agents", "openai.yaml"))).toBe(true);
+  });
 
   run("--version prints the repo version", () => {
     const version = readFileSync(join(repoRoot, "VERSION"), "utf8").trim();

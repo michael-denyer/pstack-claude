@@ -1,0 +1,4 @@
+---
+author: Jiali-Xu-23
+---
+The Antigravity `SessionStart` hook now runs natively in Windows PowerShell on Windows instead of shelling out through Git and `sh`. Previously, [`hooks.json`](../plugins/pstack/hooks.json) relied on `git` on `PATH` and read `$HOME/.gemini/config/pstack-models.md`, which failed on Windows machines without Git on `PATH` and missed sheets stored under `%USERPROFILE%\.gemini\config` when `HOME` pointed elsewhere. [`session-start.ps1`](../plugins/pstack/hooks/session-start.ps1) now implements the `agy` runtime with the same model-sheet validation and `injectSteps` JSON output as [`agy-context.awk`](../plugins/pstack/hooks/agy-context.awk), reading `%USERPROFILE%\.gemini\config\pstack-models.md`, and [`session-start.sh`](../plugins/pstack/hooks/session-start.sh) also resolves `USERPROFILE` on Windows when invoked directly.

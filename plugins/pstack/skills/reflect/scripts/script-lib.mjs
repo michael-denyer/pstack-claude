@@ -2,9 +2,13 @@
 // file to poteto-mode/scripts/shared/, because a skill can be installed without
 // the others, so a script imports only from its own skill.
 import { readdirSync, realpathSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+export function isAgyLogsDir(dir) {
+  return basename(dir) === "logs" && basename(dirname(dir)) === ".system_generated";
+}
 
 // node leaves argv[1] unresolved and may set it to a non-file (`node -e ... arg`).
 export function invokedDirectly(metaUrl) {
@@ -34,13 +38,18 @@ export function rethrowUnlessRemoved(error) {
   if (error.code !== "ENOENT") throw error;
 }
 
-export function candidates(projectsDir, maxDepth = 2, { includeCompressed = false } = {}) {
+export function candidates(projectsDir, maxDepth = 2, { includeCompressed = false, preferCompact = false } = {}) {
   const files = [];
   const walk = (dir, depth) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    const hasCompact =
+      preferCompact && isAgyLogsDir(dir) && entries.some((entry) => entry.isFile() && entry.name === "transcript.jsonl");
+    for (const entry of entries) {
       const full = join(dir, entry.name);
-      if (entry.isFile() && (entry.name.endsWith(".jsonl") || (includeCompressed && entry.name.endsWith(".jsonl.zst")))) files.push(full);
-      else if (entry.isDirectory() && depth < maxDepth) {
+      if (entry.isFile()) {
+        if (hasCompact && entry.name === "transcript_full.jsonl") continue;
+        if (entry.name.endsWith(".jsonl") || (includeCompressed && entry.name.endsWith(".jsonl.zst"))) files.push(full);
+      } else if (entry.isDirectory() && (depth < maxDepth || (depth === 2 && isAgyLogsDir(full)))) {
         try {
           walk(full, depth + 1);
         } catch (error) {

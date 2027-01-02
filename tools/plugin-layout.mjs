@@ -2,7 +2,7 @@
 // rules that hold across them.
 
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, extname, join } from "node:path";
 
 import { parseFrontmatter, tableRows } from "./markdown.mjs";
 import { PLUGIN, repoRelative } from "./plugin.mjs";
@@ -44,6 +44,31 @@ export function agentSkills(skillsDir) {
     skills.push({ name, description, userInvocable });
   }
   return skills;
+}
+
+const INVISIBLE_UNICODE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u2028\u2029]/g;
+const BINARY_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".wasm", ".zip", ".tar", ".gz", ".pdf"]);
+
+// Exact legitimate invisible characters kept in upstream-synced files.
+const ALLOWED_INVISIBLE_UNICODE = [
+  // Emoji ZWJ sequence in Unicode label normalization test vector.
+  { file: "skills/statechart/scripts/test/labels.ts", codepoint: 0x200d, context: '"👩‍💻",' },
+];
+
+function invisibleReason(cp) {
+  if (cp === 0x00ad) return "soft hyphen";
+  if (cp === 0x200b) return "zero-width space";
+  if (cp === 0x200c) return "zero-width non-joiner";
+  if (cp === 0x200d) return "zero-width joiner";
+  if (cp === 0x200e || cp === 0x200f) return "directional mark";
+  if (cp === 0x2028) return "line separator";
+  if (cp === 0x2029) return "paragraph separator";
+  if (cp >= 0x202a && cp <= 0x202e) return "bidi override/embedding";
+  if (cp === 0x2060) return "word joiner";
+  if (cp >= 0x2061 && cp <= 0x2064) return "invisible math operator";
+  if (cp >= 0x2066 && cp <= 0x2069) return "bidi isolate";
+  if (cp === 0xfeff) return "byte order mark / zero-width no-break space";
+  return "invisible format character";
 }
 
 // Layout invariants that live outside any one skill.
@@ -89,17 +114,34 @@ export function validatePluginLayout(pluginRoot, agents) {
   }
   // tools/sync.mjs writes an unresolved three-way merge with git's markers and
   // still advances the pin, so this check is what keeps it out of a release.
+  // The same pass rejects invisible, zero-width, and bidi Unicode characters
+  // that can hide prompt instructions or Trojan-Source edits.
   const markers = [];
+  const invisible = [];
   for (const file of walk(pluginRoot)) {
     if (!lstatSync(file).isFile()) continue;
+    if (BINARY_EXTENSIONS.has(extname(file).toLowerCase())) continue;
     const raw = readFileSync(file);
     if (raw.includes(0)) continue;
+    const rel = repoRelative(pluginRoot, file);
     raw.toString("utf8").split("\n").forEach((line, i) => {
-      if (/^(<{7}|\|{7}|={7}|>{7})( |$)/.test(line)) markers.push(`${repoRelative(pluginRoot, file)}:${i + 1}: ${line}`);
+      if (/^(<{7}|\|{7}|={7}|>{7})( |$)/.test(line)) markers.push(`${rel}:${i + 1}: ${line}`);
+      for (const match of line.matchAll(INVISIBLE_UNICODE)) {
+        const cp = match[0].codePointAt(0);
+        const allowed = ALLOWED_INVISIBLE_UNICODE.some(
+          (entry) => entry.file === rel && entry.codepoint === cp && line.trim() === entry.context,
+        );
+        if (allowed) continue;
+        const hex = cp.toString(16).toUpperCase().padStart(4, "0");
+        invisible.push(`${rel}:${i + 1}: U+${hex} (${invisibleReason(cp)})`);
+      }
     });
   }
   if (markers.length) {
     throw new Error(`unresolved sync conflict markers; resolve each hunk by hand:\n${markers.join("\n")}`);
+  }
+  if (invisible.length) {
+    throw new Error(`invisible or bidi Unicode characters found in plugin files:\n${invisible.join("\n")}`);
   }
 }
 

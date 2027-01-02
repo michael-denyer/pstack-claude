@@ -5,21 +5,23 @@
 //
 // Prints the newest matching path, or exits 1 with "no transcript". Covers
 // Claude Code's three layouts under one per-project directory (flat
-// <id>.jsonl, nested <id>/<id>.jsonl, subagent <id>/subagents/<child>.jsonl)
-// Pi's <iso>_<id>.jsonl under its per-cwd sessions directory, and GitHub
-// Copilot's <id>/events.jsonl under its session-state directory, told apart by
-// Pi's session header line and Copilot's session.start event. Each candidate is
-// streamed line by line; a Claude Code or Copilot transcript is abandoned at its
-// first typed user record. Copilot searches compare the session header's cwd
-// with the workspace (the current directory by default) before reading user
-// messages. A Pi session is read to its last entry to find
+// <id>.jsonl, nested <id>/<id>.jsonl, subagent <id>/subagents/<child>.jsonl),
+// Pi's <iso>_<id>.jsonl under its per-cwd sessions directory, GitHub
+// Copilot's <id>/events.jsonl under its session-state directory, and
+// Antigravity's <id>/.system_generated/logs/transcript.jsonl under its brain
+// directory, told apart by Pi's session header line, Copilot's session.start
+// event, and Antigravity's step_index/source/type envelope. Each candidate is
+// streamed line by line; a Claude Code, Copilot, or Antigravity transcript is
+// abandoned at its first typed user record. Copilot searches compare the
+// session header's cwd with the workspace (the current directory by default)
+// before reading user messages. A Pi session is read to its last entry to find
 // the active branch. A Codex rollout is refused by name rather than read as an
 // empty Claude transcript.
-import { createReadStream, realpathSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { createReadStream, lstatSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import process from "node:process";
 
-import { candidates, invokedDirectly, jsonlLines, rethrowUnlessRemoved } from "./script-lib.mjs";
+import { candidates, invokedDirectly, isAgyLogsDir, jsonlLines, rethrowUnlessRemoved } from "./script-lib.mjs";
 
 export function text(content) {
   if (typeof content === "string") return content;
@@ -46,6 +48,35 @@ const isCodexHeader = (record) => record?.type === "session_meta";
 // A Copilot events.jsonl opens with this event and records each prompt the
 // user typed as a `user.message` event.
 const isCopilotHeader = (record) => record?.type === "session.start" && typeof record.data === "object";
+
+// Antigravity transcripts record each step with non-negative integer step_index, non-empty source, and non-empty type.
+export const isAgyRecord = (record) =>
+  Number.isInteger(record?.step_index) &&
+  record.step_index >= 0 &&
+  typeof record?.source === "string" &&
+  record.source.length > 0 &&
+  typeof record?.type === "string" &&
+  record.type.length > 0;
+
+export function agyUserPrompt(record) {
+  if (record?.source !== "USER_EXPLICIT" || record?.type !== "USER_INPUT") return null;
+  const prompt = text(record.content);
+  return prompt?.trim() ? prompt : null;
+}
+
+const hasTruncatedField = (record) =>
+  Array.isArray(record?.truncated_fields) &&
+  record.truncated_fields.some((field) => field === "content" || field === "tool_calls");
+
+async function agyOpening(records) {
+  let truncated = false;
+  for await (const record of records) {
+    if (hasTruncatedField(record)) truncated = true;
+    const prompt = agyUserPrompt(record);
+    if (prompt) return { prompt, truncated };
+  }
+  return { prompt: null, truncated };
+}
 
 async function copilotOpening(head, records, workspace) {
   if (workspace !== undefined) {
@@ -129,27 +160,44 @@ const READERS = [
   [isCodexHeader, (head, rest, path) => {
     throw new Error(`${path} is a Codex rollout, which find-transcript does not read; pass the session digest instead`);
   }],
+  [isAgyRecord, (head, rest) => agyOpening(prepend(head, rest))],
   [() => true, (head, rest) => claudeOpening(prepend(head, rest))],
 ];
 
-export async function openingPrompt(path, workspace) {
+async function readOpening(path, workspace) {
   const stream = createReadStream(path, { encoding: "utf8" });
   try {
     const records = parsed(jsonlLines(stream));
     const { value: head, done } = await records.next();
-    if (done) return null;
+    if (done) return { prompt: null, truncated: false };
     const [, read] = READERS.find(([matches]) => matches(head));
-    return await read(head, records, path, workspace);
+    const result = await read(head, records, path, workspace);
+    return result && typeof result === "object" ? result : { prompt: result, truncated: false };
   } finally {
     stream.destroy();
   }
 }
 
+export async function openingPrompt(path, workspace) {
+  return (await readOpening(path, workspace)).prompt;
+}
+
 export async function findTranscript(projectsDir, fragment, workspace = process.cwd()) {
-  for (const { path } of candidates(projectsDir)) {
+  for (const { path } of candidates(projectsDir, 2, { preferCompact: true })) {
     try {
-      const prompt = await openingPrompt(path, workspace);
+      const { prompt, truncated } = await readOpening(path, workspace);
       if (prompt?.includes(fragment)) return path;
+      if ((prompt === null || truncated) && basename(path) === "transcript.jsonl" && isAgyLogsDir(dirname(path))) {
+        const full = join(dirname(path), "transcript_full.jsonl");
+        if (lstatSync(full, { throwIfNoEntry: false })?.isFile()) {
+          try {
+            const fullOpening = await readOpening(full, workspace);
+            if (fullOpening.prompt?.includes(fragment)) return full;
+          } catch (error) {
+            rethrowUnlessRemoved(error);
+          }
+        }
+      }
     } catch (error) {
       rethrowUnlessRemoved(error);
     }

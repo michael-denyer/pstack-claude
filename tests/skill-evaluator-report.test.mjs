@@ -252,6 +252,63 @@ test("places that the report has no room to name are reported when their number 
   for (const head of [omitting(9, 2), omitting(8, 2)]) expect(run({ base: omitting(9, 2), head }).stdout).toBe("");
 });
 
+test("a finding path escaping the scanned tree is not read from disk", () => {
+  const root = mkdtempSync(join(tmpdir(), "skill-evaluator-escape-"));
+  dirs.push(root);
+  const absOutside = join(root, "outside.txt");
+  for (const side of ["base", "head"]) {
+    const reports = join(root, "reports", side);
+    const tree = join(root, "trees", side, "plugins/pstack");
+    mkdirSync(reports, { recursive: true });
+    mkdirSync(tree, { recursive: true });
+    writeFileSync(join(root, "trees", side, "outside.txt"), side === "base" ? "secret-base\n" : "secret-head\n");
+    writeFileSync(absOutside, "secret-abs\n");
+    const results = [
+      {
+        findings: [
+          {
+            category: "SECURITY",
+            severity: "high",
+            check_name: "Tool Misuse (TM1)",
+            message: "Relative escape",
+            file_path: "../../etc/passwd",
+            line_number: 1,
+            line_content: side === "base" ? "fallback-base" : "fallback-head",
+          },
+          {
+            category: "SECURITY",
+            severity: "high",
+            check_name: "Tool Misuse (TM1)",
+            message: "Tree-relative escape",
+            file_path: "../../outside.txt",
+            line_number: 1,
+            line_content: "same",
+          },
+          {
+            category: "SECURITY",
+            severity: "high",
+            check_name: "Tool Misuse (TM1)",
+            message: "Absolute escape",
+            file_path: absOutside,
+            line_number: 1,
+            line_content: side === "base" ? "abs-base" : "abs-head",
+          },
+        ],
+      },
+    ];
+    writeFileSync(join(reports, "skillevaluator-output-1.json"), JSON.stringify({ results }));
+  }
+  const summary = join(root, "summary.md");
+  const args = [join(root, "reports"), join(root, "trees"), "/workspace/pstack", "plugins/pstack"];
+  const result = spawnSync("node", [script, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe("");
+  expect(readFileSync(summary, "utf8")).toContain("No new findings");
+});
+
 test("a scanner that could not read every file is compared, with a warning in the summary", () => {
   const partial = { incomplete_scans: ["skillspector"], reported_incomplete_scans: ["skillspector"] };
   const { stdout, summary } = run({ base: [], head: { ...partial, findings: [finding()] } });

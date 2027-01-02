@@ -12,7 +12,8 @@
 // that exists: Claude Code's projects under $CLAUDE_CONFIG_DIR, Codex's sessions
 // and archived_sessions under $CODEX_HOME, and Pi's sessions and pstack subagent
 // sessions under $PI_CODING_AGENT_DIR (defaults: ~/.claude, ~/.codex, ~/.pi/agent),
-// plus Copilot and session metadata from the local OpenCode 2 service.
+// plus Copilot, Antigravity's brain directories under ~/.gemini, and session
+// metadata from the local OpenCode 2 service.
 //
 // Compressed rollouts use native Zstd when it reads complete streams. Other
 // runtimes fall back to zstd on PATH. A decode failure makes the whole chat
@@ -95,6 +96,7 @@ export function defaultTranscriptRoots({
   codexHome = process.env.CODEX_HOME,
   piAgentDir = process.env.PI_CODING_AGENT_DIR,
   copilotHome = process.env.COPILOT_HOME,
+  geminiDir,
   home = homedir(),
   stat = statSync,
   fallback = true,
@@ -103,14 +105,24 @@ export function defaultTranscriptRoots({
   const codex = codexHome || join(home, ".codex");
   const piAgent = piAgentDir || join(home, ".pi", "agent");
   const copilot = join(copilotHome || join(home, ".copilot"), "session-state");
-  const found = [claude, join(codex, "sessions"), join(codex, "archived_sessions"),
-    join(piAgent, "sessions"), join(piAgent, "pstack"), copilot].filter((root) => {
-      try {
-        return stat(root, { throwIfNoEntry: false }) !== undefined;
-      } catch (error) {
-        return !["ENOENT", "ENOTDIR"].includes(error.code);
-      }
-    });
+  const gemini = geminiDir || join(home, ".gemini");
+  const found = [
+    claude,
+    join(codex, "sessions"),
+    join(codex, "archived_sessions"),
+    join(piAgent, "sessions"),
+    join(piAgent, "pstack"),
+    copilot,
+    join(gemini, "antigravity", "brain"),
+    join(gemini, "antigravity-cli", "brain"),
+    join(gemini, "antigravity-ide", "brain"),
+  ].filter((root) => {
+    try {
+      return stat(root, { throwIfNoEntry: false }) !== undefined;
+    } catch (error) {
+      return !["ENOENT", "ENOTDIR"].includes(error.code);
+    }
+  });
   return found.length || !fallback ? found : [claude];
 }
 
@@ -259,11 +271,19 @@ function mentions(text, needle) {
 }
 
 // Git on Windows may spell a path with forward slashes while the session uses backslashes.
+// Antigravity stores tool_calls[].args values as JSON-encoded strings inside JSON,
+// double-escaping backslashes (`\` becomes `\\\\`).
 function transcriptNeedles(spellings) {
   const forms = spellings.flatMap((spelling) => (/^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(spelling)
     ? [spelling.replaceAll("\\", "/"), spelling.replaceAll("/", "\\")]
     : [spelling]));
-  return [...new Set(forms)].map((form) => Buffer.from(JSON.stringify(form).slice(1, -1)));
+  const encoded = new Set();
+  for (const form of new Set(forms)) {
+    const single = JSON.stringify(form).slice(1, -1);
+    encoded.add(single);
+    if (single.includes("\\")) encoded.add(JSON.stringify(single).slice(1, -1));
+  }
+  return [...encoded].map((form) => Buffer.from(form));
 }
 
 // Bun 1.4.4 returns the partial output of a truncated frame without an error,
@@ -293,21 +313,49 @@ const decodeZstd = nativeZstdDecoder() ?? ((input) => execFileSync("zstd", ["-d"
   input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: Infinity, timeout: 30_000,
 }));
 
+function isAgyLogFile(file) {
+  return basename(dirname(file)) === "logs" && basename(dirname(dirname(file))) === ".system_generated";
+}
+
 // `spellings` maps each worktree path to every spelling a session could use.
 export function lastChats(roots, spellings) {
   const needles = [...spellings].map(([path, forms]) => [path, transcriptNeedles(forms)]);
   const latest = new Map();
-  for (const { path: file } of roots.flatMap((root) => candidates(root, Infinity, { includeCompressed: true }))) {
-    let text, mtime;
+  const isAgyCompact = (file) => basename(file) === "transcript.jsonl" && isAgyLogFile(file);
+  // Read Antigravity's transcript_full.jsonl before its sibling transcript.jsonl
+  // so the compact file can be skipped on the fast path once the full file is read.
+  const entries = roots
+    .flatMap((root) => candidates(root, Infinity, { includeCompressed: true }))
+    .sort((a, b) => Number(isAgyCompact(a.path)) - Number(isAgyCompact(b.path)));
+  const fullReadMtimes = new Map();
+  for (const { path: file } of entries) {
+    const name = basename(file);
+    const dir = dirname(file);
+    const agy = isAgyLogFile(file);
+    // Antigravity truncates fields past ~2KB in transcript.jsonl; skip it only
+    // when its sibling transcript_full.jsonl was actually read and is at least as new.
+    if (agy && name === "transcript.jsonl" && fullReadMtimes.has(dir)) {
+      let compactMtimeMs;
+      try {
+        compactMtimeMs = statSync(file).mtimeMs;
+      } catch (error) {
+        rethrowUnlessRemoved(error);
+        continue;
+      }
+      if (fullReadMtimes.get(dir) >= compactMtimeMs) continue;
+    }
+    let text, mtimeMs;
     try {
       text = readFileSync(file);
       // A session can resume after enumeration. Its new content must use its
       // current timestamp, not the old one used to order the candidates.
-      mtime = Math.floor(statSync(file).mtimeMs / 1000);
+      mtimeMs = statSync(file).mtimeMs;
     } catch (error) {
       rethrowUnlessRemoved(error);
       continue;
     }
+    if (agy && name === "transcript_full.jsonl") fullReadMtimes.set(dir, mtimeMs);
+    const mtime = Math.floor(mtimeMs / 1000);
     if (file.endsWith(".jsonl.zst")) {
       try {
         text = decodeZstd(text);

@@ -55,6 +55,7 @@ describe("agy-tools.md Model names", () => {
     expect(section).toContain("`Gemini`, `Claude`, `GPT-*`, or `Orchestrator (...)` display names");
     expect(section).toContain("not in `invoke_subagent`'s `Model` enum in this session");
     expect(section).toContain("Do not fan out across `pro`, `flash`, and `flash_lite`");
+    expect(section).toContain("A tier picks whichever model Antigravity assigns to it");
   });
 });
 

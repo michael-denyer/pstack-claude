@@ -53,7 +53,7 @@ describe("validateAgyManifest", () => {
     claude: { name: "pstack" },
     exclude: ["agents", "hooks/hooks.json"],
     read: () => JSON.stringify(AGY_HOOKS),
-    statOf: (rel) => [manifest.logo, "hooks/session-start.sh"].includes(rel) ? { mode: 0o755, isFile: () => true } : null,
+    statOf: (rel) => [manifest.logo, "hooks/session-start.sh", "hooks/session-start.ps1"].includes(rel) ? { mode: 0o755, isFile: () => true } : null,
   };
 
   test("checks the native manifest and its routing command", () => {
@@ -65,6 +65,7 @@ describe("validateAgyManifest", () => {
     expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents"] })).toThrow('must exclude "hooks/hooks.json"');
     expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents", "hooks/hooks.json", "hooks"] })).toThrow('is excluded by "hooks"');
     expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents", "hooks/hooks.json", "hooks/session-start.sh"] })).toThrow('is excluded by "hooks/session-start.sh"');
+    expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents", "hooks/hooks.json", "hooks/session-start.ps1"] })).toThrow('is excluded by "hooks/session-start.ps1"');
     for (const bad of ["", "hooks/", "./hooks/hooks.json", "/hooks/hooks.json", "hooks/../hooks/hooks.json", "hooks\\hooks.json"]) {
       expect(() => validateAgyManifest(manifest, { ...options, exclude: ["agents", "hooks/hooks.json", bad] })).toThrow(
         `exclude entry "${bad}" must be a canonical POSIX relative path`,
@@ -77,12 +78,14 @@ describe("validateAgyManifest", () => {
     }
   });
 
-  test("requires the hook script on every host and execute bits on POSIX", () => {
+  test("requires the hook scripts on every host and execute bits on POSIX", () => {
     const plain = { ...options, statOf: () => ({ mode: 0o644, isFile: () => true }) };
     expect(() => validateAgyManifest(manifest, plain)).toThrow("hooks/session-start.sh is not executable");
     expect(() => validateAgyManifest(manifest, { ...plain, checkExecutable: false })).not.toThrow();
-    const missing = { ...options, statOf: (rel) => rel === manifest.logo ? options.statOf(rel) : null };
-    expect(() => validateAgyManifest(manifest, { ...missing, checkExecutable: false })).toThrow("hooks/session-start.sh is not a file");
+    const missingSh = { ...options, statOf: (rel) => rel === manifest.logo || rel === "hooks/session-start.ps1" ? options.statOf(rel) : null };
+    expect(() => validateAgyManifest(manifest, { ...missingSh, checkExecutable: false })).toThrow("hooks/session-start.sh is not a file");
+    const missingPs1 = { ...options, statOf: (rel) => rel === manifest.logo || rel === "hooks/session-start.sh" ? options.statOf(rel) : null };
+    expect(() => validateAgyManifest(manifest, { ...missingPs1, checkExecutable: false })).toThrow("hooks/session-start.ps1 is not a file");
   });
 });
 

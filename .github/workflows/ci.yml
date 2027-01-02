@@ -170,7 +170,7 @@ jobs:
       - name: Test sync paths on Windows
         run: bun test tests/sync-rules.test.mjs -t "sync uses repository paths"
       - name: Test the worktree audit
-        run: bun test --timeout 30000 tests/worktree-audit.test.mjs
+        run: bun test --timeout 30000 tests/worktree-audit.test.mjs tests/worktree-audit-census.test.mjs
 
   windows-installer:
     name: Windows open-pstack installer
@@ -677,8 +677,7 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: plugins
       # The state census builds submodules, sparse checkouts, and stopped
-      # rebases. It runs here and on Linux with the rest of tests/, and has
-      # not been run on Windows.
+      # rebases. It runs here, on Windows, and on Linux with the rest of tests/.
       - name: Test the worktree audit
         run: bun test --timeout 30000 tests/worktree-audit.test.mjs tests/worktree-audit-census.test.mjs
       - name: Test hooks, awk scripts, and installer on macOS

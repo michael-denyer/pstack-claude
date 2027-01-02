@@ -20,12 +20,14 @@ function runCli(input: {
   env?: NodeJS.ProcessEnv;
   command?: string[];
   cwd?: string;
+  timeout?: number;
 }) {
   const [file, ...prefix] = input.command ?? [process.execPath, entryTs];
   return spawnSync(file, [...prefix, ...input.args], {
     encoding: "utf8",
     cwd: input.cwd,
     env: { ...process.env, ...input.env },
+    timeout: input.timeout,
   });
 }
 
@@ -175,6 +177,35 @@ test("lean CLI enforces --out safety for non-empty dir, existing file, broken li
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test(
+  "lean CLI rejects --out on a non-existent Windows drive without hanging",
+  { skip: process.platform !== "win32", timeout: 10_000 },
+  (t) => {
+    const drive = [..."ZYXWVUTSRQPONMLKJIHGFEDC"].find((letter) => !fs.existsSync(`${letter}:\\`));
+    if (!drive) {
+      t.skip("no unused Windows drive letter");
+      return;
+    }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-lean-drive-"));
+    try {
+      const leanPath = path.join(tmp, "Clean.lean");
+      fs.writeFileSync(leanPath, "");
+      const missingOut = `${drive}:\\out\\chart`;
+      const r = runCli({
+        args: [leanPath, "main", "--out", missingOut],
+        env: { STATECHART_LEAN_REPLAY: path.join(corpus, "Clean") },
+        timeout: 5_000,
+      });
+      assert.equal(r.error, undefined);
+      assert.equal(r.status, 2);
+      assert.match(r.stderr, /cannot be the output folder/);
+      assert.match(r.stderr, new RegExp(`${drive}:\\\\ does not exist`));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  },
+);
 
 async function withDeadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   const ac = new AbortController();

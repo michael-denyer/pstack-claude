@@ -720,4 +720,97 @@ describe("workflow runs identify current startup failures", () => {
       { kind: "pending", reportedState: "IN_PROGRESS" },
     ]);
   });
+
+  it("ignores in-progress dynamic/agents workflows beside a superseded startup_failure", () => {
+    const older = run();
+    const newerSuccess = run({
+      id: 11,
+      check_suite_id: 31,
+      conclusion: "success",
+      created_at: "2026-11-19T10:01:00Z",
+    });
+    const copilot = run({
+      id: 12,
+      workflow_id: 22,
+      check_suite_id: 32,
+      event: "dynamic",
+      status: "in_progress",
+      conclusion: null,
+      created_at: "2026-11-19T10:02:00Z",
+      name: "Copilot code review",
+      path: "dynamic/agents/copilot-pull-request-reviewer",
+    });
+    for (const runsCount of [0, 1]) {
+      const suites = suitePages(0, [
+        {
+          id: 31,
+          head_sha: head,
+          status: "completed",
+          conclusion: "success",
+          app: { slug: "github-actions" },
+          latest_check_runs_count: 1,
+        },
+        {
+          id: 32,
+          head_sha: head,
+          status: "in_progress",
+          conclusion: null,
+          app: { slug: "github-actions" },
+          latest_check_runs_count: runsCount,
+        },
+      ]);
+      const resolved = resolution(
+        pages(older, newerSuccess, copilot),
+        suites,
+        "reported"
+      );
+      expect(resolved.checks).toEqual([]);
+      expect(resolved.ownedSuiteIds.has(32)).toBe(true);
+    }
+  });
+
+  it("does not re-promote an unrelated in-progress workflow with reported check runs beside a superseded startup_failure", () => {
+    const older = run();
+    const newerSuccess = run({
+      id: 11,
+      check_suite_id: 31,
+      conclusion: "success",
+      created_at: "2026-11-19T10:01:00Z",
+    });
+    const unrelatedStuck = run({
+      id: 12,
+      workflow_id: 22,
+      check_suite_id: 32,
+      status: "in_progress",
+      conclusion: null,
+      created_at: "2026-11-19T10:02:00Z",
+      name: "Unrelated CI",
+      path: ".github/workflows/other.yml",
+    });
+    const suites = suitePages(0, [
+      {
+        id: 31,
+        head_sha: head,
+        status: "completed",
+        conclusion: "success",
+        app: { slug: "github-actions" },
+        latest_check_runs_count: 1,
+      },
+      {
+        id: 32,
+        head_sha: head,
+        status: "in_progress",
+        conclusion: null,
+        app: { slug: "github-actions" },
+        latest_check_runs_count: 2,
+      },
+    ]);
+    const resolved = resolution(
+      pages(older, newerSuccess, unrelatedStuck),
+      suites,
+      "reported"
+    );
+    expect(resolved.checks).toEqual([]);
+    expect(resolved.ownedSuiteIds.has(32)).toBe(false);
+  });
 });

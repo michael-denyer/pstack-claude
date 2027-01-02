@@ -356,6 +356,171 @@ describe("a suite read whose workflow-run answer is malformed", () => {
   });
 });
 
+describe("a superseded startup_failure beside other running suites", () => {
+  const head = "a66c327af02be3cd643c1f0a163ee00967fbc6c0";
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const app = { slug: "github-actions", name: "GitHub Actions" };
+  const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+
+  const readWith = (
+    extraSuite: Record<string, unknown>,
+    extraCheckRuns: readonly Record<string, unknown>[],
+    extraWorkflowRun: Record<string, unknown>
+  ) =>
+    readUnsettledSuites({
+      slurp: async (path) =>
+        path.includes("/check-runs")
+          ? [
+              {
+                total_count: extraCheckRuns.length,
+                check_runs: extraCheckRuns,
+              },
+            ]
+          : [
+              {
+                check_suites: [
+                  {
+                    id: 30,
+                    head_sha: head,
+                    app,
+                    status: "completed",
+                    conclusion: "startup_failure",
+                    latest_check_runs_count: 0,
+                    updated_at: ago(300),
+                  },
+                  {
+                    id: 31,
+                    head_sha: head,
+                    app,
+                    status: "completed",
+                    conclusion: "success",
+                    latest_check_runs_count: 1,
+                    updated_at: ago(240),
+                  },
+                  { head_sha: head, app, ...extraSuite },
+                ],
+              },
+            ],
+      workflowRunPages: async () =>
+        parseWorkflowRunPages(
+          [
+            {
+              workflow_runs: [
+                restWorkflowRun({
+                  id: 10,
+                  workflow_id: 20,
+                  check_suite_id: 30,
+                  head_sha: head,
+                  conclusion: "startup_failure",
+                  created_at: ago(300),
+                  name: "CI",
+                }),
+                restWorkflowRun({
+                  id: 11,
+                  workflow_id: 20,
+                  check_suite_id: 31,
+                  head_sha: head,
+                  conclusion: "success",
+                  created_at: ago(240),
+                  name: "CI",
+                }),
+                extraWorkflowRun,
+              ],
+            },
+          ],
+          head
+        ),
+      now: () => now,
+      context: { owner: "owner", repo: "repo", number: parsePrNumber(42) },
+      head,
+      checksRead: "reported",
+      expectedApps: [],
+    });
+
+  it("does not emit a pending Copilot workflow check", async () => {
+    for (const status of ["queued", "in_progress"]) {
+      const result = await readWith(
+        {
+          id: 32,
+          status,
+          conclusion: null,
+          latest_check_runs_count: 1,
+        },
+        [{ status, completed_at: null, started_at: ago(5) }],
+        restWorkflowRun({
+          id: 12,
+          workflow_id: 22,
+          check_suite_id: 32,
+          event: "dynamic",
+          head_sha: head,
+          status,
+          conclusion: null,
+          created_at: ago(5),
+          name: "Copilot code review",
+          path: "dynamic/agents/copilot-pull-request-reviewer",
+        })
+      );
+      expect(result.checks).toEqual([]);
+    }
+  });
+
+  it("does not re-promote an unrelated stuck suite while keeping a suite genuinely between jobs pending", async () => {
+    const stuckResult = await readWith(
+      {
+        id: 33,
+        status: "in_progress",
+        conclusion: null,
+        latest_check_runs_count: 2,
+      },
+      [
+        {
+          status: "completed",
+          conclusion: "success",
+          completed_at: ago(BETWEEN_JOBS_MS / 1000 + 1),
+        },
+      ],
+      restWorkflowRun({
+        id: 13,
+        workflow_id: 23,
+        check_suite_id: 33,
+        head_sha: head,
+        conclusion: null,
+        created_at: ago(BETWEEN_JOBS_MS / 1000 + 60),
+        name: "Unrelated CI",
+        path: ".github/workflows/other.yml",
+      })
+    );
+    expect(stuckResult.checks).toEqual([]);
+
+    const betweenJobsResult = await readWith(
+      {
+        id: 34,
+        status: "in_progress",
+        conclusion: null,
+        latest_check_runs_count: 2,
+      },
+      [{ status: "completed", conclusion: "success", completed_at: ago(5) }],
+      restWorkflowRun({
+        id: 14,
+        workflow_id: 24,
+        check_suite_id: 34,
+        head_sha: head,
+        conclusion: null,
+        created_at: ago(60),
+        name: "Unrelated CI",
+        path: ".github/workflows/other.yml",
+      })
+    );
+    expect(betweenJobsResult.checks).toMatchObject([
+      {
+        kind: "pending",
+        source: "check-suites",
+        reportedState: "IN_PROGRESS",
+      },
+    ]);
+  });
+});
+
 describe("a workflow run between two of its jobs", () => {
   const now = Date.parse("2026-12-04T03:00:00Z");
   const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();

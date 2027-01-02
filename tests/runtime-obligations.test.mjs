@@ -127,7 +127,7 @@ describe("a declared Windows hook form the hook source lacks", () => {
     [
       "Antigravity",
       "polyglot",
-      edited(agyHooks, (text) => text.replace(/ # 2>NUL \|\| [^"]*/, "")),
+      edited(agyHooks, (text) => text.replace(/ # 2>NUL \|\| (?:\\.|[^"\\])*/, "")),
       /^Antigravity: windowsHook declares "polyglot", but .*hooks\.json has no cmd\.exe half after "# 2>NUL \|\|" in: /,
     ],
     [

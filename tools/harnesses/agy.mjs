@@ -1,14 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
 import { code, PLUGIN } from "../plugin.mjs";
-import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
+import { OFF_CASES, panelSkills, READ_SHEET_SH, roleSkills, SESSION_START_PS1, SESSION_START_SH, tierRoles, WINDOWS_OFF_CASES } from "./shared.mjs";
 
 const agyScript = "hooks/session-start.sh";
+const agyWindowsScript = "hooks/session-start.ps1";
 // sh treats the fallback as a comment. cmd suppresses the launch error and
-// reaches Git, which adds its bundled sh to PATH on Windows. An explicit Git
-// directory keeps a shell alias in the plugin root, even inside a checkout.
-// The alias's ! needs cmd's default of delayed expansion off.
+// runs session-start.ps1 through Windows PowerShell by its full path, so
+// Windows sessions need neither Git nor sh on PATH. Windows PowerShell exits
+// 0xFFFD0000 when the -File script is missing, which reads as 0 to a caller
+// that keeps only the low byte, so `|| exit 1` follows it.
 const agyUnixCommand = `./${agyScript} agy`;
-const agyCommand = `${agyUnixCommand} # 2>NUL || git --git-dir=.git -c alias.pstack-session-start=!sh pstack-session-start ${agyUnixCommand}`;
+const agyCommand = `${agyUnixCommand} # 2>NUL || "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File hooks\\session-start.ps1 agy || exit 1`;
 export const AGY_HOOKS = {
   "pstack-routing": { SessionStart: [{ type: "command", command: agyCommand }] },
 };
@@ -27,7 +29,8 @@ export function validateAgyManifest(manifest, { claude, read, statOf, checkExecu
   const script = statOf(agyScript);
   if (!script?.isFile()) throw new Error(`${hooksFile}: ${agyScript} is not a file in the plugin`);
   if (checkExecutable && !(script.mode & 0o111)) throw new Error(`${hooksFile}: ${agyScript} is not executable`);
-  for (const rel of [manifest.logo, "hooks.json", agyScript].filter(Boolean)) {
+  if (!statOf(agyWindowsScript)?.isFile()) throw new Error(`${hooksFile}: ${agyWindowsScript} is not a file in the plugin`);
+  for (const rel of [manifest.logo, "hooks.json", agyScript, agyWindowsScript].filter(Boolean)) {
     const top = rel.split("/")[0];
     if (exclude.includes(top)) {
       throw new Error(`${at}: required path "${rel}" sits under excluded top-level entry "${top}"`);
@@ -89,7 +92,10 @@ export default {
       file: SESSION_START_SH,
       through: [READ_SHEET_SH, `${PLUGIN}/hooks/agy-context.awk`],
       cases: "tests/session-hook.test.mjs",
-      windowsCases: "tests/session-hook-windows.test.mjs",
+    },
+    {
+      file: SESSION_START_PS1,
+      cases: "tests/session-hook-windows.test.mjs",
     },
   ],
   reflect: {

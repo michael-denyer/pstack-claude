@@ -139,6 +139,7 @@ export function runHook(runtime, { sheet = null, sessionHook, env, home = scratc
     env: {
       PATH: process.env.PATH,
       HOME: home,
+      ...(process.platform === "win32" ? { USERPROFILE: home } : {}),
       PSTACK_SESSION_HOOK: sessionHook,
       ...Object.fromEntries(roots.map((name) => [name, plugin])),
       ...(typeof env === "function" ? env(sheetRoot) : env),

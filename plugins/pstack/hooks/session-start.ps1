@@ -99,8 +99,106 @@ function ModelSheet([string[]] $lines) {
     [pscustomobject]@{ Problems = $(if ($problems) { $problems.Substring(2) } else { '' }); RoleLines = $roleLines }
 }
 
+# agy-context.awk's model validation: tiers, pstack aliases, supported family
+# display names with an optional qualifier, and Orchestrator (<planner>).
+function Test-AgyToken([string] $s) {
+    $s -cmatch '^([A-Z][A-Za-z0-9]*(-[A-Z0-9][A-Za-z0-9]*)*|[0-9]+(\.[0-9]+)*[A-Za-z]?)$'
+}
+
+function Test-AgyQualifier([string] $s) {
+    HasOrdinal @('Low', 'Medium', 'High', 'XHigh', 'Extra', 'Max', 'Minimal', 'Thinking', 'thinking') $s
+}
+
+function Test-AgyFamilyBase([string] $base) {
+    if ($base.Length -eq 0 -or $base -cmatch '  |^ | $|[^A-Za-z0-9 .-]') { return $false }
+    $tokens = $base.Split(' ')
+    if (HasOrdinal @('Gemini', 'Claude') $tokens[0]) {
+        if ($tokens.Length -lt 2 -or $tokens.Length -gt 4) { return $false }
+        for ($i = 1; $i -lt $tokens.Length; $i++) {
+            if (-not (Test-AgyToken $tokens[$i])) { return $false }
+        }
+        return $true
+    }
+    if ($tokens[0] -cmatch '^GPT(-[A-Z0-9][A-Za-z0-9]*(\.[0-9]+)*)+$') {
+        if ($tokens.Length -lt 1 -or $tokens.Length -gt 3) { return $false }
+        for ($i = 1; $i -lt $tokens.Length; $i++) {
+            if (-not (Test-AgyToken $tokens[$i])) { return $false }
+        }
+        return $true
+    }
+    return $false
+}
+
+function Test-AgyFamilyModel([string] $s) {
+    $base = $s
+    if ($s -cmatch ' \(([^()]*)\)$') {
+        $qual = $Matches[1]
+        $suffixLen = $Matches[0].Length
+        if (-not (Test-AgyQualifier $qual)) { return $false }
+        $base = $s.Substring(0, $s.Length - $suffixLen)
+    }
+    Test-AgyFamilyBase $base
+}
+
+function Test-AgyOrchestrator([string] $s) {
+    if (-not ($s.StartsWith('Orchestrator (', [System.StringComparison]::Ordinal) -and $s.EndsWith(')', [System.StringComparison]::Ordinal))) {
+        return $false
+    }
+    $inner = $s.Substring(14, $s.Length - 15)
+    if (HasOrdinal @('Gemini', 'Claude') $inner) { return $false }
+    ($inner -cmatch '^[A-Z][A-Za-z0-9]*(-[A-Z0-9][A-Za-z0-9]*)*$') -or (Test-AgyFamilyBase $inner)
+}
+
+function Test-AgyModel([string] $id) {
+    if ($id.Length -gt 64) { return $false }
+    if (HasOrdinal @('inherit', 'inherit-parent', 'auto', 'flash_lite', 'flash', 'pro') $id) { return $true }
+    (Test-AgyFamilyModel $id) -or (Test-AgyOrchestrator $id)
+}
+
+# agy-context.awk's sheet check: keeps known role lines whose entries are all
+# accepted Antigravity Model values or pstack aliases (dropping any trailing
+# known @effort suffix), and names each ignored role from models.json rather
+# than quoting raw sheet text.
+function AgySheet([string[]] $lines) {
+    $models = [System.IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'models.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    $efforts = @($models.efforts)
+    $value = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    foreach ($line in $lines) {
+        $colon = $line.IndexOf(':')
+        if ($colon -lt 0 -or $line -cmatch '^[ \t]') { continue }
+        $key = $line.Substring(0, $colon).Trim([char[]]" `t")
+        $value[$key] = $line.Substring($colon + 1).Trim([char[]]" `t")
+    }
+    $roleLines = [System.Collections.Generic.List[string]]::new()
+    $ignored = [System.Collections.Generic.List[string]]::new()
+    foreach ($role in $models.roles) {
+        $label = $role.role
+        if (-not $value.ContainsKey($label)) { continue }
+        $ok = $value[$label].Length -gt 0
+        $rebuilt = [System.Collections.Generic.List[string]]::new()
+        if ($ok) {
+            foreach ($raw in $value[$label].Split(',')) {
+                $entry = $raw.Trim([char[]]" `t")
+                if ($entry -cmatch '[ \t]+@([a-z]+)$' -and (HasOrdinal $efforts $Matches[1])) {
+                    $entry = $entry.Substring(0, $entry.Length - $Matches[0].Length)
+                }
+                if (-not (Test-AgyModel $entry)) { $ok = $false; break }
+                $rebuilt.Add($entry)
+            }
+        }
+        if ($ok) { $roleLines.Add("$($label): $($rebuilt -join ', ')") }
+        else { $ignored.Add($label) }
+    }
+    [pscustomobject]@{ RoleLines = $roleLines.ToArray(); Ignored = $ignored.ToArray() }
+}
+
 # Each runtime's hooks file passes its own name, as for session-start.sh.
 switch -CaseSensitive ($Runtime) {
+    'agy' {
+        $userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [System.Environment]::GetFolderPath('UserProfile') }
+        $sheet = Join-Path (Join-Path (Join-Path $userProfile '.gemini') 'config') 'pstack-models.md'
+        $context = 'session-start-agy.md'
+    }
     'codex' {
         $sheetRoot = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
         $sheet = Join-Path $sheetRoot 'pstack-models.md'
@@ -134,7 +232,7 @@ switch -CaseSensitive ($Runtime) {
         $context = 'session-start-context.md'
     }
     default {
-        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected codex, copilot, muse, or vibe)")
+        [Console]::Error.WriteLine("session-start.ps1: unknown runtime '$Runtime' (expected agy, codex, copilot, muse, or vibe)")
         exit 2
     }
 }
@@ -154,14 +252,38 @@ if (Test-Path -LiteralPath $sheet -PathType Leaf) {
         $sheetLines = $null
     }
 }
-# Off drops the mandate. The Copilot and Muse hooks go on to inject the
-# sheet's checked role lines without it, as session-start.sh does.
+# Off drops the mandate. The Antigravity, Copilot, and Muse hooks go on to
+# inject the sheet's checked role lines without it, as session-start.sh does.
 $off = 'off'.Equals($env:PSTACK_SESSION_HOOK, [System.StringComparison]::Ordinal) -or (HasOrdinal $sheetLines 'session hook: off')
-if ($off -and $Runtime -cne 'muse' -and $Runtime -cne 'copilot') {
+if ($off -and $Runtime -cne 'agy' -and $Runtime -cne 'muse' -and $Runtime -cne 'copilot') {
     exit 0
 }
 
 $output = if ($off) { '' } else { ReadHookFile $context }
+# Antigravity parses stdout as one JSON object with injectSteps, as
+# agy-context.awk prints it. With nothing left to inject, it prints {}.
+if ($Runtime -ceq 'agy') {
+    $parts = [System.Collections.Generic.List[string]]::new()
+    if (-not $off) {
+        $mandate = AsText $output
+        if ($mandate.Length -gt 0) { $parts.Add($mandate) }
+    }
+    if ($null -ne $sheetLines) {
+        $state = AgySheet $sheetLines
+        if ($state.RoleLines.Length -gt 0) {
+            $parts.Add((AsText (ReadHookFile 'session-start-agy-sheet.md')) + "`n" + ($state.RoleLines -join "`n"))
+        }
+        if ($state.Ignored.Length -gt 0) {
+            $parts.Add((AsText (ReadHookFile 'session-start-agy-ignored.md')) + "`n" + ($state.Ignored -join "`n"))
+        }
+    }
+    if ($parts.Count -eq 0) {
+        $output = "{}`n"
+    } else {
+        $body = $parts -join "`n`n"
+        $output = (ConvertTo-Json -InputObject @{ injectSteps = @(@{ systemMessage = @{ systemMessage = $body } }) } -Depth 4 -Compress) + "`n"
+    }
+}
 # Muse reads stdout as plain context, so the sheet's checked role lines follow
 # the mandate, as muse-context.awk prints them.
 if ($Runtime -ceq 'muse') {

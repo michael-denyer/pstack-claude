@@ -43,8 +43,19 @@ fi
 # Literal plugin paths, so a static reader of the hooks files can follow them.
 case "$runtime" in
   agy)
-    # Antigravity starts hooks in the plugin root.
-    sheet="$HOME/.gemini/config/pstack-models.md"
+    # Antigravity starts hooks in the plugin root. On Windows, Antigravity
+    # stores its sheet under %USERPROFILE%\.gemini\config even when HOME points
+    # elsewhere.
+    agy_home=$HOME
+    case "$(uname -s 2>/dev/null || true)" in
+      MINGW* | MSYS* | CYGWIN* | Windows_NT)
+        if [ -n "${USERPROFILE:-}" ]; then
+          resolve_home_dir "$USERPROFILE" "$HOME"
+          agy_home=$resolved_home_dir
+        fi
+        ;;
+    esac
+    sheet="$agy_home/.gemini/config/pstack-models.md"
     reader=./skills/setup-pstack/scripts/read-sheet.sh
     ;;
   claude)

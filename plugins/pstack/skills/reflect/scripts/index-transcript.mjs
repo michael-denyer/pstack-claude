@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import process from "node:process";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { claudeUserPrompt, text } from "./find-transcript.mjs";
+import { agyUserPrompt, claudeUserPrompt, isAgyRecord, text } from "./find-transcript.mjs";
 import { jsonlLines } from "./script-lib.mjs";
 
 // Retain one record at a time and one counter per tool. Source line numbers
@@ -12,6 +12,14 @@ async function* indexTranscript(path) {
   const tools = new Map();
   let lines = 0;
   let malformedLines = 0;
+
+  const countTool = (name) => {
+    if (typeof name !== "string" || !name) return;
+    const totals = tools.get(name) ?? { name, count: 0, firstLine: lines, lastLine: lines };
+    totals.count++;
+    totals.lastLine = lines;
+    tools.set(name, totals);
+  };
 
   for await (const line of jsonlLines(createReadStream(path, { encoding: "utf8" }))) {
     lines++;
@@ -22,6 +30,19 @@ async function* indexTranscript(path) {
       record = JSON.parse(line);
     } catch {
       malformedLines++;
+      continue;
+    }
+
+    if (isAgyRecord(record)) {
+      const prompt = agyUserPrompt(record);
+      if (prompt) {
+        yield `${JSON.stringify({ type: "prompt", line: lines, text: prompt })}\n`;
+      } else if (record.type === "CHECKPOINT") {
+        const content = text(record.content);
+        if (content) yield `${JSON.stringify({ type: "compaction", line: lines, text: content })}\n`;
+      } else if (record.type === "PLANNER_RESPONSE" && Array.isArray(record.tool_calls)) {
+        for (const call of record.tool_calls) countTool(call?.name);
+      }
       continue;
     }
 
@@ -36,11 +57,8 @@ async function* indexTranscript(path) {
 
     if (record?.type !== "assistant" || !Array.isArray(record.message?.content)) continue;
     for (const block of record.message.content) {
-      if (block?.type !== "tool_use" || typeof block.name !== "string" || !block.name) continue;
-      const totals = tools.get(block.name) ?? { name: block.name, count: 0, firstLine: lines, lastLine: lines };
-      totals.count++;
-      totals.lastLine = lines;
-      tools.set(block.name, totals);
+      if (block?.type !== "tool_use") continue;
+      countTool(block.name);
     }
   }
 
@@ -49,7 +67,7 @@ async function* indexTranscript(path) {
 
 const args = process.argv.slice(2);
 if (args.length !== 1 || !args[0]) {
-  console.error("usage: index-transcript.mjs <claude-transcript.jsonl>");
+  console.error("usage: index-transcript.mjs <transcript.jsonl>");
   process.exitCode = 2;
 } else {
   try {

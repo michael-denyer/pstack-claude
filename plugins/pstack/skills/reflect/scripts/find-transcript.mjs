@@ -5,14 +5,16 @@
 //
 // Prints the newest matching path, or exits 1 with "no transcript". Covers
 // Claude Code's three layouts under one per-project directory (flat
-// <id>.jsonl, nested <id>/<id>.jsonl, subagent <id>/subagents/<child>.jsonl)
-// Pi's <iso>_<id>.jsonl under its per-cwd sessions directory, and GitHub
-// Copilot's <id>/events.jsonl under its session-state directory, told apart by
-// Pi's session header line and Copilot's session.start event. Each candidate is
-// streamed line by line; a Claude Code or Copilot transcript is abandoned at its
-// first typed user record. Copilot searches compare the session header's cwd
-// with the workspace (the current directory by default) before reading user
-// messages. A Pi session is read to its last entry to find
+// <id>.jsonl, nested <id>/<id>.jsonl, subagent <id>/subagents/<child>.jsonl),
+// Pi's <iso>_<id>.jsonl under its per-cwd sessions directory, GitHub
+// Copilot's <id>/events.jsonl under its session-state directory, and
+// Antigravity's <id>/.system_generated/logs/transcript.jsonl under its brain
+// directory, told apart by Pi's session header line, Copilot's session.start
+// event, and Antigravity's step_index/source/type envelope. Each candidate is
+// streamed line by line; a Claude Code, Copilot, or Antigravity transcript is
+// abandoned at its first typed user record. Copilot searches compare the
+// session header's cwd with the workspace (the current directory by default)
+// before reading user messages. A Pi session is read to its last entry to find
 // the active branch. A Codex rollout is refused by name rather than read as an
 // empty Claude transcript.
 import { createReadStream, realpathSync } from "node:fs";
@@ -46,6 +48,23 @@ const isCodexHeader = (record) => record?.type === "session_meta";
 // A Copilot events.jsonl opens with this event and records each prompt the
 // user typed as a `user.message` event.
 const isCopilotHeader = (record) => record?.type === "session.start" && typeof record.data === "object";
+
+// Antigravity transcripts record each step with integer step_index, source, and type.
+export const isAgyRecord = (record) =>
+  Number.isInteger(record?.step_index) && typeof record?.source === "string" && typeof record?.type === "string";
+
+export function agyUserPrompt(record) {
+  if (record?.source !== "USER_EXPLICIT" || record?.type !== "USER_INPUT") return null;
+  return text(record.content) || null;
+}
+
+async function agyOpening(records) {
+  for await (const record of records) {
+    const prompt = agyUserPrompt(record);
+    if (prompt) return prompt;
+  }
+  return null;
+}
 
 async function copilotOpening(head, records, workspace) {
   if (workspace !== undefined) {
@@ -129,6 +148,7 @@ const READERS = [
   [isCodexHeader, (head, rest, path) => {
     throw new Error(`${path} is a Codex rollout, which find-transcript does not read; pass the session digest instead`);
   }],
+  [isAgyRecord, (head, rest) => agyOpening(prepend(head, rest))],
   [() => true, (head, rest) => claudeOpening(prepend(head, rest))],
 ];
 
@@ -146,7 +166,7 @@ export async function openingPrompt(path, workspace) {
 }
 
 export async function findTranscript(projectsDir, fragment, workspace = process.cwd()) {
-  for (const { path } of candidates(projectsDir)) {
+  for (const { path } of candidates(projectsDir, 3, { preferCompact: true })) {
     try {
       const prompt = await openingPrompt(path, workspace);
       if (prompt?.includes(fragment)) return path;

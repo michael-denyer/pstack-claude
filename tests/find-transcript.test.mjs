@@ -292,6 +292,120 @@ describe("find-transcript", () => {
     await expect(findTranscript(dir, "ship the release")).rejects.toThrow(/Codex rollout/);
   });
 
+  // Antigravity's layout: <brain>/<uuid>/.system_generated/logs/transcript.jsonl
+  // (with an optional sibling transcript_full.jsonl), one JSON step per line.
+  const agyStep = (step_index, source, type, content, extra = {}) =>
+    JSON.stringify({ step_index, source, type, content, ...extra });
+
+  test("an Antigravity transcript skips leading SYSTEM records and returns the first USER_EXPLICIT prompt", async () => {
+    const dir = tempDir();
+    const path = transcript(
+      dir,
+      "c1a2b3d4/.system_generated/logs/transcript.jsonl",
+      [
+        agyStep(0, "SYSTEM", "SYSTEM_PROMPT", "injected context"),
+        agyStep(1, "SYSTEM", "USER_INPUT", "system hook text"),
+        agyStep(2, "USER_EXPLICIT", "USER_INPUT", ""),
+        agyStep(3, "USER_EXPLICIT", "USER_INPUT", "audit the Antigravity hooks"),
+        agyStep(4, "MODEL", "PLANNER_RESPONSE", "checking now"),
+        agyStep(5, "USER_EXPLICIT", "USER_INPUT", "a later prompt"),
+      ],
+      100,
+    );
+    const noPrompt = transcript(
+      dir,
+      "empty/.system_generated/logs/transcript.jsonl",
+      [agyStep(0, "SYSTEM", "SYSTEM_PROMPT", "only system")],
+      100,
+    );
+    expect(await openingPrompt(path)).toBe("audit the Antigravity hooks");
+    expect(await openingPrompt(noPrompt)).toBeNull();
+  });
+
+  test("candidates with preferCompact skip transcript_full.jsonl only when a sibling transcript.jsonl exists", () => {
+    const dir = tempDir();
+    const compact = transcript(dir, "c1/.system_generated/logs/transcript.jsonl", [agyStep(0, "SYSTEM", "INIT", "")], 100);
+    const siblingFull = transcript(
+      dir,
+      "c1/.system_generated/logs/transcript_full.jsonl",
+      [agyStep(0, "SYSTEM", "INIT", "")],
+      200,
+    );
+    const fullOnly = transcript(dir, "c2/.system_generated/logs/transcript_full.jsonl", [agyStep(0, "SYSTEM", "INIT", "")], 150);
+    expect(candidates(dir, 3).map(({ path }) => path)).toEqual([siblingFull, fullOnly, compact]);
+    expect(candidates(dir, 3, { preferCompact: true }).map(({ path }) => path)).toEqual([fullOnly, compact]);
+  });
+
+  test("findTranscript discovers Antigravity transcripts at depth 3 and prefers compact over transcript_full.jsonl", async () => {
+    const dir = tempDir();
+    const older = transcript(
+      dir,
+      "11111111-2222-3333-4444-555555555555/.system_generated/logs/transcript.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "reflect on this session"),
+      ],
+      100,
+    );
+    const newer = transcript(
+      dir,
+      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "reflect on this session and fix scripts"),
+      ],
+      200,
+    );
+    // Newer sibling transcript_full.jsonl must be ignored by findTranscript (preferCompact),
+    // while default candidates() still lists both for callers that need untruncated logs.
+    const full = transcript(
+      dir,
+      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/.system_generated/logs/transcript_full.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "reflect on this session and fix scripts"),
+      ],
+      300,
+    );
+    expect(candidates(dir, 3).map(({ path }) => path)).toContain(full);
+    expect(candidates(dir, 3, { preferCompact: true }).map(({ path }) => path)).not.toContain(full);
+    expect(await findTranscript(dir, "reflect on this session")).toBe(newer);
+    rmSync(newer);
+    expect(await findTranscript(dir, "reflect on this session")).toBe(
+      join(dir, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/.system_generated/logs/transcript_full.jsonl"),
+    );
+    rmSync(join(dir, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/.system_generated/logs/transcript_full.jsonl"));
+    expect(await findTranscript(dir, "reflect on this session")).toBe(older);
+  });
+
+  test.skipIf(noNode)("the CLI discovers an Antigravity transcript at depth 3 (skipped without node)", () => {
+    const dir = tempDir();
+    const compact = transcript(
+      dir,
+      "99999999-aaaa-bbbb-cccc-dddddddddddd/.system_generated/logs/transcript.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "index Antigravity sessions"),
+      ],
+      100,
+    );
+    transcript(
+      dir,
+      "99999999-aaaa-bbbb-cccc-dddddddddddd/.system_generated/logs/transcript_full.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "index Antigravity sessions"),
+      ],
+      200,
+    );
+    const hit = spawnSync("node", [script, dir, "index Antigravity"], { encoding: "utf8" });
+    expect(hit.status).toBe(0);
+    expect(hit.stdout.trim()).toBe(compact);
+    const miss = spawnSync("node", [script, dir, "absent"], { encoding: "utf8" });
+    expect(miss.status).toBe(1);
+    expect(miss.stderr).toContain("no transcript");
+  });
+
   test("the CLI prints the path and exits 1 when nothing matches", () => {
     const dir = tempDir();
     const path = transcript(dir, "s/s.jsonl", [meta, user("ship the release")], 100);

@@ -34,13 +34,17 @@ export function rethrowUnlessRemoved(error) {
   if (error.code !== "ENOENT") throw error;
 }
 
-export function candidates(projectsDir, maxDepth = 2, { includeCompressed = false } = {}) {
+export function candidates(projectsDir, maxDepth = 2, { includeCompressed = false, preferCompact = false } = {}) {
   const files = [];
   const walk = (dir, depth) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    const hasCompact = preferCompact && entries.some((entry) => entry.isFile() && entry.name === "transcript.jsonl");
+    for (const entry of entries) {
       const full = join(dir, entry.name);
-      if (entry.isFile() && (entry.name.endsWith(".jsonl") || (includeCompressed && entry.name.endsWith(".jsonl.zst")))) files.push(full);
-      else if (entry.isDirectory() && depth < maxDepth) {
+      if (entry.isFile()) {
+        if (hasCompact && entry.name === "transcript_full.jsonl") continue;
+        if (entry.name.endsWith(".jsonl") || (includeCompressed && entry.name.endsWith(".jsonl.zst"))) files.push(full);
+      } else if (entry.isDirectory() && depth < maxDepth) {
         try {
           walk(full, depth + 1);
         } catch (error) {

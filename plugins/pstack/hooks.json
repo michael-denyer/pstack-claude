@@ -3,7 +3,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "./hooks/session-start.sh agy # 2>NUL || git --git-dir=.git -c alias.pstack-session-start=!sh pstack-session-start ./hooks/session-start.sh agy"
+        "command": "./hooks/session-start.sh agy # 2>NUL || \"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File hooks\\session-start.ps1 agy || exit 1"
       }
     ]
   }

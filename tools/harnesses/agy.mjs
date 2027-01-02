@@ -42,7 +42,9 @@ export function agyModelNamesSection(models) {
     "the parent session's active model), `flash_lite`, `flash`, and `pro`, plus any specific model display names " +
     "declared in the session's `invoke_subagent` `Model` enum (such as `Gemini Neon (High)`, `Gemini Carbon (Medium)`, " +
     "`Orchestrator (Neon)`, or third-party models when enabled on the account). Passing a specific model name or fixed " +
-    "tier (`pro`, `flash`, `flash_lite`) routes subagents to that model instead of the parent session's active model.\n\n" +
+    "tier (`pro`, `flash`, `flash_lite`) routes subagents to that model instead of the parent session's active model. " +
+    "A tier picks whichever model Antigravity assigns to it, which need not be the parent's model and can differ by " +
+    "account or release. Where the enum lists display names, pass one to choose a model.\n\n" +
     "- The model sheet is `~/.gemini/config/pstack-models.md`. It sits behind Antigravity's system protection boundary, " +
     "so outside `/setup-pstack`, do not read or write it directly from agent tools. The plugin's `SessionStart` " +
     "hook reads it and appends any valid role lines (tiers, pstack aliases, and `Gemini`, `Claude`, `GPT-*`, or " +

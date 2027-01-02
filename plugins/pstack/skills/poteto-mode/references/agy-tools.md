@@ -98,7 +98,7 @@ Most skills need only the tables above. These need one more mapping:
 
 ## Vendored scripts
 
-Use `run_command` to run the scripts under `skills/poteto-mode/scripts/`. The `watch-pr/watch-pr` watcher needs Bun and the GitHub CLI (`gh`). Run `worktree-audit.mjs` with Node.js. It uses `gh` to look up each branch's PR. It does not read Antigravity transcripts.
+Use `run_command` to run the scripts under `skills/poteto-mode/scripts/`. The `watch-pr/watch-pr` watcher needs Bun and the GitHub CLI (`gh`). Run `worktree-audit.mjs` with Node.js. It uses `gh` to look up each branch's PR and scans Antigravity transcripts under `~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/`. Pass transcript directories after the repo path to scan others instead.
 
 ## Instructions file
 

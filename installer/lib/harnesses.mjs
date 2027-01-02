@@ -14,7 +14,7 @@ export const VIBE_LAYOUT = {
 };
 
 export const AGY_LAYOUT = {
-  exclude: ["agents"],
+  exclude: ["agents", "hooks/hooks.json"],
 };
 
 // Vibe loads user plugins from $VIBE_HOME/plugins when VIBE_HOME is set. It
@@ -36,7 +36,7 @@ const resolvePigoDir = (value = "", fallback) =>
   isAbsolute(value) ? { to: value, ignored: false } : { to: fallback, ignored: value !== "" };
 
 // One row per harness. `steps` is a list of tagged steps: run (spawn the CLI),
-// copy (a tree), stage (a fresh copy without the top-level entries in exclude),
+// copy (a tree), stage (a fresh copy without the relative paths in exclude),
 // link-skills (one symlink per skill) or manual (in-session instructions,
 // nothing to run). A row with `optIn`, the reason it is never chosen by default,
 // is installed only when picked by id or number. Profiles that transform the staged plugin tree declare

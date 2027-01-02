@@ -313,26 +313,49 @@ const decodeZstd = nativeZstdDecoder() ?? ((input) => execFileSync("zstd", ["-d"
   input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: Infinity, timeout: 30_000,
 }));
 
+function isAgyLogFile(file) {
+  return basename(dirname(file)) === "logs" && basename(dirname(dirname(file))) === ".system_generated";
+}
+
 // `spellings` maps each worktree path to every spelling a session could use.
 export function lastChats(roots, spellings) {
   const needles = [...spellings].map(([path, forms]) => [path, transcriptNeedles(forms)]);
   const latest = new Map();
-  const entries = roots.flatMap((root) => candidates(root, Infinity, { includeCompressed: true }));
-  const listed = new Set(entries.map(({ path }) => path));
+  const isAgyCompact = (file) => basename(file) === "transcript.jsonl" && isAgyLogFile(file);
+  // Read Antigravity's transcript_full.jsonl before its sibling transcript.jsonl
+  // so the compact file can be skipped on the fast path once the full file is read.
+  const entries = roots
+    .flatMap((root) => candidates(root, Infinity, { includeCompressed: true }))
+    .sort((a, b) => Number(isAgyCompact(a.path)) - Number(isAgyCompact(b.path)));
+  const fullReadMtimes = new Map();
   for (const { path: file } of entries) {
-    // Antigravity truncates fields past ~2KB in transcript.jsonl; prefer the
-    // complete transcript_full.jsonl when both exist so paths are not lost.
-    if (basename(file) === "transcript.jsonl" && listed.has(join(dirname(file), "transcript_full.jsonl"))) continue;
-    let text, mtime;
+    const name = basename(file);
+    const dir = dirname(file);
+    const agy = isAgyLogFile(file);
+    // Antigravity truncates fields past ~2KB in transcript.jsonl; skip it only
+    // when its sibling transcript_full.jsonl was actually read and is at least as new.
+    if (agy && name === "transcript.jsonl" && fullReadMtimes.has(dir)) {
+      let compactMtimeMs;
+      try {
+        compactMtimeMs = statSync(file).mtimeMs;
+      } catch (error) {
+        rethrowUnlessRemoved(error);
+        continue;
+      }
+      if (fullReadMtimes.get(dir) >= compactMtimeMs) continue;
+    }
+    let text, mtimeMs;
     try {
       text = readFileSync(file);
       // A session can resume after enumeration. Its new content must use its
       // current timestamp, not the old one used to order the candidates.
-      mtime = Math.floor(statSync(file).mtimeMs / 1000);
+      mtimeMs = statSync(file).mtimeMs;
     } catch (error) {
       rethrowUnlessRemoved(error);
       continue;
     }
+    if (agy && name === "transcript_full.jsonl") fullReadMtimes.set(dir, mtimeMs);
+    const mtime = Math.floor(mtimeMs / 1000);
     if (file.endsWith(".jsonl.zst")) {
       try {
         text = decodeZstd(text);

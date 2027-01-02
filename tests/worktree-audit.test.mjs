@@ -650,6 +650,69 @@ describe("lastChats matches a path as JSONL spells it, never a sibling's prefix"
     expect(chats.has("/work/preserved-in-full")).toBe(true);
     expect(chats.has("/work/standalone-compact")).toBe(true);
   });
+
+  test("scans newer transcript.jsonl when sibling transcript_full.jsonl is stale", () => {
+    const brain = realpathSync(scratch("worktree-audit-agy-stale-full-"));
+    const dir = join(brain, "conv-stale", ".system_generated", "logs");
+    mkdirSync(dir, { recursive: true });
+    const full = join(dir, "transcript_full.jsonl");
+    const compact = join(dir, "transcript.jsonl");
+    writeFileSync(full, `${JSON.stringify({ cwd: "/work/old-wt" })}\n`);
+    writeFileSync(compact, `${JSON.stringify({ cwd: "/work/new-wt" })}\n`);
+    utimesSync(full, 100, 100);
+    utimesSync(compact, 200, 200);
+
+    const chats = lastChats([brain], new Map([
+      ["/work/old-wt", ["/work/old-wt"]],
+      ["/work/new-wt", ["/work/new-wt"]],
+    ]));
+    expect([...chats.entries()].sort()).toEqual([
+      ["/work/new-wt", 200],
+      ["/work/old-wt", 100],
+    ]);
+  });
+
+  test("scans both transcript.jsonl and transcript_full.jsonl outside .system_generated/logs", () => {
+    const root = realpathSync(scratch("worktree-audit-non-agy-"));
+    const dir = join(root, "plain-logs");
+    mkdirSync(dir, { recursive: true });
+    const full = join(dir, "transcript_full.jsonl");
+    const compact = join(dir, "transcript.jsonl");
+    writeFileSync(full, `${JSON.stringify({ cwd: "/work/main-wt" })}\n`);
+    writeFileSync(compact, `${JSON.stringify({ cwd: "/work/other-wt" })}\n`);
+    utimesSync(full, 300, 300);
+    utimesSync(compact, 200, 200);
+
+    const chats = lastChats([root], new Map([
+      ["/work/main-wt", ["/work/main-wt"]],
+      ["/work/other-wt", ["/work/other-wt"]],
+    ]));
+    expect([...chats.entries()].sort()).toEqual([
+      ["/work/main-wt", 300],
+      ["/work/other-wt", 200],
+    ]);
+  });
+
+  test.skipIf(noNode)("scans transcript.jsonl when sibling transcript_full.jsonl vanishes after listing (skipped without node)", () => {
+    const brain = realpathSync(scratch("worktree-audit-agy-toctou-"));
+    const dir = join(brain, "conv-toctou", ".system_generated", "logs");
+    mkdirSync(dir, { recursive: true });
+    const full = join(dir, "transcript_full.jsonl");
+    const compact = join(dir, "transcript.jsonl");
+    writeFileSync(full, `${JSON.stringify({ cwd: "/work/only-in-full" })}\n`);
+    writeFileSync(compact, `${JSON.stringify({ cwd: "/work/kept-in-compact" })}\n`);
+    utimesSync(full, 300, 300);
+    utimesSync(compact, 200, 200);
+
+    const body = `const { lastChats } = await import(${JSON.stringify(scriptUrl)});
+      console.log(JSON.stringify([...lastChats([${JSON.stringify(brain)}], new Map([
+        ["/work/only-in-full", ["/work/only-in-full"]],
+        ["/work/kept-in-compact", ["/work/kept-in-compact"]],
+      ]))]));`;
+    const run = removeDuring("statSync", full, [full], body);
+    expect(run.stderr).toBe("");
+    expect(JSON.parse(run.stdout)).toEqual([["/work/kept-in-compact", 200]]);
+  });
 });
 
 describe("pathSpellings", () => {

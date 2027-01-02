@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { findTranscript, openingPrompt } from "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs";
+import { agyUserPrompt, findTranscript, isAgyRecord, openingPrompt } from "../plugins/pstack/skills/reflect/scripts/find-transcript.mjs";
 import { candidates } from "../plugins/pstack/skills/reflect/scripts/script-lib.mjs";
 import { removeDuring } from "./remove-during.mjs";
 import { scratch } from "./scratch.mjs";
@@ -332,8 +332,114 @@ describe("find-transcript", () => {
       200,
     );
     const fullOnly = transcript(dir, "c2/.system_generated/logs/transcript_full.jsonl", [agyStep(0, "SYSTEM", "INIT", "")], 150);
-    expect(candidates(dir, 3).map(({ path }) => path)).toEqual([siblingFull, fullOnly, compact]);
-    expect(candidates(dir, 3, { preferCompact: true }).map(({ path }) => path)).toEqual([fullOnly, compact]);
+    const otherCompact = transcript(dir, "other/transcript.jsonl", [agyStep(0, "SYSTEM", "INIT", "")], 120);
+    const otherFull = transcript(dir, "other/transcript_full.jsonl", [agyStep(0, "SYSTEM", "INIT", "")], 180);
+    expect(candidates(dir, 3).map(({ path }) => path)).toEqual([siblingFull, otherFull, fullOnly, otherCompact, compact]);
+    expect(candidates(dir, 3, { preferCompact: true }).map(({ path }) => path)).toEqual([otherFull, fullOnly, otherCompact, compact]);
+  });
+
+  test("findTranscript does not descend to depth 3 outside .system_generated/logs", async () => {
+    const dir = tempDir();
+    const claude = transcript(dir, "sess1.jsonl", [meta, user("find the session")], 100);
+    transcript(dir, "sess1/tool-results/sub/dump.jsonl", [meta, user("find the session")], 200);
+    expect(await findTranscript(dir, "find the session")).toBe(claude);
+  });
+
+  test("findTranscript falls back to sibling transcript_full.jsonl when compact transcript is truncated, empty, or lacks a prompt", async () => {
+    const dir = tempDir();
+    const truncCompact = transcript(
+      dir,
+      "trunc/.system_generated/logs/transcript.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "a".repeat(200), { truncated_fields: ["content"] }),
+      ],
+      200,
+    );
+    const truncFull = transcript(
+      dir,
+      "trunc/.system_generated/logs/transcript_full.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", `${"a".repeat(200)} NEEDLE_AFTER_TRUNC`),
+      ],
+      100,
+    );
+    expect(await findTranscript(dir, "NEEDLE_AFTER_TRUNC")).toBe(truncFull);
+    expect(truncCompact).not.toBe(truncFull);
+
+    // truncated_fields containing "tool_calls" also triggers fallback when prompt doesn't match.
+    const tcDir = tempDir();
+    transcript(
+      tcDir,
+      "tc/.system_generated/logs/transcript.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup", { truncated_fields: ["tool_calls"] }),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "short prefix"),
+      ],
+      200,
+    );
+    const tcFull = transcript(
+      tcDir,
+      "tc/.system_generated/logs/transcript_full.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "short prefix FULL_TC_NEEDLE"),
+      ],
+      100,
+    );
+    expect(await findTranscript(tcDir, "FULL_TC_NEEDLE")).toBe(tcFull);
+
+    // Empty 0-byte transcript.jsonl falls back to sibling transcript_full.jsonl.
+    const emptyDir = tempDir();
+    const emptyLogs = join(emptyDir, "empty/.system_generated/logs");
+    mkdirSync(emptyLogs, { recursive: true });
+    writeFileSync(join(emptyLogs, "transcript.jsonl"), "");
+    const emptyFull = transcript(
+      emptyDir,
+      "empty/.system_generated/logs/transcript_full.jsonl",
+      [agyStep(0, "USER_EXPLICIT", "USER_INPUT", "recovered from empty")],
+      100,
+    );
+    expect(await findTranscript(emptyDir, "recovered from empty")).toBe(emptyFull);
+
+    // Compact transcript with only SYSTEM / whitespace-only USER_INPUT falls back to full.
+    const noPromptDir = tempDir();
+    transcript(
+      noPromptDir,
+      "np/.system_generated/logs/transcript.jsonl",
+      [
+        agyStep(0, "SYSTEM", "INIT", "startup"),
+        agyStep(1, "USER_EXPLICIT", "USER_INPUT", "   \t\n  "),
+      ],
+      200,
+    );
+    const noPromptFull = transcript(
+      noPromptDir,
+      "np/.system_generated/logs/transcript_full.jsonl",
+      [agyStep(0, "USER_EXPLICIT", "USER_INPUT", "recovered from whitespace")],
+      100,
+    );
+    expect(await findTranscript(noPromptDir, "recovered from whitespace")).toBe(noPromptFull);
+
+    // Fallback refuses a symlinked transcript_full.jsonl.
+    const linkDir = tempDir();
+    const outsideDir = tempDir();
+    const linkLogs = join(linkDir, "lk/.system_generated/logs");
+    mkdirSync(linkLogs, { recursive: true });
+    writeFileSync(join(linkLogs, "transcript.jsonl"), "");
+    const outside = transcript(outsideDir, "outside.jsonl", [agyStep(0, "USER_EXPLICIT", "USER_INPUT", "secret target")], 100);
+    symlinkSync(outside, join(linkLogs, "transcript_full.jsonl"));
+    expect(await findTranscript(linkDir, "secret target")).toBeNull();
+  });
+
+  test("isAgyRecord and agyUserPrompt reject invalid envelopes and whitespace-only prompts", () => {
+    expect(isAgyRecord({ step_index: 0, source: "SYSTEM", type: "INIT" })).toBe(true);
+    expect(isAgyRecord({ step_index: -1, source: "SYSTEM", type: "CHECKPOINT" })).toBe(false);
+    expect(isAgyRecord({ step_index: 0, source: "", type: "CHECKPOINT" })).toBe(false);
+    expect(isAgyRecord({ step_index: 0, source: "SYSTEM", type: "" })).toBe(false);
+    expect(agyUserPrompt({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: "   \n\t " })).toBeNull();
+    expect(agyUserPrompt({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: "  hello  " })).toBe("  hello  ");
   });
 
   test("findTranscript discovers Antigravity transcripts at depth 3 and prefers compact over transcript_full.jsonl", async () => {
